@@ -1572,7 +1572,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     setReplaceImportingId(asset.id)
     setError('')
     try {
-      const response = await fetch(asset.assetUrl, { mode: 'cors', credentials: 'omit', cache: 'no-store' })
+      const response = await fetch(asset.assetUrl, { mode: 'cors', credentials: 'omit', cache: 'force-cache' })
       if (!response.ok) throw new Error('The asset provider could not deliver this file. Try another result or upload it from your device.')
       let blob = await response.blob()
       let fileType = blob.type.split(';')[0].toLowerCase()
