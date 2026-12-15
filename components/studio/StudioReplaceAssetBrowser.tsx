@@ -55,6 +55,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
   const [metadata, setMetadata] = useState<Record<number, Metadata>>({})
   const [query, setQuery] = useState('')
   const [dedicated, setDedicated] = useState(false)
+  const [viewMode, setViewMode] = useState<'recent' | 'more'>('more')
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [loadingLibrary, setLoadingLibrary] = useState(false)
   const [metadataLoaded, setMetadataLoaded] = useState(false)
@@ -152,16 +153,16 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
   }, [indexedCount, metadata])
 
   useEffect(() => {
-    if (dedicated) void loadMetadata()
-  }, [dedicated, loadMetadata])
+    if (dedicated && viewMode === 'more') void loadMetadata()
+  }, [dedicated, viewMode, loadMetadata])
 
   useEffect(() => { onDedicatedViewChange?.(dedicated) }, [dedicated, onDedicatedViewChange])
   useEffect(() => {
-    if (dedicated && metadataLoaded && indexedCount === 0 && !loadingLibrary && !initialIndexStartedRef.current) {
+    if (dedicated && viewMode === 'more' && metadataLoaded && indexedCount === 0 && !loadingLibrary && !initialIndexStartedRef.current) {
       initialIndexStartedRef.current = true
       void indexNextBatch()
     }
-  }, [dedicated, metadataLoaded, indexedCount, loadingLibrary, indexNextBatch])
+  }, [dedicated, viewMode, metadataLoaded, indexedCount, loadingLibrary, indexNextBatch])
 
   const allAssets = useMemo(() => Array.from({ length: TOTAL_ELEMENTS }, (_, i) => makeAsset(i + 1, metadata[i + 1])), [metadata])
   const orderedAssets = useMemo(() => {
@@ -198,13 +199,14 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
   if (dedicated) return <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
     <div className="flex shrink-0 items-center gap-2 border-b border-white/[0.08] px-3 py-2">
       <button type="button" onClick={() => { setDedicated(false); setQuery(''); setVisibleCount(PAGE_SIZE) }} aria-label="Back to Replace panel" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-white/[0.07] hover:text-white"><ArrowLeft className="h-4 w-4" /></button>
-      <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border border-white/10 bg-white/[0.045] px-2.5 focus-within:border-fuchsia-400/50">
+      {viewMode === 'more' ? <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border border-white/10 bg-white/[0.045] px-2.5 focus-within:border-fuchsia-400/50">
         <Search className="h-3.5 w-3.5 shrink-0 text-slate-500" />
         <input value={query} onChange={event => { setQuery(event.target.value); setVisibleCount(PAGE_SIZE); if (scrollRef.current) scrollRef.current.scrollTop = 0 }} placeholder="Search 2,500 elements" aria-label="Search graphic elements" className="h-full min-w-0 flex-1 bg-transparent text-[10px] text-white outline-none placeholder:text-slate-500" />
         {query && <button type="button" onClick={() => { setQuery(''); setVisibleCount(PAGE_SIZE) }} aria-label="Clear search" className="text-slate-400 hover:text-white"><X className="h-3.5 w-3.5" /></button>}
-      </label>
+      </label> : <h3 className="text-[11px] font-semibold text-white">Recently used</h3>}
     </div>
-    <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 [scrollbar-width:thin] [scrollbar-color:rgba(168,85,247,.45)_transparent]">
+    <div ref={scrollRef} onScroll={viewMode === 'more' ? handleScroll : undefined} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 [scrollbar-width:thin] [scrollbar-color:rgba(168,85,247,.45)_transparent]">
+      {viewMode === 'recent' ? <div className="grid grid-cols-3 gap-2">{recent.map(renderAsset)}</div> : <>
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-[9px] text-slate-400">{query.trim() ? matchingCount + ' AI-matched · ' + TOTAL_ELEMENTS + ' total' : TOTAL_ELEMENTS + ' elements'}</span>
         <span className="text-[9px] text-slate-500">{indexedCount.toLocaleString()} / {TOTAL_ELEMENTS.toLocaleString()} AI indexed</span>
@@ -213,6 +215,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
       {(loadingLibrary || indexing) && <div className="flex items-center justify-center gap-2 py-4 text-[9px] text-slate-400"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />{indexing ? 'AI is learning element names and tags…' : 'Loading saved element labels…'}</div>}
       {error && <p role="status" className="py-2 text-center text-[9px] text-amber-300">{error}</p>}
       {visibleCount < TOTAL_ELEMENTS && <p className="py-3 text-center text-[9px] text-slate-500">Scroll to load more elements</p>}
+      </>}
     </div>
   </div>
 
@@ -222,7 +225,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
       <section className="mb-5">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-[12px] font-semibold text-slate-100">Recently</h3>
-          <button type="button" onClick={() => setDedicated(true)} className="text-[10px] font-semibold text-slate-300 hover:text-white">See more</button>
+          <button type="button" onClick={() => { setViewMode('recent'); setDedicated(true) }} className="text-[10px] font-semibold text-slate-300 hover:text-white">See more</button>
         </div>
         {recent.length ? <div className="flex gap-2 overflow-x-auto pb-2">
           {recent.slice(0, 10).map(asset => <div key={asset.id} className="group/recent relative h-[84px] w-[84px] shrink-0">
@@ -234,7 +237,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
       <section className="mb-2">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-[12px] font-semibold text-slate-100">More elements</h3>
-          <button type="button" onClick={() => { setDedicated(true); setVisibleCount(PAGE_SIZE) }} className="text-[10px] font-semibold text-slate-300 hover:text-white">See more</button>
+          <button type="button" onClick={() => { setViewMode('more'); setDedicated(true); setVisibleCount(PAGE_SIZE) }} className="text-[10px] font-semibold text-slate-300 hover:text-white">See more</button>
         </div>
         <div className="flex gap-2 overflow-x-auto pb-2">{Array.from({ length: 10 }, (_, i) => makeAsset(i + 1, metadata[i + 1])).map(renderAsset)}</div>
       </section>
