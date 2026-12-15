@@ -164,6 +164,14 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
     }
   }, [dedicated, viewMode, metadataLoaded, indexedCount, loadingLibrary, indexNextBatch])
 
+  // Keep indexing the remaining library in small, resumable batches while More elements is open.
+  // Saved rows are reused on later visits, so already-indexed PNGs are never analyzed again.
+  useEffect(() => {
+    if (!dedicated || viewMode !== 'more' || !metadataLoaded || loadingLibrary || indexing || indexedCount >= TOTAL_ELEMENTS || error) return
+    const timer = window.setTimeout(() => { void indexNextBatch() }, 1800)
+    return () => window.clearTimeout(timer)
+  }, [dedicated, viewMode, metadataLoaded, loadingLibrary, indexing, indexedCount, error, indexNextBatch])
+
   const allAssets = useMemo(() => Array.from({ length: TOTAL_ELEMENTS }, (_, i) => makeAsset(i + 1, metadata[i + 1])), [metadata])
   const orderedAssets = useMemo(() => {
     if (!query.trim()) return allAssets
