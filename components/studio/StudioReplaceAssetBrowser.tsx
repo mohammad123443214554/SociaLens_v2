@@ -190,7 +190,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
   const renderAsset = (asset: Asset) => (
     <button key={asset.id} type="button" onClick={() => void choose(asset)} disabled={Boolean(importingId)}
       title={asset.title} aria-label={'Use ' + asset.title}
-      className="group relative aspect-square min-w-0 overflow-hidden rounded-lg border border-white/[0.08] bg-[linear-gradient(45deg,#24252d_25%,transparent_25%),linear-gradient(-45deg,#24252d_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#24252d_75%),linear-gradient(-45deg,transparent_75%,#24252d_75%)] bg-[length:16px_16px] bg-[position:0_0,0_8px,8px_-8px,-8px_0px] transition hover:border-fuchsia-400/70 hover:ring-1 hover:ring-fuchsia-400/50 disabled:opacity-50">
+      className="group relative h-full w-full aspect-square min-w-0 overflow-hidden rounded-lg border border-white/[0.08] bg-[linear-gradient(45deg,#24252d_25%,transparent_25%),linear-gradient(-45deg,#24252d_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#24252d_75%),linear-gradient(-45deg,transparent_75%,#24252d_75%)] bg-[length:16px_16px] bg-[position:0_0,0_8px,8px_-8px,-8px_0px] transition hover:border-fuchsia-400/70 hover:ring-1 hover:ring-fuchsia-400/50 disabled:opacity-50">
       <img src={asset.previewUrl} alt="" loading="lazy" className="h-full w-full object-contain p-2 transition group-hover:scale-105" />
       {importingId === asset.id && <span className="absolute inset-0 flex items-center justify-center bg-black/60"><LoaderCircle className="h-5 w-5 animate-spin text-white" /></span>}
     </button>
@@ -206,12 +206,12 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
       </label> : <h3 className="text-[11px] font-semibold text-white">Recently used</h3>}
     </div>
     <div ref={scrollRef} onScroll={viewMode === 'more' ? handleScroll : undefined} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 [scrollbar-width:thin] [scrollbar-color:rgba(168,85,247,.45)_transparent]">
-      {viewMode === 'recent' ? <div className="grid grid-cols-3 gap-2">{recent.map(renderAsset)}</div> : <>
+      {viewMode === 'recent' ? <div className="grid grid-cols-3 gap-2">{recent.map(asset => <div key={asset.id} className="aspect-square min-w-0">{renderAsset(asset)}</div>)}</div> : <>
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-[9px] text-slate-400">{query.trim() ? matchingCount + ' AI-matched · ' + TOTAL_ELEMENTS + ' total' : TOTAL_ELEMENTS + ' elements'}</span>
         <span className="text-[9px] text-slate-500">{indexedCount.toLocaleString()} / {TOTAL_ELEMENTS.toLocaleString()} AI indexed</span>
       </div>
-      <div className="grid grid-cols-3 gap-2">{visibleAssets.map(renderAsset)}</div>
+      <div className="grid grid-cols-3 gap-2">{visibleAssets.map(asset => <div key={asset.id} className="aspect-square min-w-0">{renderAsset(asset)}</div>)}</div>
       {(loadingLibrary || indexing) && <div className="flex items-center justify-center gap-2 py-4 text-[9px] text-slate-400"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />{indexing ? 'AI is learning element names and tags…' : 'Loading saved element labels…'}</div>}
       {error && <p role="status" className="py-2 text-center text-[9px] text-amber-300">{error}</p>}
       {visibleCount < TOTAL_ELEMENTS && <p className="py-3 text-center text-[9px] text-slate-500">Scroll to load more elements</p>}
@@ -239,7 +239,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
           <h3 className="text-[12px] font-semibold text-slate-100">More elements</h3>
           <button type="button" onClick={() => { setViewMode('more'); setDedicated(true); setVisibleCount(PAGE_SIZE) }} className="text-[10px] font-semibold text-slate-300 hover:text-white">See more</button>
         </div>
-        <div className="flex gap-2 overflow-x-auto pb-2">{Array.from({ length: 10 }, (_, i) => makeAsset(i + 1, metadata[i + 1])).map(renderAsset)}</div>
+        <div className="flex gap-2 overflow-x-auto pb-2">{Array.from({ length: 10 }, (_, i) => makeAsset(i + 1, metadata[i + 1])).map(asset => <div key={asset.id} className="h-[84px] w-[84px] shrink-0">{renderAsset(asset)}</div>)}</div>
       </section>
     </div>
   </div>
