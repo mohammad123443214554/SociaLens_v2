@@ -12,10 +12,10 @@ type Asset = {
   sourceUrl: string
 }
 type Metadata = { asset_number: number; title: string; description: string; tags: string[]; search_text: string }
-type LibraryResponse = { ok: boolean; metadata?: Metadata[]; indexedCount?: number; error?: string }
+type LibraryResponse = { ok: boolean; metadata?: Metadata[]; error?: string }
 
 const TOTAL_ELEMENTS = 2500
-const PAGE_SIZE = 24
+const PAGE_SIZE = 18
 const LIBRARY_BASE = 'https://socialens-elements.pages.dev'
 const RECENT_KEY = 'socialens-studio-replace-recent-v2'
 
@@ -60,7 +60,6 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
   const [loadingLibrary, setLoadingLibrary] = useState(false)
   const [metadataLoaded, setMetadataLoaded] = useState(false)
   const [indexing, setIndexing] = useState(false)
-  const [indexedCount, setIndexedCount] = useState(0)
   const [error, setError] = useState('')
   const [importError, setImportError] = useState('')
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -108,7 +107,6 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
       const next: Record<number, Metadata> = {}
       for (const item of data.metadata || []) next[item.asset_number] = item
       setMetadata(next)
-      setIndexedCount(data.indexedCount || Object.keys(next).length)
       setMetadataLoaded(true)
       const firstMissing = Array.from({ length: TOTAL_ELEMENTS }, (_, i) => i + 1).find(n => !next[n])
       indexCursorRef.current = firstMissing || TOTAL_ELEMENTS + 1
@@ -118,13 +116,13 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
   }, [])
 
   const indexNextBatch = useCallback(async () => {
-    if (indexQueueRef.current || indexedCount >= TOTAL_ELEMENTS) return
+    if (indexQueueRef.current || Object.keys(metadata).length >= TOTAL_ELEMENTS) return
     indexQueueRef.current = true
     setIndexing(true)
     try {
       let next = indexCursorRef.current
       const numbers: number[] = []
-      while (next <= TOTAL_ELEMENTS && numbers.length < 6) {
+      while (next <= TOTAL_ELEMENTS && numbers.length < 2) {
         if (!metadata[next]) numbers.push(next)
         next += 1
       }
@@ -141,7 +139,6 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
           for (const item of received) updated[item.asset_number] = item
           return updated
         })
-        setIndexedCount(current => Math.min(TOTAL_ELEMENTS, current + received.filter(item => !metadata[item.asset_number]).length))
       }
       indexCursorRef.current = Math.max(indexCursorRef.current, ...numbers) + 1
     } catch (cause) {
@@ -150,7 +147,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
       indexQueueRef.current = false
       setIndexing(false)
     }
-  }, [indexedCount, metadata])
+  }, [metadata])
 
   useEffect(() => {
     if (dedicated && viewMode === 'more') void loadMetadata()
@@ -158,19 +155,19 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
 
   useEffect(() => { onDedicatedViewChange?.(dedicated) }, [dedicated, onDedicatedViewChange])
   useEffect(() => {
-    if (dedicated && viewMode === 'more' && metadataLoaded && indexedCount === 0 && !loadingLibrary && !initialIndexStartedRef.current) {
+    if (dedicated && viewMode === 'more' && metadataLoaded && Object.keys(metadata).length === 0 && !loadingLibrary && !initialIndexStartedRef.current) {
       initialIndexStartedRef.current = true
       void indexNextBatch()
     }
-  }, [dedicated, viewMode, metadataLoaded, indexedCount, loadingLibrary, indexNextBatch])
+  }, [dedicated, viewMode, metadataLoaded, metadata, loadingLibrary, indexNextBatch])
 
   // Keep indexing the remaining library in small, resumable batches while More elements is open.
   // Saved rows are reused on later visits, so already-indexed PNGs are never analyzed again.
   useEffect(() => {
-    if (!dedicated || viewMode !== 'more' || !metadataLoaded || loadingLibrary || indexing || indexedCount >= TOTAL_ELEMENTS || error) return
-    const timer = window.setTimeout(() => { void indexNextBatch() }, 1800)
+    if (!dedicated || viewMode !== 'more' || !metadataLoaded || loadingLibrary || indexing || Object.keys(metadata).length >= TOTAL_ELEMENTS || error) return
+    const timer = window.setTimeout(() => { void indexNextBatch() }, 8000)
     return () => window.clearTimeout(timer)
-  }, [dedicated, viewMode, metadataLoaded, loadingLibrary, indexing, indexedCount, error, indexNextBatch])
+  }, [dedicated, viewMode, metadataLoaded, loadingLibrary, indexing, metadata, error, indexNextBatch])
 
   const allAssets = useMemo(() => Array.from({ length: TOTAL_ELEMENTS }, (_, i) => makeAsset(i + 1, metadata[i + 1])), [metadata])
   const orderedAssets = useMemo(() => {
@@ -191,7 +188,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
     const node = scrollRef.current
     if (node && node.scrollHeight - node.scrollTop - node.clientHeight < 520) {
       setVisibleCount(current => Math.min(TOTAL_ELEMENTS, current + PAGE_SIZE))
-      if (!loadingLibrary && !indexing && indexedCount < TOTAL_ELEMENTS) void indexNextBatch()
+      if (!loadingLibrary && !indexing && Object.keys(metadata).length < TOTAL_ELEMENTS) void indexNextBatch()
     }
   }
 
@@ -199,7 +196,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
     <button key={asset.id} type="button" onClick={() => void choose(asset)} disabled={Boolean(importingId)}
       title={asset.title} aria-label={'Use ' + asset.title}
       className="group relative h-full w-full aspect-square min-w-0 overflow-hidden rounded-lg border border-white/[0.08] bg-[linear-gradient(45deg,#24252d_25%,transparent_25%),linear-gradient(-45deg,#24252d_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#24252d_75%),linear-gradient(-45deg,transparent_75%,#24252d_75%)] bg-[length:16px_16px] bg-[position:0_0,0_8px,8px_-8px,-8px_0px] transition hover:border-fuchsia-400/70 hover:ring-1 hover:ring-fuchsia-400/50 disabled:opacity-50">
-      <img src={asset.previewUrl} alt="" loading="lazy" className="h-full w-full object-contain p-2 transition group-hover:scale-105" />
+      <img src={asset.previewUrl} alt={asset.title} loading={dedicated ? "eager" : "lazy"} decoding="async" fetchPriority="low" className="h-full w-full object-contain p-1 transition-opacity duration-150 group-hover:scale-105" />
       {importingId === asset.id && <span className="absolute inset-0 flex items-center justify-center bg-black/60"><LoaderCircle className="h-5 w-5 animate-spin text-white" /></span>}
     </button>
   )
@@ -215,10 +212,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
     </div>
     <div ref={scrollRef} onScroll={viewMode === 'more' ? handleScroll : undefined} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 [scrollbar-width:thin] [scrollbar-color:rgba(168,85,247,.45)_transparent]">
       {viewMode === 'recent' ? <div className="grid grid-cols-3 gap-2">{recent.map(asset => <div key={asset.id} className="aspect-square min-w-0">{renderAsset(asset)}</div>)}</div> : <>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="text-[9px] text-slate-400">{query.trim() ? matchingCount + ' AI-matched · ' + TOTAL_ELEMENTS + ' total' : TOTAL_ELEMENTS + ' elements'}</span>
-        <span className="text-[9px] text-slate-500">{indexedCount.toLocaleString()} / {TOTAL_ELEMENTS.toLocaleString()} AI indexed</span>
-      </div>
+      <div className="mb-2 text-[9px] text-slate-400">{query.trim() ? matchingCount + ' matching elements' : 'Browse elements'}</div>
       <div className="grid grid-cols-3 gap-2">{visibleAssets.map(asset => <div key={asset.id} className="aspect-square min-w-0">{renderAsset(asset)}</div>)}</div>
       {(loadingLibrary || indexing) && <div className="flex items-center justify-center gap-2 py-4 text-[9px] text-slate-400"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />{indexing ? 'AI is learning element names and tags…' : 'Loading saved element labels…'}</div>}
       {error && <p role="status" className="py-2 text-center text-[9px] text-amber-300">{error}</p>}
