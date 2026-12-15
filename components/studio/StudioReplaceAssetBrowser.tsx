@@ -57,6 +57,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
   const [dedicated, setDedicated] = useState(false)
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [loadingLibrary, setLoadingLibrary] = useState(false)
+  const [metadataLoaded, setMetadataLoaded] = useState(false)
   const [indexing, setIndexing] = useState(false)
   const [indexedCount, setIndexedCount] = useState(0)
   const [error, setError] = useState('')
@@ -106,6 +107,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
       for (const item of data.metadata || []) next[item.asset_number] = item
       setMetadata(next)
       setIndexedCount(data.indexedCount || Object.keys(next).length)
+      setMetadataLoaded(true)
       const firstMissing = Array.from({ length: TOTAL_ELEMENTS }, (_, i) => i + 1).find(n => !next[n])
       indexCursorRef.current = firstMissing || TOTAL_ELEMENTS + 1
     } catch (cause) {
@@ -153,6 +155,9 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
   }, [dedicated, loadMetadata])
 
   useEffect(() => { onDedicatedViewChange?.(dedicated) }, [dedicated, onDedicatedViewChange])
+  useEffect(() => {
+    if (dedicated && metadataLoaded && indexedCount === 0 && !loadingLibrary && !indexing) void indexNextBatch()
+  }, [dedicated, metadataLoaded, indexedCount, loadingLibrary, indexing, indexNextBatch])
 
   const allAssets = useMemo(() => Array.from({ length: TOTAL_ELEMENTS }, (_, i) => makeAsset(i + 1, metadata[i + 1])), [metadata])
   const orderedAssets = useMemo(() => {
