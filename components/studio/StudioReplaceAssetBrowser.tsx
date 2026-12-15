@@ -64,6 +64,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
   const [importError, setImportError] = useState('')
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const indexQueueRef = useRef(false)
+  const initialIndexStartedRef = useRef(false)
   const indexCursorRef = useRef(1)
 
   useEffect(() => {
@@ -156,8 +157,11 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
 
   useEffect(() => { onDedicatedViewChange?.(dedicated) }, [dedicated, onDedicatedViewChange])
   useEffect(() => {
-    if (dedicated && metadataLoaded && indexedCount === 0 && !loadingLibrary && !indexing) void indexNextBatch()
-  }, [dedicated, metadataLoaded, indexedCount, loadingLibrary, indexing, indexNextBatch])
+    if (dedicated && metadataLoaded && indexedCount === 0 && !loadingLibrary && !initialIndexStartedRef.current) {
+      initialIndexStartedRef.current = true
+      void indexNextBatch()
+    }
+  }, [dedicated, metadataLoaded, indexedCount, loadingLibrary, indexNextBatch])
 
   const allAssets = useMemo(() => Array.from({ length: TOTAL_ELEMENTS }, (_, i) => makeAsset(i + 1, metadata[i + 1])), [metadata])
   const orderedAssets = useMemo(() => {
