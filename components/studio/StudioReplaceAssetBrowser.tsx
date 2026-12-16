@@ -214,7 +214,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
     <button key={asset.id} type="button" onClick={() => void choose(asset)} disabled={Boolean(importingId)}
       title={asset.title} aria-label={'Use ' + asset.title}
       className="group relative h-full w-full aspect-square min-w-0 overflow-hidden rounded-lg border border-white/[0.08] bg-[linear-gradient(45deg,#24252d_25%,transparent_25%),linear-gradient(-45deg,#24252d_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#24252d_75%),linear-gradient(-45deg,transparent_75%,#24252d_75%)] bg-[length:16px_16px] bg-[position:0_0,0_8px,8px_-8px,-8px_0px] transition hover:border-fuchsia-400/70 hover:ring-1 hover:ring-fuchsia-400/50 disabled:opacity-50">
-      <img src={asset.previewUrl} alt={asset.title} loading={dedicated ? "eager" : "lazy"} decoding="async" fetchPriority="low" className="h-full w-full object-contain p-1 transition-opacity duration-150 group-hover:scale-105" />
+      <img src={asset.previewUrl} alt={asset.title} loading="lazy" decoding="async" fetchPriority="low" className="h-full w-full object-contain p-1 transition-opacity duration-150 group-hover:scale-105" />
       {importingId === asset.id && <span className="absolute inset-0 flex items-center justify-center bg-black/60"><LoaderCircle className="h-5 w-5 animate-spin text-white" /></span>}
     </button>
   )
