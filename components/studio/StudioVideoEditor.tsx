@@ -2301,6 +2301,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             ctx.filter = getElementAdjustmentFilter(element.adjustments)
             ctx.drawImage(recolored || image, sourceX, sourceY, sourceWidth, sourceHeight, -width / 2 + width * left, -height / 2 + height * top, destWidth, destHeight)
             ctx.filter = 'none'
+            const outline=Math.max(0,Math.min(100,element.adjustments?.outline||0));const frame=Math.max(0,Math.min(100,element.adjustments?.frame||0));if(outline>0||frame>0){ctx.strokeStyle='rgba(255,255,255,'+(Math.max(outline,frame)/100)+')';ctx.lineWidth=Math.max(1,Math.max(outline,frame)/12);ctx.strokeRect(-width/2+width*left,-height/2+height*top,destWidth,destHeight)}
             ctx.restore()
           } else {
             const video = exportElementVideos.get(element.id)
