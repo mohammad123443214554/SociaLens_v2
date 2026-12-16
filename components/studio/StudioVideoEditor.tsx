@@ -74,15 +74,40 @@ type TimelineDrag = { id: string; kind: 'clip' | 'text' | 'audio' | 'element'; m
 function getElementAdjustmentFilter(adjustments?: ElementAdjustments) {
   if (!adjustments) return 'none'
   const n=(key:keyof ElementAdjustments)=>Math.max(-100,Math.min(100,adjustments[key]||0))
-  const brightness=Math.max(0.05,1+(n('brightness')-n('darkness')+n('shadows')*0.28+n('highlights')*0.18)/100)
-  const contrast=Math.max(0.05,1+(n('contrast')+n('clarity')*0.55+n('sharpness')*0.28)/100)
+  const brightness=Math.max(0.05,1+(n('brightness')-n('darkness'))/100)
+  const contrast=Math.max(0.05,1+n('contrast')/100)
   const warmth=n('temperature')+n('warm')*0.75
   const sepia=Math.max(0,Math.min(0.65,warmth/200))
-  const saturation=Math.max(0.1,1+Math.max(0,n('clarity'))/240)
-  const filters=[`brightness(${brightness})`,`contrast(${contrast})`,`sepia(${sepia})`,`hue-rotate(${Math.max(-24,Math.min(24,warmth/4))}deg)`,`saturate(${saturation})`]
-  const outline=Math.max(0,n('outline'))
-  if(outline>0)filters.push(`drop-shadow(0 0 ${Math.max(1,outline/22)}px rgba(255,255,255,.9))`)
-  return filters.join(' ')
+  const saturation=Math.max(0.1,1+Math.max(0,n('clarity'))/500)
+  return [`brightness(${brightness})`,`contrast(${contrast})`,`sepia(${sepia})`,`hue-rotate(${Math.max(-24,Math.min(24,warmth/4))}deg)`,`saturate(${saturation})`].join(' ')
+}
+function getElementDetailFilterId(id:string){return 'studio-detail-'+id.replace(/[^a-zA-Z0-9_-]/g,'')}
+function getElementDetailFilterStyle(adjustments?:ElementAdjustments):CSSProperties {
+  const sharp=Math.max(-100,Math.min(100,adjustments?.sharpness||0))
+  const clarity=Math.max(-100,Math.min(100,adjustments?.clarity||0))
+  if(!sharp&&!clarity)return {}
+  const radius=sharp>=0?0.9:Math.max(0.1,Math.abs(sharp)/42)
+  const clarityRadius=clarity>=0?3.2:Math.max(0.2,Math.abs(clarity)/24)
+  const amount=sharp>=0?1+sharp/100*2.2:0
+  const local=clarity>=0?clarity/100*1.2:0
+  const id='studio-detail-filter'
+  return {filter:`url(#${id})`, ['--studio-sharp-radius' as string]:radius+'px',['--studio-sharp-amount' as string]:amount,['--studio-clarity-radius' as string]:clarityRadius+'px',['--studio-clarity-amount' as string]:local}
+}
+function applyElementPixelAdjustments(source:CanvasImageSource,adjustments?:ElementAdjustments):HTMLCanvasElement {
+  const width=(source as HTMLImageElement).naturalWidth||(source as HTMLVideoElement).videoWidth||(source as HTMLCanvasElement).width
+  const height=(source as HTMLImageElement).naturalHeight||(source as HTMLVideoElement).videoHeight||(source as HTMLCanvasElement).height
+  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx||!width||!height)return canvas
+  ctx.drawImage(source,0,0,width,height)
+  const sharp=Math.max(-100,Math.min(100,adjustments?.sharpness||0))
+  const clarity=Math.max(-100,Math.min(100,adjustments?.clarity||0))
+  const shadows=Math.max(-100,Math.min(100,adjustments?.shadows||0))
+  if(!sharp&&!clarity&&!shadows)return canvas
+  const image=ctx.getImageData(0,0,width,height),src=image.data
+  const blur=(radius:number)=>{const tmp=new Float32Array(src.length),out=new Float32Array(src.length),weights=[1,4,6,4,1];const r=Math.max(1,Math.min(2,Math.round(radius)));for(let y=0;y<height;y++)for(let x=0;x<width;x++)for(let c=0;c<3;c++){let sum=0,w=0;for(let k=-r;k<=r;k++){const xx=Math.max(0,Math.min(width-1,x+k)),wt=weights[k+2];sum+=src[(y*width+xx)*4+c]*wt;w+=wt}tmp[(y*width+x)*4+c]=sum/w}for(let y=0;y<height;y++)for(let x=0;x<width;x++)for(let c=0;c<3;c++){let sum=0,w=0;for(let k=-r;k<=r;k++){const yy=Math.max(0,Math.min(height-1,y+k)),wt=weights[k+2];sum+=tmp[(yy*width+x)*4+c]*wt;w+=wt}out[(y*width+x)*4+c]=sum/w}return out}
+  const fine=sharp?blur(1):null, broad=clarity?blur(2):null
+  for(let i=0;i<src.length;i+=4){const lum=0.2126*src[i]+0.7152*src[i+1]+0.0722*src[i+2],shadowWeight=Math.max(0,Math.min(1,(150-lum)/150));for(let c=0;c<3;c++){let v=src[i+c];if(fine){const detail=v-fine[i+c];v+=detail*(sharp>=0?sharp/100*1.8:sharp/100*0.95)}if(broad){const detail=v-broad[i+c];v+=detail*(clarity>=0?clarity/100*0.9:clarity/100*0.75)}if(shadows)v+=shadows*0.32*shadowWeight;src[i+c]=Math.max(0,Math.min(255,v))}}
+  ctx.putImageData(image,0,0);return canvas
 }
 function getElementAdjustmentFrame(adjustments?: ElementAdjustments): CSSProperties {
   const frame=Math.max(0,Math.min(100,adjustments?.frame||0))
