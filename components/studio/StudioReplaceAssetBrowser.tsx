@@ -16,6 +16,7 @@ type LibraryResponse = { ok: boolean; metadata?: Metadata[]; error?: string }
 
 const TOTAL_ELEMENTS = 2500
 const PAGE_SIZE = 18
+const INDEX_BATCH_SIZE = 6
 const LIBRARY_BASE = 'https://socialens-elements.pages.dev'
 const RECENT_KEY = 'socialens-studio-replace-recent-v2'
 
@@ -122,7 +123,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
     try {
       let next = indexCursorRef.current
       const numbers: number[] = []
-      while (next <= TOTAL_ELEMENTS && numbers.length < 2) {
+      while (next <= TOTAL_ELEMENTS && numbers.length < INDEX_BATCH_SIZE) {
         if (!metadata[next]) numbers.push(next)
         next += 1
       }
@@ -165,7 +166,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
   // Saved rows are reused on later visits, so already-indexed PNGs are never analyzed again.
   useEffect(() => {
     if (!dedicated || viewMode !== 'more' || !metadataLoaded || loadingLibrary || indexing || Object.keys(metadata).length >= TOTAL_ELEMENTS || error) return
-    const timer = window.setTimeout(() => { void indexNextBatch() }, 8000)
+    const timer = window.setTimeout(() => { void indexNextBatch() }, 1500)
     return () => window.clearTimeout(timer)
   }, [dedicated, viewMode, metadataLoaded, loadingLibrary, indexing, metadata, error, indexNextBatch])
 
@@ -175,13 +176,13 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
     return [...allAssets].sort((a, b) => {
       const aNumber = Number(a.id.slice(a.id.lastIndexOf('-') + 1))
       const bNumber = Number(b.id.slice(b.id.lastIndexOf('-') + 1))
-      const score = rankAsset(metadata[bNumber], query.trim()) - rankAsset(metadata[aNumber], query.trim())
+      const score = rankAsset(bNumber, metadata[bNumber], query.trim()) - rankAsset(aNumber, metadata[aNumber], query.trim())
       return score || aNumber - bNumber
     })
   }, [allAssets, metadata, query])
   const visibleAssets = orderedAssets.slice(0, visibleCount)
   const matchingCount = query.trim()
-    ? allAssets.filter(asset => rankAsset(metadata[Number(asset.id.slice(asset.id.lastIndexOf('-') + 1))], query.trim()) > 0).length
+    ? allAssets.filter(asset => rankAsset(Number(asset.id.slice(asset.id.lastIndexOf('-') + 1)), metadata[Number(asset.id.slice(asset.id.lastIndexOf('-') + 1))], query.trim()) > 0).length
     : TOTAL_ELEMENTS
 
   const handleScroll = () => {
