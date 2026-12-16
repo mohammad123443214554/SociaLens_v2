@@ -78,8 +78,8 @@ function getElementAdjustmentFilter(adjustments?: ElementAdjustments) {
   const contrast=Math.max(0.05,1+n('contrast')/100)
   const warmth=n('temperature')+n('warm')*0.75
   const sepia=Math.max(0,Math.min(0.65,warmth/200))
-  const saturation=Math.max(0.1,1+Math.max(0,n('clarity'))/500)
-  return [`brightness(${brightness})`,`contrast(${contrast})`,`sepia(${sepia})`,`hue-rotate(${Math.max(-24,Math.min(24,warmth/4))}deg)`,`saturate(${saturation})`].join(' ')
+  const saturation=1
+  return [`brightness(${brightness})`,`contrast(${contrast})`,`sepia(${sepia})`,`hue-rotate(${Math.max(-24,Math.min(24,warmth/4))}deg)`].join(' ')
 }
 function getElementDetailFilterId(id:string){return 'studio-detail-'+id.replace(/[^a-zA-Z0-9_-]/g,'')}
 function getElementDetailFilterStyle(adjustments?:ElementAdjustments):CSSProperties {
@@ -106,7 +106,7 @@ function applyElementPixelAdjustments(source:CanvasImageSource,adjustments?:Elem
   const image=ctx.getImageData(0,0,width,height),src=image.data
   const blur=(radius:number)=>{const tmp=new Float32Array(src.length),out=new Float32Array(src.length),weights=[1,4,6,4,1];const r=Math.max(1,Math.min(2,Math.round(radius)));for(let y=0;y<height;y++)for(let x=0;x<width;x++)for(let c=0;c<3;c++){let sum=0,w=0;for(let k=-r;k<=r;k++){const xx=Math.max(0,Math.min(width-1,x+k)),wt=weights[k+2];sum+=src[(y*width+xx)*4+c]*wt;w+=wt}tmp[(y*width+x)*4+c]=sum/w}for(let y=0;y<height;y++)for(let x=0;x<width;x++)for(let c=0;c<3;c++){let sum=0,w=0;for(let k=-r;k<=r;k++){const yy=Math.max(0,Math.min(height-1,y+k)),wt=weights[k+2];sum+=tmp[(yy*width+x)*4+c]*wt;w+=wt}out[(y*width+x)*4+c]=sum/w}return out}
   const fine=sharp?blur(1):null, broad=clarity?blur(2):null
-  for(let i=0;i<src.length;i+=4){const lum=0.2126*src[i]+0.7152*src[i+1]+0.0722*src[i+2],shadowWeight=Math.max(0,Math.min(1,(150-lum)/150));for(let c=0;c<3;c++){let v=src[i+c];if(fine){const detail=v-fine[i+c];v+=detail*(sharp>=0?sharp/100*1.8:sharp/100*0.95)}if(broad){const detail=v-broad[i+c];v+=detail*(clarity>=0?clarity/100*0.9:clarity/100*0.75)}if(shadows)v+=shadows*0.32*shadowWeight;src[i+c]=Math.max(0,Math.min(255,v))}}
+  for(let i=0;i<src.length;i+=4){const lum=0.2126*src[i]+0.7152*src[i+1]+0.0722*src[i+2],shadowWeight=Math.max(0,Math.min(1,(150-lum)/150));for(let c=0;c<3;c++){let v=src[i+c];if(fine){const detail=v-fine[i+c];v+=detail*(sharp>=0?sharp/100*2.2:sharp/100*1.0)}if(broad){const detail=v-broad[i+c];v+=detail*(clarity>=0?clarity/100*1.15:clarity/100*1.0)}if(shadows)v+=shadows*0.32*shadowWeight;src[i+c]=Math.max(0,Math.min(255,v))}}
   ctx.putImageData(image,0,0);return canvas
 }
 function getElementAdjustmentFrame(adjustments?: ElementAdjustments): CSSProperties {
@@ -2227,6 +2227,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     const exportElementVideos = new Map<string, HTMLVideoElement>()
     const exportElementImages = new Map<string, HTMLImageElement>()
     const exportElementRecoloredCanvases = new Map<string, HTMLCanvasElement>()
+      const exportElementAdjustedCanvases = new Map<string, HTMLCanvasElement>()
     let animationFrame = 0
     try {
       await Promise.all([...new Set(textLayers.map(layer => layer.fontFamily || 'Default'))].filter(family => family !== 'Default').map(loadGoogleFont))
@@ -2291,6 +2292,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           throw new Error('Could not apply selected image colours to ' + element.name + ': ' + (cause instanceof Error ? cause.message : 'image pixel access failed'))
         }
       }
+      for (const element of elements) { if (element.kind !== 'image') continue; const source = exportElementRecoloredCanvases.get(element.id) || exportElementImages.get(element.id); if (source) exportElementAdjustedCanvases.set(element.id, applyElementPixelAdjustments(source, element.adjustments)) }
       const drawElementOverlays = (timelineTime: number) => {
         for (const element of elements) {
           const elapsed = timelineTime - element.timelineStart
@@ -2307,16 +2309,18 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           const width = canvas.width * element.width / 100
           const height = canvas.height * element.height / 100
           if (element.kind === 'image') {
-            const image = exportElementImages.get(element.id)
+            const image = exportElementAdjustedCanvases.get(element.id) || exportElementRecoloredCanvases.get(element.id) || exportElementImages.get(element.id)
             if (!image) continue
             const left = Math.min(0.95, Math.max(0, element.cropLeft || 0))
             const right = Math.min(0.95 - left, Math.max(0, element.cropRight || 0))
             const top = Math.min(0.95, Math.max(0, element.cropTop || 0))
             const bottom = Math.min(0.95 - top, Math.max(0, element.cropBottom || 0))
-            const sourceX = image.naturalWidth * left
-            const sourceY = image.naturalHeight * top
-            const sourceWidth = image.naturalWidth * (1 - left - right)
-            const sourceHeight = image.naturalHeight * (1 - top - bottom)
+            const imageWidth = image instanceof HTMLImageElement ? image.naturalWidth : image.width
+            const imageHeight = image instanceof HTMLImageElement ? image.naturalHeight : image.height
+            const sourceX = imageWidth * left
+            const sourceY = imageHeight * top
+            const sourceWidth = imageWidth * (1 - left - right)
+            const sourceHeight = imageHeight * (1 - top - bottom)
             const destWidth = width * (1 - left - right)
             const destHeight = height * (1 - top - bottom)
             const recolored = exportElementRecoloredCanvases.get(element.id)
