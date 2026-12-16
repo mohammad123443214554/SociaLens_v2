@@ -59,18 +59,21 @@ export async function POST(request: NextRequest) {
   const missing = numbers.filter(n => !(existing || []).some(row => row.asset_number === n))
   if (!missing.length) return json({ ok: true, indexed: [], alreadyIndexed: numbers })
 
-  const images: Array<{ number: number; data: string }> = []
-  for (const number of missing) {
-    const response = await fetch(LIBRARY_BASE + '/graphic-' + number + '.png', {
-      signal: AbortSignal.timeout(12000),
-      cache: 'force-cache',
-    })
-    if (!response.ok) continue
-    const bytes = await response.arrayBuffer()
-    if (!bytes.byteLength || bytes.byteLength > 5 * 1024 * 1024) continue
-    const base64 = Buffer.from(bytes).toString('base64')
-    images.push({ number, data: base64 })
-  }
+  const fetchedImages = await Promise.all(missing.map(async number => {
+    try {
+      const response = await fetch(LIBRARY_BASE + '/graphic-' + number + '.png', {
+        signal: AbortSignal.timeout(12000),
+        cache: 'force-cache',
+      })
+      if (!response.ok) return null
+      const bytes = await response.arrayBuffer()
+      if (!bytes.byteLength || bytes.byteLength > 5 * 1024 * 1024) return null
+      return { number, data: Buffer.from(bytes).toString('base64') }
+    } catch {
+      return null
+    }
+  }))
+  const images = fetchedImages.filter((image): image is { number: number; data: string } => image !== null)
   if (!images.length) return json({ ok: false, error: 'The Cloudflare graphic images could not be loaded.' }, 502)
 
   const parts: Array<Record<string, unknown>> = [{
