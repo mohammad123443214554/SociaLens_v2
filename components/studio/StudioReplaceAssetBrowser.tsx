@@ -20,14 +20,31 @@ const INDEX_BATCH_SIZE = 6
 const LIBRARY_BASE = 'https://socialens-elements.pages.dev'
 const RECENT_KEY = 'socialens-studio-replace-recent-v2'
 
+const CURATED_ASSET_NAMES: Record<number, string> = {
+  356: 'Aperonix Logo',
+  670: 'SociaLens Logo',
+  357: 'Bloomei Logo',
+  358: 'Aura Logo',
+}
+const CURATED_SEARCH_GROUPS = [
+  { numbers: [356, 670], terms: ['socialens', 'socia lens', 'aperonix', 'sl', 'logo', 'logos', 'social media', 'socialmedia', 'brand'] },
+  { numbers: [357, 358], terms: ['bloomei', 'bloomie', 'aura', 'ba', 'bloomei and aura', 'bloomei & aura', 'bloomie and aura', 'bloomie & aura'] },
+]
+
 function makeAsset(number: number, metadata?: Metadata): Asset {
   const url = LIBRARY_BASE + '/graphic-' + number + '.png'
-  return { id: 'socialens-graphic-' + number, title: metadata?.title || 'Graphic ' + number, kind: 'image', previewUrl: url, assetUrl: url, sourceUrl: url }
+  return { id: 'socialens-graphic-' + number, title: CURATED_ASSET_NAMES[number] || metadata?.title || 'Graphic ' + number, kind: 'image', previewUrl: url, assetUrl: url, sourceUrl: url }
 }
 
-function rankAsset(metadata: Metadata | undefined, query: string) {
-  if (!query || !metadata) return 0
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
+function rankAsset(number: number, metadata: Metadata | undefined, query: string) {
+  if (!query.trim()) return 0
+  const normalized = query.toLowerCase().replace(/[^a-z0-9&\\s]/g, ' ').replace(/\\s+/g, ' ').trim()
+  const curated = CURATED_SEARCH_GROUPS.find(group =>
+    group.terms.some(term => normalized === term || normalized.includes(term) || term.includes(normalized))
+  )
+  if (curated?.numbers.includes(number)) return 10000
+  if (!metadata) return 0
+  const terms = normalized.split(/\\s+/).filter(Boolean)
   const title = metadata.title.toLowerCase()
   const tags = metadata.tags.map(tag => tag.toLowerCase())
   const description = metadata.description.toLowerCase()
