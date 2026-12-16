@@ -45,7 +45,7 @@ export function StudioTimelineThumbnail({
       video = document.createElement('video')
       video.muted = true
       video.playsInline = true
-      video.preload = 'auto'
+      video.preload = 'metadata'
       video.crossOrigin = 'anonymous'
       video.src = src
 
@@ -91,7 +91,7 @@ export function StudioTimelineThumbnail({
         const sourceEnd = Math.min(Number.isFinite(video.duration) ? video.duration : safeEnd, safeEnd)
         const sourceStart = Math.min(safeStart, Math.max(0, sourceEnd - 0.04))
         const span = Math.max(0, sourceEnd - sourceStart)
-        const frameCount = mode === 'single' ? 1 : Math.max(2, Math.min(10, Math.floor(count)))
+        const frameCount = mode === 'single' ? 1 : Math.max(2, Math.min(4, Math.floor(count)))
         const captured: string[] = []
         for (let index = 0; index < frameCount; index += 1) {
           if (cancelled || !video) break
