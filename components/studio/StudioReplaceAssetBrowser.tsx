@@ -38,13 +38,13 @@ function makeAsset(number: number, metadata?: Metadata): Asset {
 
 function rankAsset(number: number, metadata: Metadata | undefined, query: string) {
   if (!query.trim()) return 0
-  const normalized = query.toLowerCase().replace(/[^a-z0-9&\\s]/g, ' ').replace(/\\s+/g, ' ').trim()
+  const normalized = query.toLowerCase().replace(/[^a-z0-9&\s]/g, ' ').replace(/\s+/g, ' ').trim()
   const curated = CURATED_SEARCH_GROUPS.find(group =>
     group.terms.some(term => normalized === term || normalized.includes(term) || term.includes(normalized))
   )
   if (curated?.numbers.includes(number)) return 10000
   if (!metadata) return 0
-  const terms = normalized.split(/\\s+/).filter(Boolean)
+  const terms = normalized.split(/\s+/).filter(Boolean)
   const title = metadata.title.toLowerCase()
   const tags = metadata.tags.map(tag => tag.toLowerCase())
   const description = metadata.description.toLowerCase()
