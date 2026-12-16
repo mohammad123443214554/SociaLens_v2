@@ -224,7 +224,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
       <button type="button" onClick={() => { setDedicated(false); setQuery(''); setVisibleCount(PAGE_SIZE) }} aria-label="Back to Replace panel" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-white/[0.07] hover:text-white"><ArrowLeft className="h-4 w-4" /></button>
       {viewMode === 'more' ? <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border border-white/10 bg-white/[0.045] px-2.5 focus-within:border-fuchsia-400/50">
         <Search className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-        <input value={query} onChange={event => { setQuery(event.target.value); setVisibleCount(PAGE_SIZE); if (scrollRef.current) scrollRef.current.scrollTop = 0 }} placeholder="Search 2,500 elements" aria-label="Search graphic elements" className="h-full min-w-0 flex-1 bg-transparent text-[10px] text-white outline-none placeholder:text-slate-500" />
+        <input value={query} onChange={event => { setQuery(event.target.value); setVisibleCount(PAGE_SIZE); if (scrollRef.current) scrollRef.current.scrollTop = 0 }} placeholder="Search elements" aria-label="Search graphic elements" className="h-full min-w-0 flex-1 bg-transparent text-[10px] text-white outline-none placeholder:text-slate-500" />
         {query && <button type="button" onClick={() => { setQuery(''); setVisibleCount(PAGE_SIZE) }} aria-label="Clear search" className="text-slate-400 hover:text-white"><X className="h-3.5 w-3.5" /></button>}
       </label> : <h3 className="text-[11px] font-semibold text-white">Recently used</h3>}
     </div>
@@ -232,7 +232,7 @@ export function StudioReplaceAssetBrowser({ onSelectAsset, importingId = null, o
       {viewMode === 'recent' ? <div className="grid grid-cols-3 gap-2">{recent.map(asset => <div key={asset.id} className="aspect-square min-w-0">{renderAsset(asset)}</div>)}</div> : <>
       <div className="mb-2 text-[9px] text-slate-400">{query.trim() ? matchingCount + ' matching elements' : 'Browse elements'}</div>
       <div className="grid grid-cols-3 gap-2">{visibleAssets.map(asset => <div key={asset.id} className="aspect-square min-w-0">{renderAsset(asset)}</div>)}</div>
-      {(loadingLibrary || indexing) && <div className="flex items-center justify-center gap-2 py-4 text-[9px] text-slate-400"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />{indexing ? 'AI is learning element names and tags…' : 'Loading saved element labels…'}</div>}
+      {(loadingLibrary || indexing) && <div className="flex items-center justify-center gap-2 py-4 text-[9px] text-slate-400"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />{indexing ? 'Loading…' : 'Loading…'}</div>}
       {error && <p role="status" className="py-2 text-center text-[9px] text-amber-300">{error}</p>}
       {visibleCount < TOTAL_ELEMENTS && <p className="py-3 text-center text-[9px] text-slate-500">Scroll to load more elements</p>}
       </>}
