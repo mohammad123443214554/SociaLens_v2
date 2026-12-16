@@ -70,6 +70,22 @@ type TimelineTrack = { key: string; label: string; icon: ReactNode; tone: 'fuchs
 type TimelineDragPreview = { x: number; y: number; width: number; label: string; kind: 'image' | 'video' }
 type TextDrag = { id: string; pointerId: number; mode: 'move' | 'resize' | 'rotate'; startX: number; startY: number; startAngle: number; originX: number; originY: number; originWidth: number; originFontSize: number; originRotation: number }
 type TimelineDrag = { id: string; kind: 'clip' | 'text' | 'audio' | 'element'; mode: 'move' | 'left' | 'right'; pointerId: number; startX: number; startY: number; startLane: number; startAt: number; trimStart: number; trimEnd: number; duration: number }
+function getElementAdjustmentFilter(adjustments?: ElementAdjustments) {
+  if (!adjustments) return 'none'
+  const n=(key:keyof ElementAdjustments)=>Math.max(-100,Math.min(100,adjustments[key]||0))
+  const brightness=Math.max(0.05,1+(n('brightness')-n('darkness')+n('shadows')*0.28+n('highlights')*0.18)/100)
+  const contrast=Math.max(0.05,1+(n('contrast')+n('clarity')*0.55+n('sharpness')*0.28)/100)
+  const sepia=Math.max(0,Math.min(0.65,(n('temperature')+n('warm')*0.75+200)/400))
+  const saturation=Math.max(0.1,1+Math.max(0,n('clarity'))/240)
+  const filters=[`brightness(${brightness})`,`contrast(${contrast})`,`sepia(${sepia})`,`saturate(${saturation})`]
+  const outline=Math.max(0,n('outline'))
+  if(outline>0)filters.push(`drop-shadow(0 0 ${Math.max(1,outline/22)}px rgba(255,255,255,.9))`)
+  return filters.join(' ')
+}
+function getElementAdjustmentFrame(adjustments?: ElementAdjustments): CSSProperties {
+  const frame=Math.max(0,Math.min(100,adjustments?.frame||0))
+  return frame>0?{boxShadow:`inset 0 0 0 ${Math.max(1,frame/12)}px rgba(255,255,255,${frame/100})`}: {}
+}
 const MIN_TIMELINE_SECONDS = 60
 const TIMELINE_PX_PER_SECOND = 16
 
@@ -2280,7 +2296,9 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             ctx.save()
             ctx.translate(x + width / 2, y + height / 2)
             ctx.rotate((element.rotation || 0) * Math.PI / 180)
+            ctx.filter = getElementAdjustmentFilter(element.adjustments)
             ctx.drawImage(recolored || image, sourceX, sourceY, sourceWidth, sourceHeight, -width / 2 + width * left, -height / 2 + height * top, destWidth, destHeight)
+            ctx.filter = 'none'
             ctx.restore()
           } else {
             const video = exportElementVideos.get(element.id)
@@ -2289,7 +2307,9 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
             if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
             if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0) {
+              ctx.filter = getElementAdjustmentFilter(element.adjustments)
               ctx.drawImage(video, x, y, width, height)
+              ctx.filter = 'none'
               if (element.color) {
                 ctx.save()
                 ctx.globalCompositeOperation = 'color'
@@ -3029,8 +3049,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   const elementClipPath = getCanvasBoundaryClipPath(elementLeft, elementTop, elementWidth, elementHeight, canvasRef.current?.clientWidth || 0, canvasRef.current?.clientHeight || 0)
                   const resizeHandle = 'absolute z-30 h-3 w-3 rounded-full border-2 border-white bg-sky-400 shadow-md touch-none'
                   const cropHandle = 'absolute z-20 rounded-full border border-white bg-fuchsia-500 shadow-lg touch-none'
-                  return <div key={element.id} data-element-layer-id={element.id} onPointerDown={event => beginElementDrag(event, element, 'move')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} onClick={event => { event.stopPropagation(); setSelectedElementId(element.id); setSelectedTextId(null); setSelectedId(null) }} className={'absolute z-10 cursor-move touch-none ' + (selected ? 'border border-sky-300 shadow-[0_0_0_1px_rgba(56,189,248,.35)]' : 'hover:outline hover:outline-1 hover:outline-white/40')} style={{ left: elementLeft + '%', top: elementTop + '%', width: elementWidth + '%', height: elementHeight + '%', transform: element.kind === 'image' && (element.rotation || 0) ? 'rotate(' + element.rotation + 'deg)' : undefined, transformOrigin: 'center center' }}>
-                    {element.kind === 'image' ? <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: elementClipPath }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain' }} /></div> : <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: elementClipPath }}><video src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}</div>}
+                  return <div key={element.id} data-element-layer-id={element.id} onPointerDown={event => beginElementDrag(event, element, 'move')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} onClick={event => { event.stopPropagation(); setSelectedElementId(element.id); setSelectedTextId(null); setSelectedId(null) }} className={'absolute z-10 cursor-move touch-none ' + (selected ? 'border border-sky-300 shadow-[0_0_0_1px_rgba(56,189,248,.35)]' : 'hover:outline hover:outline-1 hover:outline-white/40')} style={{ ...getElementAdjustmentFrame(element.adjustments), left: elementLeft + '%', top: elementTop + '%', width: elementWidth + '%', height: elementHeight + '%', transform: element.kind === 'image' && (element.rotation || 0) ? 'rotate(' + element.rotation + 'deg)' : undefined, transformOrigin: 'center center' }}>
+                    {element.kind === 'image' ? <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: elementClipPath }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', filter: getElementAdjustmentFilter(element.adjustments) }} /></div> : <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: elementClipPath }}><video src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments)}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}</div>}
                     {selected && <>
                       <button type="button" aria-label="Resize element top left" title="Resize" onPointerDown={event => beginElementDrag(event, element, 'resize-nw')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} className={resizeHandle + ' -left-1.5 -top-1.5 cursor-nwse-resize'} />
                       <button type="button" aria-label="Resize element top right" title="Resize" onPointerDown={event => beginElementDrag(event, element, 'resize-ne')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} className={resizeHandle + ' -right-1.5 -top-1.5 cursor-nesw-resize'} />
