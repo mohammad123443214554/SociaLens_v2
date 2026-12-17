@@ -511,6 +511,76 @@ async function loadObjectEraserImageElement(src: string): Promise<HTMLImageEleme
   return image
 }
 
+async function createStudioAiEditMask(sourceBlob: Blob): Promise<{ blob: Blob; width: number; height: number }> {
+  const sourceUrl = URL.createObjectURL(sourceBlob)
+  try {
+    const image = await loadObjectEraserImageElement(sourceUrl)
+    const width = image.naturalWidth
+    const height = image.naturalHeight
+    if (width < 64 || height < 64 || width * height > 9_437_184) {
+      throw new Error('This image size is not supported by AI Edit. Use an image with at least 64 pixels per side and no more than 9.4 megapixels.')
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    if (!context) throw new Error('Could not prepare the AI edit mask.')
+    context.drawImage(image, 0, 0, width, height)
+    const pixels = context.getImageData(0, 0, width, height)
+    let visiblePixels = 0
+    for (let index = 0; index < pixels.data.length; index += 4) {
+      const alpha = pixels.data[index + 3]
+      if (alpha > 0) visiblePixels++
+      // Stability Inpaint treats white as editable and black as protected.
+      // Reuse the source alpha so transparent PNG backgrounds stay protected.
+      pixels.data[index] = alpha
+      pixels.data[index + 1] = alpha
+      pixels.data[index + 2] = alpha
+      pixels.data[index + 3] = 255
+    }
+    if (!visiblePixels) throw new Error('This image is fully transparent and has nothing to edit.')
+    context.putImageData(pixels, 0, 0)
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(value => value ? resolve(value) : reject(new Error('Could not create the AI edit mask.')), 'image/png')
+    })
+    return { blob, width, height }
+  } finally {
+    URL.revokeObjectURL(sourceUrl)
+  }
+}
+
+async function composeStudioAiEditResult(originalBlob: Blob, generatedBlob: Blob): Promise<Blob> {
+  const originalUrl = URL.createObjectURL(originalBlob)
+  const generatedUrl = URL.createObjectURL(generatedBlob)
+  try {
+    const [originalImage, generatedImage] = await Promise.all([
+      loadObjectEraserImageElement(originalUrl),
+      loadObjectEraserImageElement(generatedUrl),
+    ])
+    const width = originalImage.naturalWidth
+    const height = originalImage.naturalHeight
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Could not prepare the AI edit preview.')
+    context.drawImage(generatedImage, 0, 0, width, height)
+    // Restore the exact source alpha channel. This keeps a transparent asset
+    // transparent around its subject even when the AI response is opaque.
+    context.globalCompositeOperation = 'destination-in'
+    context.drawImage(originalImage, 0, 0, width, height)
+    context.globalCompositeOperation = 'source-over'
+    const result = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not compose the AI edit preview.')), 'image/png')
+    })
+    if (result.size < 100) throw new Error('The AI edit preview is empty.')
+    return result
+  } finally {
+    URL.revokeObjectURL(originalUrl)
+    URL.revokeObjectURL(generatedUrl)
+  }
+}
+
 /**
  * Keep every pixel outside the selected object mask from the original image.
  * The AI result is only allowed to contribute inside the segmented object.
@@ -696,7 +766,15 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [exporting, setExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [saveStatus, setSaveStatus] = useState('Loading project…')
-  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop'>('media')
+  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit'>('media')
+  const [aiEditPrompt, setAiEditPrompt] = useState('')
+  const [aiEditBusy, setAiEditBusy] = useState(false)
+  const [aiEditApplyBusy, setAiEditApplyBusy] = useState(false)
+  const [aiEditError, setAiEditError] = useState('')
+  const [aiEditPreviewUrl, setAiEditPreviewUrl] = useState<string | null>(null)
+  const [aiEditPreviewBlob, setAiEditPreviewBlob] = useState<Blob | null>(null)
+  const aiEditPreviewUrlRef = useRef<string | null>(null)
+  const aiEditRequestRef = useRef(0)
   const [customElementColor, setCustomElementColor] = useState('#ec4899')
   const [elementPalette, setElementPalette] = useState<string[]>([])
   const [selectedSourceColor, setSelectedSourceColor] = useState<string | null>(null)
@@ -1241,6 +1319,145 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
 
   const selectedElement = elements.find(item => item.id === selectedElementId) || null
+  const clearAiEditPreview = () => {
+    aiEditRequestRef.current += 1
+    if (aiEditPreviewUrlRef.current) URL.revokeObjectURL(aiEditPreviewUrlRef.current)
+    aiEditPreviewUrlRef.current = null
+    setAiEditPreviewUrl(null)
+    setAiEditPreviewBlob(null)
+    setAiEditBusy(false)
+  }
+
+  const resetAiEdit = () => {
+    clearAiEditPreview()
+    setAiEditPrompt('')
+    setAiEditError('')
+  }
+
+  const generateAiEdit = async () => {
+    const target = selectedElement
+    const prompt = aiEditPrompt.trim()
+    if (!target) {
+      setAiEditError('Select an image element on the canvas or timeline first.')
+      return
+    }
+    if (target.kind !== 'image') {
+      setAiEditError('AI Edit currently supports photo and image elements. Video overlays cannot be edited as still images.')
+      return
+    }
+    if (!target.storagePath) {
+      setAiEditError('This image is not saved in the Studio project yet. Re-import it and try again.')
+      return
+    }
+    if (prompt.length < 3) {
+      setAiEditError('Describe the edit in at least 3 characters.')
+      return
+    }
+    if (prompt.length > 10000) {
+      setAiEditError('Your edit prompt must be 10,000 characters or fewer.')
+      return
+    }
+
+    const requestId = ++aiEditRequestRef.current
+    setAiEditBusy(true)
+    setAiEditError('')
+    try {
+      // Always fetch a fresh signed URL. The URL stored in editor state may expire.
+      const sourceUrl = await createStudioAssetUrl(target.storagePath)
+      const sourceResponse = await fetch(sourceUrl, { cache: 'no-store', credentials: 'omit' })
+      if (!sourceResponse.ok) throw new Error('Could not load the selected image for AI editing.')
+      const sourceBlob = await sourceResponse.blob()
+      if (!sourceBlob.size || sourceBlob.size > 10 * 1024 * 1024) {
+        throw new Error('AI Edit supports image files up to 10 MB. The selected original image is larger.')
+      }
+      const mask = await createStudioAiEditMask(sourceBlob)
+      const form = new FormData()
+      form.set('projectId', projectId)
+      form.set('storagePath', target.storagePath)
+      form.set('prompt', prompt)
+      form.set('imageWidth', String(mask.width))
+      form.set('imageHeight', String(mask.height))
+      form.set('mask', new File([mask.blob], 'ai-edit-mask.png', { type: 'image/png' }))
+
+      const response = await fetch('/api/studio/ai-edit', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: form,
+      })
+      if (!response.ok) {
+        let payload: { error?: string } | null = null
+        try { payload = await response.json() as { error?: string } } catch { /* keep a useful fallback */ }
+        throw new Error(payload?.error || 'Stability AI could not edit this image. Please try again.')
+      }
+      const generatedBlob = await response.blob()
+      if (generatedBlob.type !== 'image/png' || generatedBlob.size < 100) {
+        throw new Error('Stability AI returned an invalid image preview. Your canvas has not been changed.')
+      }
+      const previewBlob = await composeStudioAiEditResult(sourceBlob, generatedBlob)
+      const previewUrl = URL.createObjectURL(previewBlob)
+      if (requestId !== aiEditRequestRef.current || selectedElementId !== target.id) {
+        URL.revokeObjectURL(previewUrl)
+        return
+      }
+      if (aiEditPreviewUrlRef.current) URL.revokeObjectURL(aiEditPreviewUrlRef.current)
+      aiEditPreviewUrlRef.current = previewUrl
+      setAiEditPreviewUrl(previewUrl)
+      setAiEditPreviewBlob(previewBlob)
+      setAiEditError('')
+    } catch (cause) {
+      if (requestId === aiEditRequestRef.current) {
+        setAiEditError(cause instanceof Error ? cause.message : 'AI Edit failed. Your original canvas element is unchanged.')
+      }
+    } finally {
+      if (requestId === aiEditRequestRef.current) setAiEditBusy(false)
+    }
+  }
+
+  const applyAiEditPreview = async () => {
+    const target = selectedElement
+    const preview = aiEditPreviewBlob
+    if (!target || target.kind !== 'image' || !preview || aiEditApplyBusy) return
+    setAiEditApplyBusy(true)
+    setAiEditError('')
+    try {
+      const baseName = target.name.replace(/\.[^.]+$/, '') || 'studio-image'
+      const file = new File([preview], baseName + '-ai-edited.png', { type: 'image/png' })
+      const storagePath = await uploadStudioAsset(projectId, file)
+      const url = await createStudioAssetUrl(storagePath)
+      setElements(items => items.map(item => item.id === target.id ? {
+        ...item,
+        url,
+        storagePath,
+        name: file.name,
+        fileSize: file.size,
+      } : item))
+      clearAiEditPreview()
+      setAiEditPrompt('')
+      setAiEditError('')
+      setNotice('AI edit applied to the selected image and saved in this Studio project. Video preview and export will use the edited image.')
+    } catch (cause) {
+      setAiEditError(cause instanceof Error ? cause.message : 'Could not apply the AI edit to this Studio project.')
+    } finally {
+      setAiEditApplyBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    aiEditRequestRef.current += 1
+    if (aiEditPreviewUrlRef.current) URL.revokeObjectURL(aiEditPreviewUrlRef.current)
+    aiEditPreviewUrlRef.current = null
+    setAiEditPreviewUrl(null)
+    setAiEditPreviewBlob(null)
+    setAiEditPrompt('')
+    setAiEditError('')
+    setAiEditBusy(false)
+  }, [selectedElement?.id, selectedElement?.url])
+
+  useEffect(() => () => {
+    if (aiEditPreviewUrlRef.current) URL.revokeObjectURL(aiEditPreviewUrlRef.current)
+  }, [])
+
   const selected = clips.find(item => item.id === selectedId) || null
   useEffect(() => {
     let active = true
@@ -2744,10 +2961,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           <div className="mt-auto flex flex-col items-center gap-1 pb-2"><span className="text-[8px] text-slate-600">SOCIALENS</span><span className="h-1 w-1 rounded-full bg-fuchsia-400" /></div>
         </nav>
 
-        <aside className={(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' ? 'fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] top-[calc(58px+env(safe-area-inset-top))] z-[90] flex w-auto overflow-hidden rounded-2xl border border-white/10 shadow-2xl lg:relative lg:inset-auto lg:z-20 lg:w-[260px] lg:rounded-none lg:border-0 lg:shadow-none' : 'hidden w-[260px] lg:flex') + ' shrink-0 flex-col border-r border-white/[0.08] bg-[#0d1020]'}>
+        <aside className={(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' ? 'fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] top-[calc(58px+env(safe-area-inset-top))] z-[90] flex w-auto overflow-hidden rounded-2xl border border-white/10 shadow-2xl lg:relative lg:inset-auto lg:z-20 lg:w-[260px] lg:rounded-none lg:border-0 lg:shadow-none' : 'hidden w-[260px] lg:flex') + ' shrink-0 flex-col border-r border-white/[0.08] bg-[#0d1020]'}>
           <div className={(activePanel === 'replace' && replaceDedicatedView ? 'hidden ' : '') + 'border-b border-white/[0.07] px-4 py-4'}>
-            <div className="flex items-center justify-between"><h2 className="text-[12px] font-bold text-white">{activePanel === 'media' ? 'Project media' : activePanel === 'text' ? 'Text editor' : activePanel === 'audio' ? 'Audio library' : activePanel === 'effects' ? 'Text effects' : activePanel === 'position' ? 'Text position' : activePanel === 'element-color' ? 'Element colour' : activePanel === 'eraser' ? 'Eraser' : activePanel === 'object-eraser' ? 'Object Eraser' : activePanel === 'background-eraser' ? 'Background Eraser' : activePanel === 'replace' ? 'Replace element' : activePanel === 'edit' ? 'Edit element' : activePanel === 'edit-tools' ? 'Tools' : activePanel === 'adjust' ? 'Adjust' : activePanel === 'crop' ? 'Crop' : 'Text animations'}</h2>{activePanel !== 'animation' && activePanel !== 'element-color' && activePanel !== 'eraser' && activePanel !== 'object-eraser' && activePanel !== 'background-eraser' && activePanel !== 'replace' && activePanel !== 'adjust' && activePanel !== 'crop' && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[9px] text-slate-500">{activePanel === 'media' ? clips.length + ' clips' : activePanel === 'audio' ? (audio ? '1 track' : '0 tracks') : activePanel === 'effects' ? '40 effects' : activePanel === 'position' ? 'PX controls' : ''}</span>}{(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop') && <button type="button" onClick={() => setActivePanel('media')} aria-label="Close element panel" className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 lg:hidden"><X className="h-4 w-4" /></button>}</div>
-            <p className="mt-1 text-[9px] text-slate-500">{activePanel === 'media' ? 'Import and manage your video and photo clips.' : activePanel === 'text' ? 'Edit the text currently shown on your canvas.' : activePanel === 'audio' ? 'Add a music track and control its volume.' : activePanel === 'animation' ? 'Explore motion families for the selected text layer.' : activePanel === 'position' ? 'Set exact placement and align text to the canvas.' : activePanel === 'element-color' ? 'Choose a colour for the selected canvas element.' : activePanel === 'eraser' ? 'Choose an erasing tool for your selected image element.' : activePanel === 'object-eraser' ? 'Select objects to remove from your image.' : activePanel === 'background-eraser' ? 'Remove the background from your selected photo.' : activePanel === 'replace' ? 'Replace the selected canvas element with a photo or video from your device.' : activePanel === 'edit' ? 'Explore editing tools for your selected element.' : activePanel === 'edit-tools' ? 'Choose a tool to edit your element.' : activePanel === 'adjust' ? 'Fine-tune the appearance of your selected element.' : activePanel === 'crop' ? 'Crop, flip and rotate your image.' : 'Style the appearance of your selected text.'}</p>
+            <div className="flex items-center justify-between"><h2 className="text-[12px] font-bold text-white">{activePanel === 'media' ? 'Project media' : activePanel === 'text' ? 'Text editor' : activePanel === 'audio' ? 'Audio library' : activePanel === 'effects' ? 'Text effects' : activePanel === 'position' ? 'Text position' : activePanel === 'element-color' ? 'Element colour' : activePanel === 'eraser' ? 'Eraser' : activePanel === 'object-eraser' ? 'Object Eraser' : activePanel === 'background-eraser' ? 'Background Eraser' : activePanel === 'replace' ? 'Replace element' : activePanel === 'edit' ? 'Edit element' : activePanel === 'edit-tools' ? 'Tools' : activePanel === 'adjust' ? 'Adjust' : activePanel === 'crop' ? 'Crop' : activePanel === 'ai-edit' ? 'Edit with AI' : 'Text animations'}</h2>{activePanel !== 'animation' && activePanel !== 'element-color' && activePanel !== 'eraser' && activePanel !== 'object-eraser' && activePanel !== 'background-eraser' && activePanel !== 'replace' && activePanel !== 'adjust' && activePanel !== 'crop' && activePanel !== 'ai-edit' && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[9px] text-slate-500">{activePanel === 'media' ? clips.length + ' clips' : activePanel === 'audio' ? (audio ? '1 track' : '0 tracks') : activePanel === 'effects' ? '40 effects' : activePanel === 'position' ? 'PX controls' : ''}</span>}{(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit') && <button type="button" onClick={() => setActivePanel('media')} aria-label="Close element panel" className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 lg:hidden"><X className="h-4 w-4" /></button>}</div>
+            <p className="mt-1 text-[9px] text-slate-500">{activePanel === 'media' ? 'Import and manage your video and photo clips.' : activePanel === 'text' ? 'Edit the text currently shown on your canvas.' : activePanel === 'audio' ? 'Add a music track and control its volume.' : activePanel === 'animation' ? 'Explore motion families for the selected text layer.' : activePanel === 'position' ? 'Set exact placement and align text to the canvas.' : activePanel === 'element-color' ? 'Choose a colour for the selected canvas element.' : activePanel === 'eraser' ? 'Choose an erasing tool for your selected image element.' : activePanel === 'object-eraser' ? 'Select objects to remove from your image.' : activePanel === 'background-eraser' ? 'Remove the background from your selected photo.' : activePanel === 'replace' ? 'Replace the selected canvas element with a photo or video from your device.' : activePanel === 'edit' ? 'Explore editing tools for your selected element.' : activePanel === 'edit-tools' ? 'Choose a tool to edit your element.' : activePanel === 'adjust' ? 'Fine-tune the appearance of your selected element.' : activePanel === 'crop' ? 'Crop, flip and rotate your image.' : activePanel === 'ai-edit' ? 'Describe an image edit and preview the result before applying it.' : 'Style the appearance of your selected text.'}</p>
           </div>
 
           {activePanel === 'element-color' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
@@ -2788,6 +3005,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               <div className="flex w-full flex-nowrap items-start gap-2 overflow-x-auto overflow-y-hidden pb-2 [scrollbar-width:thin] [scrollbar-color:rgba(217,70,239,0.45)_transparent]">
                 <button type="button" onClick={() => setActivePanel('adjust')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><SlidersHorizontal className="h-6 w-6" /></span><span className="text-[10px] font-semibold text-slate-200">Adjust</span></button>
                 <button type="button" onClick={() => setActivePanel('crop')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><Crop className="h-6 w-6" /></span><span className="text-[10px] font-semibold text-slate-200">Crop</span></button>
+                <button type="button" onClick={() => { resetAiEdit(); setActivePanel('ai-edit') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><Sparkles className="h-6 w-6" /></span><span className="text-[10px] font-semibold text-slate-200">Edit with AI</span></button>
               </div>
             </section>
           </div>}
@@ -2795,6 +3013,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             <div className="mb-3 flex items-center gap-2"><button type="button" onClick={() => setActivePanel('edit')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Edit"><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Tools</h3></div>
             <button type="button" onClick={() => setActivePanel('adjust')} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-fuchsia-300/30 bg-fuchsia-400/10 text-fuchsia-200"><SlidersHorizontal className="h-5 w-5" /></span><span className="text-[11px] font-semibold text-white">Adjust</span></button>
             <button type="button" onClick={() => setActivePanel('crop')} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-fuchsia-300/30 bg-fuchsia-400/10 text-fuchsia-200"><Crop className="h-5 w-5" /></span><span className="text-[11px] font-semibold text-white">Crop</span></button>
+            <button type="button" onClick={() => { resetAiEdit(); setActivePanel('ai-edit') }} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><Sparkles className="h-5 w-5" /></span><span className="text-[11px] font-semibold text-white">Edit with AI</span></button>
           </div>}
           {activePanel === 'adjust' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
             <div className="mb-3 flex items-center gap-2"><button type="button" onClick={() => setActivePanel('edit-tools')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Tools"><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Adjust</h3></div>
@@ -2819,6 +3038,47 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               <div className="grid grid-cols-2 gap-2"><button type="button" onClick={()=>setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,flipX:!item.flipX}:item))} className="flex items-center justify-center gap-2 rounded-lg border border-white/10 py-2 text-[9px] text-slate-200"><FlipHorizontal className="h-4 w-4"/>Flip horizontal</button><button type="button" onClick={()=>setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,flipY:!item.flipY}:item))} className="flex items-center justify-center gap-2 rounded-lg border border-white/10 py-2 text-[9px] text-slate-200"><FlipVertical className="h-4 w-4"/>Flip vertical</button></div>
               {([['rotation','Rotate',-180,180],['skewX','Tilt left / right',-45,45],['skewY','Tilt up / down',-45,45]] as const).map(([key,label,min,max])=>{const value=selectedElement[key]||0;return <div key={key} className="border-b border-white/[0.06] py-3"><div className="mb-2 flex justify-between text-[9px] text-slate-200"><label>{label}</label><span className="tabular-nums">{value}°</span></div><input aria-label={label} type="range" min={min} max={max} step="1" value={value} onChange={event=>{const next=Number(event.target.value);setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,[key]:next}:item))}} className="w-full accent-fuchsia-500"/></div>})}
             </> : <p className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image or video element first.</p>}
+          </div>}
+          {activePanel === 'ai-edit' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
+            <div className="mb-3 flex shrink-0 items-center gap-2">
+              <button type="button" onClick={() => setActivePanel('edit-tools')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Tools"><ArrowLeft className="h-4 w-4" /></button>
+              <div className="min-w-0"><h3 className="text-[12px] font-bold text-white">Edit with AI</h3><p className="text-[9px] text-slate-500">AI image editing · preview first</p></div>
+              <Sparkles className="ml-auto h-4 w-4 shrink-0 text-fuchsia-300" />
+            </div>
+            {selectedElement?.kind === 'image' ? <>
+              <div className="mb-3 shrink-0">
+                <div className="mb-2 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold text-slate-200">{aiEditPreviewUrl ? 'AI edit preview' : 'Selected element'}</span><span className="max-w-[112px] truncate text-[8px] text-slate-500">{selectedElement.name}</span></div>
+                <div className="relative flex h-44 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[linear-gradient(45deg,#171b2a_25%,transparent_25%),linear-gradient(-45deg,#171b2a_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#171b2a_75%),linear-gradient(-45deg,transparent_75%,#171b2a_75%)] bg-[length:18px_18px] bg-[position:0_0,0_9px,9px_-9px,-9px_0]">
+                  <img src={aiEditPreviewUrl || selectedElement.url} alt={aiEditPreviewUrl ? 'AI edited image preview' : 'Selected image element'} draggable={false} className="relative z-0 max-h-full max-w-full object-contain" />
+                  {aiEditBusy && <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#080b16]/45 backdrop-blur-[1px]">
+                    <div className="relative flex h-20 w-20 items-center justify-center">
+                      <div className="absolute inset-0 animate-spin rounded-full border-[3px] border-transparent border-r-violet-400 border-t-fuchsia-400 shadow-[0_0_24px_rgba(217,70,239,.55)]" />
+                      <div className="absolute inset-2 animate-pulse rounded-full border border-fuchsia-300/50 shadow-[0_0_20px_rgba(168,85,247,.6)]" />
+                      <Sparkles className="h-7 w-7 animate-pulse text-fuchsia-200" />
+                    </div>
+                    <span className="text-[9px] font-semibold text-white">SocialLens AI is editing…</span>
+                  </div>}
+                </div>
+                <p className="mt-2 text-[8px] leading-4 text-slate-500">Your canvas stays unchanged until you apply this preview.</p>
+              </div>
+              <div className="mt-auto flex min-h-0 flex-col gap-2">
+                <label htmlFor="studio-ai-edit-prompt" className="text-[10px] font-semibold text-slate-200">Describe what you want to change</label>
+                <textarea id="studio-ai-edit-prompt" value={aiEditPrompt} onChange={event => {
+                  setAiEditPrompt(event.target.value)
+                  if (aiEditPreviewUrlRef.current) {
+                    URL.revokeObjectURL(aiEditPreviewUrlRef.current)
+                    aiEditPreviewUrlRef.current = null
+                    setAiEditPreviewUrl(null)
+                    setAiEditPreviewBlob(null)
+                  }
+                }} maxLength={10000} rows={3} disabled={aiEditBusy || aiEditApplyBusy} placeholder="Example: Change the jacket to a premium black leather jacket while keeping the person and pose the same…" className="min-h-[88px] w-full resize-y rounded-xl border border-white/10 bg-[#080b16] p-3 text-[10px] leading-5 text-white outline-none transition placeholder:text-slate-600 focus:border-fuchsia-400/50 disabled:opacity-60" />
+                {aiEditError && <p role="alert" className="rounded-lg border border-rose-300/20 bg-rose-400/[0.06] p-2 text-[9px] leading-4 text-rose-200">{aiEditError}</p>}
+                {aiEditPreviewBlob ? <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => void applyAiEditPreview()} disabled={aiEditApplyBusy || aiEditBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white transition hover:brightness-110 disabled:opacity-50">{aiEditApplyBusy ? <><span className="h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white" /> Applying…</> : <><Check className="h-3.5 w-3.5" /> Apply your edit</>}</button>
+                  <button type="button" onClick={resetAiEdit} disabled={aiEditBusy || aiEditApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 transition hover:bg-white/[0.06] disabled:opacity-50">Reset preview</button>
+                </div> : <button type="button" onClick={() => void generateAiEdit()} disabled={aiEditBusy || aiEditApplyBusy || aiEditPrompt.trim().length < 3} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">{aiEditBusy ? <><span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" /> Editing…</> : <><Sparkles className="h-4 w-4" /> Edit</>}</button>}
+              </div>
+            </> : selectedElement?.kind === 'video' ? <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><Video className="mx-auto h-6 w-6 text-slate-500" /><p className="mt-2 text-[10px] font-semibold text-slate-200">Image element required</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Stability AI image editing works with still images. Select a photo or transparent PNG element to use Edit with AI.</p></div> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><ImagePlus className="mx-auto h-6 w-6 text-slate-500" /><p className="mt-2 text-[10px] font-semibold text-slate-200">Select an image element</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Choose a photo or transparent PNG on the canvas or timeline first.</p></div>}
           </div>}
           {activePanel === 'replace' && <div className={'flex min-h-0 flex-1 flex-col overflow-hidden ' + (replaceDedicatedView ? 'p-0' : 'gap-3 p-4')}>
             {selectedElement ? <>
