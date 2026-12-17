@@ -132,13 +132,92 @@ const formatTime = (seconds: number) => {
 }
 const makeId = () => typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : 'clip-' + Date.now() + '-' + Math.random().toString(36).slice(2)
 
-function getCanvasBoundaryClipPath(x: number, y: number, width: number, height: number, canvasWidth: number, canvasHeight: number): string | undefined {
-  if (!canvasWidth || !canvasHeight) return undefined
-  const left = Math.max(0, -x * canvasWidth / 100)
-  const top = Math.max(0, -y * canvasHeight / 100)
-  const visibleRight = Math.max(0, (100 - x) * canvasWidth / 100)
-  const visibleBottom = Math.max(0, (100 - y) * canvasHeight / 100)
-  return `inset(clamp(0px, ${top}px, 100%) clamp(0px, calc(100% - ${visibleRight}px), 100%) clamp(0px, calc(100% - ${visibleBottom}px), 100%) clamp(0px, ${left}px, 100%))`
+function getCanvasBoundaryClipPath(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  rotation = 0,
+  skewX = 0,
+  skewY = 0,
+): string | undefined {
+  if (!canvasWidth || !canvasHeight || !width || !height) return undefined
+
+  // The artwork is transformed around its own centre. Convert the canvas
+  // rectangle back into the element's local coordinate space, then intersect
+  // it with the element bounds. This keeps the artwork clipped to the canvas
+  // even when the element is rotated or skewed, while leaving its selection
+  // frame and handles outside the clip.
+  const radians = rotation * Math.PI / 180
+  const cosine = Math.cos(radians)
+  const sine = Math.sin(radians)
+  const tangentX = Math.tan(skewX * Math.PI / 180)
+  const tangentY = Math.tan(skewY * Math.PI / 180)
+  const a = cosine - sine * tangentY
+  const b = sine + cosine * tangentY
+  const c = cosine * tangentX - sine
+  const d = sine * tangentX + cosine
+  const determinant = a * d - b * c
+  if (Math.abs(determinant) < 1e-8) return 'polygon(0 0, 0 0, 0 0)'
+
+  const elementWidth = width * canvasWidth / 100
+  const elementHeight = height * canvasHeight / 100
+  const centerX = x * canvasWidth / 100 + elementWidth / 2
+  const centerY = y * canvasHeight / 100 + elementHeight / 2
+  const canvasCorners = [
+    [0, 0],
+    [canvasWidth, 0],
+    [canvasWidth, canvasHeight],
+    [0, canvasHeight],
+  ]
+  let polygon = canvasCorners.map(([canvasX, canvasY]) => {
+    const dx = canvasX - centerX
+    const dy = canvasY - centerY
+    return {
+      x: (d * dx - c * dy) / determinant + elementWidth / 2,
+      y: (-b * dx + a * dy) / determinant + elementHeight / 2,
+    }
+  })
+
+  const clip = (inside: (point: { x: number; y: number }) => boolean, intersect: (start: { x: number; y: number }, end: { x: number; y: number }) => { x: number; y: number }) => {
+    const output: { x: number; y: number }[] = []
+    for (let index = 0; index < polygon.length; index++) {
+      const start = polygon[index]
+      const end = polygon[(index + 1) % polygon.length]
+      const startInside = inside(start)
+      const endInside = inside(end)
+      if (startInside && endInside) output.push(end)
+      else if (startInside && !endInside) output.push(intersect(start, end))
+      else if (!startInside && endInside) output.push(intersect(start, end), end)
+    }
+    polygon = output
+  }
+
+  clip(point => point.x >= 0, (start, end) => {
+    const t = (0 - start.x) / (end.x - start.x)
+    return { x: 0, y: start.y + (end.y - start.y) * t }
+  })
+  clip(point => point.x <= elementWidth, (start, end) => {
+    const t = (elementWidth - start.x) / (end.x - start.x)
+    return { x: elementWidth, y: start.y + (end.y - start.y) * t }
+  })
+  clip(point => point.y >= 0, (start, end) => {
+    const t = (0 - start.y) / (end.y - start.y)
+    return { x: start.x + (end.x - start.x) * t, y: 0 }
+  })
+  clip(point => point.y <= elementHeight, (start, end) => {
+    const t = (elementHeight - start.y) / (end.y - start.y)
+    return { x: start.x + (end.x - start.x) * t, y: elementHeight }
+  })
+
+  if (polygon.length < 3) return 'polygon(0 0, 0 0, 0 0)'
+  const points = polygon.map(point =>
+    (Math.max(0, Math.min(100, point.x / elementWidth * 100))).toFixed(4) + '% ' +
+    (Math.max(0, Math.min(100, point.y / elementHeight * 100))).toFixed(4) + '%'
+  )
+  return 'polygon(' + points.join(', ') + ')'
 }
 
 type FontOption = { family: string; category: string }
@@ -3105,7 +3184,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   const elementTop = element.y + element.height * cropTop
                   const elementWidth = element.width * cropWidth
                   const elementHeight = element.height * cropHeight
-                  const elementClipPath = getCanvasBoundaryClipPath(elementLeft, elementTop, elementWidth, elementHeight, canvasRef.current?.clientWidth || 0, canvasRef.current?.clientHeight || 0)
+                  const elementClipPath = getCanvasBoundaryClipPath(elementLeft, elementTop, elementWidth, elementHeight, canvasRef.current?.clientWidth || 0, canvasRef.current?.clientHeight || 0, element.rotation || 0, element.skewX || 0, element.skewY || 0)
                   const resizeHandle = 'absolute z-30 h-3 w-3 rounded-full border-2 border-white bg-sky-400 shadow-md touch-none'
                   const cropHandle = 'absolute z-20 rounded-full border border-white bg-fuchsia-500 shadow-lg touch-none'
                   return <div key={element.id} data-element-layer-id={element.id} onPointerDown={event => beginElementDrag(event, element, 'move')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} onClick={event => { event.stopPropagation(); setSelectedElementId(element.id); setSelectedTextId(null); setSelectedId(null) }} className={'absolute z-10 cursor-move touch-none ' + (selected ? 'border border-sky-300 shadow-[0_0_0_1px_rgba(56,189,248,.35)]' : 'hover:outline hover:outline-1 hover:outline-white/40')} style={{ ...getElementAdjustmentFrame(element.adjustments), left: elementLeft + '%', top: elementTop + '%', width: elementWidth + '%', height: elementHeight + '%', transform: 'perspective(900px) rotate('+(element.rotation||0)+'deg) skew('+(element.skewX||0)+'deg,'+(element.skewY||0)+'deg)', transformOrigin: 'center center' }}>
