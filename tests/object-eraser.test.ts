@@ -130,11 +130,12 @@ test('prepares a valid PNG file and rejects mismatched MIME types', async () => 
 })
 
 
-test('configures Stability AI and the Comfy-compatible migration host safely', () => {
-  assert.equal(getStabilityImageApiBaseUrl('https://api.stability.ai'), 'https://api.stability.ai')
+test('uses Comfy as the Stability Image Services host and rejects the retired direct host', () => {
+  assert.equal(getStabilityImageApiBaseUrl(), 'https://stability.comfy.org')
   assert.equal(getStabilityImageApiBaseUrl('https://stability.comfy.org'), 'https://stability.comfy.org')
-  assert.throws(() => getStabilityImageApiBaseUrl('http://api.stability.ai'), /HTTPS URL/)
-  assert.throws(() => getStabilityImageApiBaseUrl('https://attacker.example'), /must be https/)
+  assert.throws(() => getStabilityImageApiBaseUrl('https://api.stability.ai'), /stability.comfy.org/)
+  assert.throws(() => getStabilityImageApiBaseUrl('http://stability.comfy.org'), /HTTPS URL/)
+  assert.throws(() => getStabilityImageApiBaseUrl('https://attacker.example'), /stability.comfy.org/)
   assert.equal(STABILITY_ERASE_PATH, '/v2beta/stable-image/edit/erase')
   assert.equal(STABILITY_ERASE_CREDITS, 5)
 })
@@ -147,6 +148,9 @@ test('Object Eraser uses Stability AI dedicated mask-guided erase endpoint, not 
 test('configures Stability AI dedicated background removal and maps provider failures', () => {
   assert.equal(STABILITY_REMOVE_BACKGROUND_PATH, '/v2beta/stable-image/edit/remove-background')
   assert.equal(mapStabilityBackgroundError(401).code, 'unauthorized')
+  assert.match(mapStabilityBackgroundError(401).message, /Comfy API key/)
+  assert.equal(mapStabilityBackgroundError(410).code, 'endpoint_retired')
+  assert.match(mapStabilityBackgroundError(410).message, /stability.comfy.org/)
   assert.equal(mapStabilityBackgroundError(402).code, 'insufficient_credits')
   assert.equal(mapStabilityBackgroundError(413).code, 'image_too_large')
   assert.equal(mapStabilityBackgroundError(429).retryable, true)
@@ -156,6 +160,9 @@ test('configures Stability AI dedicated background removal and maps provider fai
 
 test('maps Stability AI authentication, credit, safety, and retry failures', () => {
   assert.equal(mapStabilityApiError(401).code, 'unauthorized')
+  assert.match(mapStabilityApiError(401).message, /Comfy API key/)
+  assert.equal(mapStabilityApiError(410).code, 'endpoint_retired')
+  assert.match(mapStabilityApiError(410).message, /stability.comfy.org/)
   assert.equal(mapStabilityApiError(402).code, 'insufficient_credits')
   assert.equal(mapStabilityApiError(403).code, 'content_filtered')
   assert.equal(mapStabilityApiError(429).retryable, true)

@@ -46,8 +46,9 @@ export async function POST(request: NextRequest) {
   const user = await getUser()
   if (!user) return fail('Please sign in to use Edit with AI.', 401, 'unauthorized')
 
+  // This env var now stores the Comfy API key required for Stability Image Services.
   const apiKey = process.env.STABILITY_API_KEY?.trim()
-  if (!apiKey) return fail('Stability AI is not configured. Add STABILITY_API_KEY to Vercel Environment Variables.', 503, 'not_configured')
+  if (!apiKey) return fail('A Comfy API key is required. Add it to STABILITY_API_KEY in Vercel Environment Variables.', 503, 'not_configured')
 
   const contentLength = Number(request.headers.get('content-length') || 0)
   if (contentLength > 4.25 * 1024 * 1024) return fail('The AI edit mask is too large for this request. Please use a smaller image or retry.', 413, 'request_too_large')
