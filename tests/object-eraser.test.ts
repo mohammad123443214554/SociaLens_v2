@@ -131,7 +131,7 @@ test('prepares a valid PNG file and rejects mismatched MIME types', async () => 
 
 
 test('uses Comfy as the Stability Image Services host and rejects the retired direct host', () => {
-  assert.equal(getStabilityImageApiBaseUrl(), 'https://stability.comfy.org')
+  assert.equal(getStabilityImageApiBaseUrl(''), 'https://stability.comfy.org')
   assert.equal(getStabilityImageApiBaseUrl('https://stability.comfy.org'), 'https://stability.comfy.org')
   assert.throws(() => getStabilityImageApiBaseUrl('https://api.stability.ai'), /stability.comfy.org/)
   assert.throws(() => getStabilityImageApiBaseUrl('http://stability.comfy.org'), /HTTPS URL/)
