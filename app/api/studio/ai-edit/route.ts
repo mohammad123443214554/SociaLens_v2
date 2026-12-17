@@ -7,7 +7,8 @@ export const runtime = 'nodejs'
 export const maxDuration = 60
 
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024
-const MAX_MASK_BYTES = 6 * 1024 * 1024
+// Keep the browser-to-function request comfortably below Vercel's 4.5 MB body limit.
+const MAX_MASK_BYTES = 4 * 1024 * 1024
 const MAX_IMAGE_PIXELS = 9_437_184
 const NO_STORE = { 'Cache-Control': 'no-store, max-age=0' }
 const fail = (message: string, status: number, code: string, retryable = false) =>
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
   if (!apiKey) return fail('Stability AI is not configured. Add STABILITY_API_KEY to Vercel Environment Variables.', 503, 'not_configured')
 
   const contentLength = Number(request.headers.get('content-length') || 0)
-  if (contentLength > 12 * 1024 * 1024) return fail('The AI edit request is too large. Please try a smaller image.', 413, 'request_too_large')
+  if (contentLength > 4.25 * 1024 * 1024) return fail('The AI edit mask is too large for this request. Please use a smaller image or retry.', 413, 'request_too_large')
 
   let form: FormData
   try { form = await request.formData() } catch { return fail('Could not read the AI edit request.', 400, 'invalid_request') }
