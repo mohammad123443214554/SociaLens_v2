@@ -10,7 +10,8 @@ import {
   RoboflowRequestError,
   prepareObjectEraserImage,
 } from '../lib/studio/object-eraser.ts'
-import { getStabilityImageApiBaseUrl, mapStabilityApiError, mapStabilityBackgroundError, STABILITY_ERASE_CREDITS, STABILITY_ERASE_PATH, STABILITY_INPAINT_PATH, STABILITY_REMOVE_BACKGROUND_PATH } from '../lib/studio/stability-inpaint.ts'
+import { getStabilityImageApiBaseUrl, mapStabilityApiError, mapStabilityBackgroundError, STABILITY_REMOVE_BACKGROUND_PATH } from '../lib/studio/stability-inpaint.ts'
+import { BRIA_ERASE_PATH, BRIA_IMAGE_API_BASE_URL, getBriaImageUrl, mapBriaEraseError } from '../lib/studio/bria-erase.ts'
 
 
 test('scales normalized SAM2 masks into the original image pixel space', () => {
@@ -136,13 +137,28 @@ test('uses Comfy as the Stability Image Services host and rejects the retired di
   assert.throws(() => getStabilityImageApiBaseUrl('https://api.stability.ai'), /stability.comfy.org/)
   assert.throws(() => getStabilityImageApiBaseUrl('http://stability.comfy.org'), /HTTPS URL/)
   assert.throws(() => getStabilityImageApiBaseUrl('https://attacker.example'), /stability.comfy.org/)
-  assert.equal(STABILITY_ERASE_PATH, '/v2beta/stable-image/edit/erase')
-  assert.equal(STABILITY_ERASE_CREDITS, 5)
+  assert.equal(STABILITY_REMOVE_BACKGROUND_PATH, '/v2beta/stable-image/edit/remove-background')
 })
 
-test('Object Eraser uses Stability AI dedicated mask-guided erase endpoint, not generative inpainting', () => {
-  assert.equal(STABILITY_ERASE_PATH, '/v2beta/stable-image/edit/erase')
-  assert.notEqual(STABILITY_ERASE_PATH, STABILITY_INPAINT_PATH)
+test('Object Eraser is configured for Bria mask-guided erase, not Stability or Comfy', () => {
+  assert.equal(BRIA_IMAGE_API_BASE_URL, 'https://engine.prod.bria-api.com')
+  assert.equal(BRIA_ERASE_PATH, '/v2/image/edit/erase')
+})
+
+test('Bria erase errors map authentication, quota, invalid masks and retryable failures', () => {
+  assert.equal(mapBriaEraseError(401).code, 'unauthorized')
+  assert.equal(mapBriaEraseError(402).code, 'quota_exceeded')
+  assert.equal(mapBriaEraseError(429).retryable, true)
+  assert.equal(mapBriaEraseError(422).code, 'invalid_request')
+  assert.equal(mapBriaEraseError(503).retryable, true)
+})
+
+test('accepts only secure Bria result image URLs from the API response', () => {
+  assert.equal(getBriaImageUrl({ result: { image_url: 'https://cdn.example.com/result.png' } }), 'https://cdn.example.com/result.png')
+  assert.equal(getBriaImageUrl({ result: { image_url: 'http://cdn.example.com/result.png' } }), null)
+  assert.equal(getBriaImageUrl({ result: { image_url: 'https://user:pass@cdn.example.com/result.png' } }), null)
+  assert.equal(getBriaImageUrl({ result: { image_url: 'https://localhost/result.png' } }), null)
+  assert.equal(getBriaImageUrl({ result: {} }), null)
 })
 
 test('configures Stability AI dedicated background removal and maps provider failures', () => {
