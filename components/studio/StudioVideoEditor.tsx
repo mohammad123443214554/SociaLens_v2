@@ -531,7 +531,7 @@ async function createStudioAiEditMask(sourceBlob: Blob): Promise<{ blob: Blob; w
     for (let index = 0; index < pixels.data.length; index += 4) {
       const alpha = pixels.data[index + 3]
       if (alpha > 0) visiblePixels++
-      // Stability Inpaint treats white as editable and black as protected.
+      // Bria Eraser treats white as editable and black as protected.
       // Reuse the source alpha so transparent PNG backgrounds stay protected.
       pixels.data[index] = alpha
       pixels.data[index + 1] = alpha
@@ -1150,7 +1150,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     setObjectEraserError('')
     try {
       // First verify that the painted brush stroke overlaps a real object. The
-      // Stability inpaint endpoint is not called for empty/background regions.
+      // Bria Eraser endpoint is not called for empty/background regions.
       const detectedObjects = await detectObjectsUnderBrush(sourceFile, selection)
       setObjectEraserBusy(false)
       setObjectEraserSegmentBusy(false)
@@ -1240,10 +1240,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         throw new Error(payload?.error || 'Aperonix AI object removal failed.')
       }
       const generatedBlob = await response.blob()
-      if (!generatedBlob.type.startsWith('image/') || generatedBlob.size < 100) throw new Error('Stability AI returned an invalid or empty edited image.')
+      if (!generatedBlob.type.startsWith('image/') || generatedBlob.size < 100) throw new Error('Bria returned an invalid or empty edited image.')
       const originalPreviewUrl = objectEraserPreviewUrlRef.current
       if (!originalPreviewUrl) throw new Error('The original image preview is no longer available. Reopen Object Eraser and try again.')
-      // Composite only within the SAM2 object mask so generated details can
+      // Composite only within the SAM2 object mask so Bria's generated details can
       // never overwrite unrelated people, objects, text, or background pixels.
       const blob = await composeObjectEraserResult(
         originalPreviewUrl,
