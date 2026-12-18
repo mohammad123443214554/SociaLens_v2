@@ -10,7 +10,7 @@ import {
   RoboflowRequestError,
   prepareObjectEraserImage,
 } from '../lib/studio/object-eraser.ts'
-import { getStabilityImageApiBaseUrl, mapStabilityApiError, STABILITY_REMOVE_BACKGROUND_PATH } from '../lib/studio/stability-inpaint.ts'
+import { getStabilityImageApiBaseUrl, mapStabilityApiError } from '../lib/studio/stability-inpaint.ts'
 import { BRIA_ERASE_PATH, BRIA_IMAGE_API_BASE_URL, getBriaImageUrl, mapBriaEraseError } from '../lib/studio/bria-erase.ts'
 import { BRIA_BACKGROUND_MODEL, BRIA_BACKGROUND_REMOVE_PATH, BRIA_STATUS_PATH, getBriaBackgroundResultUrl, getBriaJobError, getBriaJobStatus, getBriaRequestId, mapBriaBackgroundError } from '../lib/studio/bria-background-eraser.ts'
 
@@ -138,7 +138,6 @@ test('uses Comfy as the Stability Image Services host and rejects the retired di
   assert.throws(() => getStabilityImageApiBaseUrl('https://api.stability.ai'), /stability.comfy.org/)
   assert.throws(() => getStabilityImageApiBaseUrl('http://stability.comfy.org'), /HTTPS URL/)
   assert.throws(() => getStabilityImageApiBaseUrl('https://attacker.example'), /stability.comfy.org/)
-  assert.equal(STABILITY_REMOVE_BACKGROUND_PATH, '/v2beta/stable-image/edit/remove-background')
 })
 
 test('Object Eraser is configured for Bria mask-guided erase, not Stability or Comfy', () => {
