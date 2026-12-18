@@ -47,7 +47,8 @@ export async function POST(request: NextRequest) {
   if (!user) return fail('Please sign in to use Edit with AI.', 401, 'unauthorized')
 
   // This env var now stores the Comfy API key required for Stability Image Services.
-  const apiKey = process.env.STABILITY_API_KEY?.trim()
+  // Accept either a raw Comfy API key or a value pasted with its Bearer prefix.
+  const apiKey = process.env.STABILITY_API_KEY?.trim().replace(/^Bearer\s+/i, '')
   if (!apiKey) return fail('A Comfy API key is required. Add it to STABILITY_API_KEY in Vercel Environment Variables.', 503, 'not_configured')
 
   const contentLength = Number(request.headers.get('content-length') || 0)
@@ -151,7 +152,9 @@ export async function POST(request: NextRequest) {
       let payload: unknown = null
       try { payload = await upstream.json() } catch { /* provider may return no JSON body */ }
       const mapped = mapStabilityApiError(upstream.status)
-      return fail(safeProviderMessage(payload, mapped.message), mapped.httpStatus, mapped.code, mapped.retryable)
+      // Do not let an unhelpful upstream 401 body hide the actionable Comfy-key guidance.
+      const providerMessage = upstream.status === 401 ? mapped.message : safeProviderMessage(payload, mapped.message)
+      return fail(providerMessage, mapped.httpStatus, mapped.code, mapped.retryable)
     }
 
     const outputBytes = new Uint8Array(await upstream.arrayBuffer())
