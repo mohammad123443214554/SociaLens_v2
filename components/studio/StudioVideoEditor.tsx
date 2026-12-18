@@ -2940,7 +2940,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             <p className="mt-1 text-[9px] text-slate-500">{activePanel === 'media' ? 'Import and manage your video and photo clips.' : activePanel === 'text' ? 'Edit the text currently shown on your canvas.' : activePanel === 'audio' ? 'Add a music track and control its volume.' : activePanel === 'animation' ? 'Explore motion families for the selected text layer.' : activePanel === 'position' ? 'Set exact placement and align text to the canvas.' : activePanel === 'element-color' ? 'Choose a colour for the selected canvas element.' : activePanel === 'eraser' ? 'Choose an erasing tool for your selected image element.' : activePanel === 'object-eraser' ? 'Select objects to remove from your image.' : activePanel === 'background-eraser' ? 'Remove the background from your selected photo.' : activePanel === 'replace' ? 'Replace the selected canvas element with a photo or video from your device.' : activePanel === 'edit' ? 'Explore editing tools for your selected element.' : activePanel === 'edit-tools' ? 'Choose a tool to edit your element.' : activePanel === 'adjust' ? 'Fine-tune the appearance of your selected element.' : activePanel === 'crop' ? 'Crop, flip and rotate your image.' : activePanel === 'ai-edit' ? 'Describe an image edit and preview the result before applying it.' : 'Style the appearance of your selected text.'}</p>
           </div>
 
-          {activePanel === 'element-color' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+          {activePanel === 'element-color' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
             {selectedElement ? <>
               <section>
                 <div className="mb-2 flex items-center justify-between"><h3 className="text-[11px] font-bold text-slate-100">Image colours</h3><span className="text-[9px] text-slate-500">{elementPalette.length} detected</span></div>
@@ -2973,22 +2973,22 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </> : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select an image or video element on the canvas first.</div>}
           </div>}
 
-          {activePanel === 'edit' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+          {activePanel === 'edit' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
             <section><div className="mb-3 flex items-center justify-between"><h3 className="text-[11px] font-bold text-white">Tool</h3><button type="button" onClick={() => setActivePanel('edit-tools')} className="text-[10px] font-semibold text-fuchsia-300">See more</button></div>
               <div className="flex w-full flex-nowrap items-start gap-2 overflow-x-auto overflow-y-hidden pb-2 [scrollbar-width:thin] [scrollbar-color:rgba(217,70,239,0.45)_transparent]">
                 <button type="button" onClick={() => setActivePanel('adjust')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><SlidersHorizontal className="h-6 w-6" /></span><span className="text-[10px] font-semibold text-slate-200">Adjust</span></button>
                 <button type="button" onClick={() => setActivePanel('crop')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><Crop className="h-6 w-6" /></span><span className="text-[10px] font-semibold text-slate-200">Crop</span></button>
-                <button type="button" onClick={() => { resetAiEdit(); setActivePanel('ai-edit') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-6 w-6 object-contain" /></span><span className="text-[10px] font-semibold text-slate-200">Edit with AI</span></button>
+                <button type="button" onClick={() => { resetAiEdit(); setActivePanel('ai-edit') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-9 w-9 object-contain" /></span><span className="text-[10px] font-semibold text-slate-200">Edit with AI</span></button>
               </div>
             </section>
           </div>}
-          {activePanel === 'edit-tools' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+          {activePanel === 'edit-tools' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
             <div className="mb-3 flex items-center gap-2"><button type="button" onClick={() => setActivePanel('edit')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Edit"><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Tools</h3></div>
             <button type="button" onClick={() => setActivePanel('adjust')} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-fuchsia-300/30 bg-fuchsia-400/10 text-fuchsia-200"><SlidersHorizontal className="h-5 w-5" /></span><span className="text-[11px] font-semibold text-white">Adjust</span></button>
             <button type="button" onClick={() => setActivePanel('crop')} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-fuchsia-300/30 bg-fuchsia-400/10 text-fuchsia-200"><Crop className="h-5 w-5" /></span><span className="text-[11px] font-semibold text-white">Crop</span></button>
-            <button type="button" onClick={() => { resetAiEdit(); setActivePanel('ai-edit') }} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-5 w-5 object-contain" /></span><span className="text-[11px] font-semibold text-white">Edit with AI</span></button>
+            <button type="button" onClick={() => { resetAiEdit(); setActivePanel('ai-edit') }} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-7 w-7 object-contain" /></span><span className="text-[11px] font-semibold text-white">Edit with AI</span></button>
           </div>}
-          {activePanel === 'adjust' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+          {activePanel === 'adjust' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
             <div className="mb-3 flex items-center gap-2"><button type="button" onClick={() => setActivePanel('edit-tools')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Tools"><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Adjust</h3></div>
             {selectedElement ? <>
               {([
@@ -2997,7 +2997,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               <button type="button" onClick={()=>setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,adjustments:{}}:item))} className="mt-4 w-full rounded-lg border border-white/10 py-2.5 text-[10px] font-semibold text-slate-300 transition hover:bg-white/[0.06]">Reset adjustments</button>
             </> : <p className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image or video element first.</p>}
           </div>}
-          {activePanel === 'crop' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+          {activePanel === 'crop' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
             <div className="mb-3 flex items-center gap-2"><button type="button" onClick={() => setActivePanel('edit-tools')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Tools"><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Crop</h3><button type="button" onClick={() => selectedElement && setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,cropLeft:0,cropRight:0,cropTop:0,cropBottom:0,rotation:0,flipX:false,flipY:false,skewX:0,skewY:0}:item))} className="ml-auto text-[9px] font-semibold text-fuchsia-300">Reset</button></div>
             {selectedElement ? <>
               <div className="mb-4 flex h-48 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[linear-gradient(45deg,#171b2a_25%,transparent_25%),linear-gradient(-45deg,#171b2a_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#171b2a_75%),linear-gradient(-45deg,transparent_75%,#171b2a_75%)] bg-[length:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0]">
@@ -3012,11 +3012,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               {([['rotation','Rotate',-180,180],['skewX','Tilt left / right',-45,45],['skewY','Tilt up / down',-45,45]] as const).map(([key,label,min,max])=>{const value=selectedElement[key]||0;return <div key={key} className="border-b border-white/[0.06] py-3"><div className="mb-2 flex justify-between text-[9px] text-slate-200"><label>{label}</label><span className="tabular-nums">{value}°</span></div><input aria-label={label} type="range" min={min} max={max} step="1" value={value} onChange={event=>{const next=Number(event.target.value);setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,[key]:next}:item))}} className="w-full accent-fuchsia-500"/></div>})}
             </> : <p className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image or video element first.</p>}
           </div>}
-          {activePanel === 'ai-edit' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
+          {activePanel === 'ai-edit' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
             <div className="mb-3 flex shrink-0 items-center gap-2">
               <button type="button" onClick={() => setActivePanel('edit-tools')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Tools"><ArrowLeft className="h-4 w-4" /></button>
               <div className="min-w-0"><h3 className="text-[12px] font-bold text-white">Edit with AI</h3><p className="text-[9px] text-slate-500">AI image editing · preview first</p></div>
-              <img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="ml-auto h-4 w-4 shrink-0 object-contain" />
+              <img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="ml-auto h-7 w-7 shrink-0 object-contain" />
             </div>
             {selectedElement?.kind === 'image' ? <>
               <div className="mb-3 shrink-0">
@@ -3027,7 +3027,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                     <div className="relative flex h-20 w-20 items-center justify-center">
                       <div className="absolute inset-0 animate-spin rounded-full border-[3px] border-transparent border-r-violet-400 border-t-fuchsia-400 shadow-[0_0_24px_rgba(217,70,239,.55)]" />
                       <div className="absolute inset-2 animate-pulse rounded-full border border-fuchsia-300/50 shadow-[0_0_20px_rgba(168,85,247,.6)]" />
-                      <img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-7 w-7 animate-pulse object-contain" />
+                      <img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-10 w-10 animate-pulse object-contain" />
                     </div>
                     <span className="text-[9px] font-semibold text-white">Aperonix is editing…</span>
                   </div>}
@@ -3049,7 +3049,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 {aiEditPreviewBlob ? <div className="grid grid-cols-2 gap-2">
                   <button type="button" onClick={() => void applyAiEditPreview()} disabled={aiEditApplyBusy || aiEditBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white transition hover:brightness-110 disabled:opacity-50">{aiEditApplyBusy ? <><span className="h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white" /> Applying…</> : <><Check className="h-3.5 w-3.5" /> Apply your edit</>}</button>
                   <button type="button" onClick={resetAiEdit} disabled={aiEditBusy || aiEditApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 transition hover:bg-white/[0.06] disabled:opacity-50">Reset preview</button>
-                </div> : <button type="button" onClick={() => void generateAiEdit()} disabled={aiEditBusy || aiEditApplyBusy || aiEditPrompt.trim().length < 3} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">{aiEditBusy ? <><span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" /> Aperonix is editing…</> : <><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-4 w-4 object-contain" /> Edit</>}</button>}
+                </div> : <button type="button" onClick={() => void generateAiEdit()} disabled={aiEditBusy || aiEditApplyBusy || aiEditPrompt.trim().length < 3} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">{aiEditBusy ? <><span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" /> Aperonix is editing…</> : <><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-6 w-6 object-contain" /> Edit</>}</button>}
               </div>
             </> : selectedElement?.kind === 'video' ? <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><Video className="mx-auto h-6 w-6 text-slate-500" /><p className="mt-2 text-[10px] font-semibold text-slate-200">Image element required</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Bria AI editing works with still images. Select a photo or transparent PNG element to use Edit with AI.</p></div> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><ImagePlus className="mx-auto h-6 w-6 text-slate-500" /><p className="mt-2 text-[10px] font-semibold text-slate-200">Select an image element</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Choose a photo or transparent PNG on the canvas or timeline first.</p></div>}
           </div>}
@@ -3072,7 +3072,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </> : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select an image or video element on the canvas first.</div>}
           </div>}
 
-          {activePanel === 'eraser' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+          {activePanel === 'eraser' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
             {selectedElement?.kind === 'image' ? <>
               <button type="button" onClick={() => setActivePanel('object-eraser')} className="group flex w-full items-start gap-3 rounded-xl border border-fuchsia-400/25 bg-gradient-to-br from-violet-500/[0.12] to-fuchsia-500/[0.08] p-3 text-left transition hover:border-fuchsia-300/55 hover:from-violet-500/[0.18] hover:to-fuchsia-500/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-400">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-fuchsia-300/20 bg-fuchsia-400/10 text-fuchsia-200"><ScanSearch className="h-5 w-5" /></span>
@@ -3085,7 +3085,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </> : <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-white/10 p-5 text-center"><Eraser className="mb-3 h-7 w-7 text-slate-500" /><p className="text-[11px] font-semibold text-slate-200">Select a photo element</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Eraser tools are available for image elements. Select a photo overlay on the canvas or timeline to continue.</p></div>}
           </div>}
 
-           {activePanel === 'background-eraser' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+           {activePanel === 'background-eraser' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
             <button type="button" onClick={() => setActivePanel('eraser')} className="inline-flex w-fit items-center gap-1.5 rounded-lg px-2 py-1.5 text-[9px] font-semibold text-slate-300 transition hover:bg-white/[0.06] hover:text-white"><ArrowLeft className="h-3.5 w-3.5" /> Back to Eraser</button>
             {selectedElement?.kind === 'image' ? <>
               <section className="rounded-xl border border-white/10 bg-black/20 p-3">
@@ -3130,7 +3130,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </> : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select a photo element to use Background Eraser.</div>}
           </div>}
 
-          {activePanel === 'object-eraser' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+          {activePanel === 'object-eraser' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
             <button type="button" onClick={() => setActivePanel('eraser')} className="inline-flex w-fit items-center gap-1.5 rounded-lg px-2 py-1.5 text-[9px] font-semibold text-slate-300 transition hover:bg-white/[0.06] hover:text-white"><ArrowLeft className="h-3.5 w-3.5" /> Back to Eraser</button>
             {selectedElement?.kind === 'image' ? <>
               <section className="rounded-xl border border-white/10 bg-black/20 p-3">
@@ -3227,7 +3227,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </> : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select a photo element to use Object Eraser.</div>}
           </div>}
 
-          {activePanel === 'media' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
+          {activePanel === 'media' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
             <div className="mb-3 grid grid-cols-2 gap-2">
               <button type="button" onClick={() => videoInput.current?.click()} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold"><Video className="h-3.5 w-3.5" /> Import video</button>
               <button type="button" onClick={() => imageInput.current?.click()} className="flex h-10 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-[10px] font-semibold text-slate-200 hover:bg-white/[0.08]"><ImagePlus className="h-3.5 w-3.5" /> Add photo</button>
@@ -3237,13 +3237,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             <div className="mt-auto border-t border-white/[0.07] pt-3"><p className="text-[9px] leading-4 text-slate-600">Video limit: 250 MB · Photo limit: 20 MB · Up to 20 clips</p></div>
           </div>}
 
-          {activePanel === 'text' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+          {activePanel === 'text' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
             <p className="text-[10px] leading-4 text-slate-500">Choose a text style. It will be added directly to your canvas, where you can edit, move and resize it.</p>
             <button type="button" onClick={() => addTextLayer('heading')} className="rounded-xl border border-white/10 bg-white/[0.035] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.07]"><span className="block text-[19px] font-extrabold text-white">Add a heading</span><span className="mt-1 block text-[9px] text-slate-500">Large title text</span></button>
             <button type="button" onClick={() => addTextLayer('subheading')} className="rounded-xl border border-white/10 bg-white/[0.035] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.07]"><span className="block text-[15px] font-bold text-white">Add a subheading</span><span className="mt-1 block text-[9px] text-slate-500">Medium supporting text</span></button>
             <button type="button" onClick={() => addTextLayer('body')} className="rounded-xl border border-white/10 bg-white/[0.035] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.07]"><span className="block text-[11px] font-medium text-white">Add a little bit of body text</span><span className="mt-1 block text-[9px] text-slate-500">Small body text</span></button>
           </div>}
-          {activePanel === 'position' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+          {activePanel === 'position' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
             {!selectedText ? <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select a text layer on the canvas to adjust its position.</div> : <>
               <section className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
                 <div className="mb-3 flex items-center justify-between"><h3 className="text-[10px] font-bold uppercase tracking-[.12em] text-slate-300">Advanced</h3><span className="text-[8px] text-slate-500">Pixels · canvas</span></div>
@@ -3287,7 +3287,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               </section>
             </>}
           </div>}
-          {activePanel === 'effects' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+          {activePanel === 'effects' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
             {!selectedText ? <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select a text layer on the canvas to apply effects.</div> : <>
               {EFFECT_CATEGORIES.map(category => <section key={category}><h3 className="mb-2 text-[9px] font-bold uppercase tracking-[.12em] text-slate-500">{category}</h3><div className="grid grid-cols-2 gap-2">{TEXT_EFFECTS.filter(effect=>effect.category===category).map(effect=><button key={effect.name} type="button" onClick={()=>updateTextLayer(selectedText.id,{effect:effect.name,effectIntensity:selectedText.effectIntensity??60})} aria-pressed={selectedText.effect===effect.name} className={'group flex min-w-0 flex-col overflow-hidden rounded-xl border p-1.5 text-left transition '+(selectedText.effect===effect.name?'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20':'border-white/10 bg-white/[0.025] hover:border-fuchsia-300/30 hover:bg-white/[0.06]')}><span className="flex h-[54px] w-full items-center justify-center overflow-hidden rounded-lg border border-white/[0.07] bg-[#101525] px-1"><span aria-hidden="true" className="inline-block max-w-full whitespace-nowrap text-center text-[23px] leading-none tracking-tight" style={{display:'inline-block',width:'fit-content',maxWidth:'100%',fontFamily:selectedText.fontFamily&&selectedText.fontFamily!=='Default' ? '"'+selectedText.fontFamily+'", sans-serif' : 'Arial, Helvetica, sans-serif',fontWeight:selectedText.bold?900:400,fontStyle:selectedText.italic?'italic':'normal',color:selectedText.color,...getTextEffectStyle(effect.name,selectedText.effectIntensity??60,selectedText.effectColor||'#a855f7',selectedText.effectSecondaryColor||'#22d3ee',selectedText.effectBlur??8,selectedText.effectDistance??4,selectedText.effectAngle??45)}}>Aa</span></span><span className="mt-1.5 block w-full truncate px-0.5 text-center text-[9px] font-semibold leading-4 text-slate-200">{effect.name}</span></button>)}</div></section>)}
               <div className="h-px bg-white/10" />
@@ -3300,7 +3300,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </>}
           </div>}
           {activePanel === 'animation' && <StudioAnimationPanel search={animationSearch} onSearchChange={setAnimationSearch} selectedText={selectedText} animationSettings={selectedText?.animation || {}} animationMode={selectedAnimation?.mode || 'entrance'} onUpdateAnimationSettings={updateSelectedAnimationSettings} selectedAnimationId={selectedAnimationId} onSelectAnimation={applyTextAnimation} />}
-          {activePanel === 'audio' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+          {activePanel === 'audio' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
             <button type="button" onClick={() => audioInput.current?.click()} className="flex h-10 items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold"><Music2 className="h-4 w-4" /> {audio ? 'Replace audio track' : 'Import audio'}</button>
             {audio ? <div className="rounded-xl border border-cyan-400/15 bg-cyan-400/[0.04] p-3"><div className="flex items-center gap-2"><Music2 className="h-4 w-4 shrink-0 text-cyan-300" /><div className="min-w-0"><p className="truncate text-[10px] font-semibold text-cyan-100">{audio.name}</p><p className="text-[9px] text-cyan-100/50">{formatTime(audio.duration)} duration</p></div></div><label className="mt-4 block text-[9px] text-slate-400">Track volume · {audioVolume}%<input type="range" min="0" max="100" value={audioVolume} onChange={event => setAudioVolume(Number(event.target.value))} className="mt-2 w-full accent-cyan-400" /></label><button type="button" onClick={() => { URL.revokeObjectURL(audio.url); objectUrls.current.delete(audio.url); setAudio(null) }} className="mt-3 w-full rounded-lg border border-red-400/20 py-2 text-[9px] font-semibold text-red-300 hover:bg-red-400/[0.06]">Remove audio track</button></div> : <div className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center"><Music2 className="mx-auto h-7 w-7 text-slate-600" /><p className="mt-2 text-[10px] font-semibold text-slate-300">No audio track</p><p className="mt-1 text-[9px] text-slate-500">Import a music or audio file to add it to your project.</p></div>}
             <p className="text-[9px] leading-4 text-slate-600">Supported audio files up to 50 MB.</p>
@@ -3353,7 +3353,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   <Search className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                   <input value={fontSearch} onChange={event => setFontSearch(event.target.value)} placeholder="Search fonts" aria-label="Search fonts" className="h-9 min-w-0 flex-1 bg-transparent text-[11px] text-white outline-none placeholder:text-slate-500" />
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden overscroll-contain">
                   <button type="button" onClick={() => { updateTextLayer(selectedText.id, { fontFamily: 'Default' }); setFontMenuOpen(false); setFontSearch('') }} className={'mb-1 flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-[11px] transition hover:bg-white/10 ' + ((!selectedText.fontFamily || selectedText.fontFamily === 'Default') ? 'bg-fuchsia-500/15 text-fuchsia-100' : 'text-slate-200')}>
                     <span>Default</span><span className="text-[9px] text-slate-500">Simple</span>
                   </button>
@@ -3508,7 +3508,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           </section>
         </section>
 
-        <aside className="hidden w-[280px] shrink-0 flex-col overflow-y-auto border-l border-white/[0.08] bg-[#0d1020] xl:flex">
+        <aside className="hidden w-[280px] shrink-0 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-l border-white/[0.08] bg-[#0d1020] xl:flex">
           <div className="flex h-[48px] min-h-[48px] items-center border-b border-white/[0.07] px-4"><span className="border-b-2 border-fuchsia-500 py-4 text-[11px] font-bold text-white">Design</span><span className="ml-4 text-[10px] text-slate-600">Properties</span></div>
           <div className="space-y-4 p-4">
             <section><div className="mb-2 flex items-center justify-between"><h3 className="text-[10px] font-bold text-slate-200">Canvas</h3><span className="text-[9px] text-slate-600">Aspect ratio</span></div><div className="grid grid-cols-3 gap-1.5">{(['9:16','16:9','1:1'] as const).map(item => <button key={item} type="button" onClick={() => { setAspect(item); setExportWidth(item === '9:16' ? 1080 : item === '16:9' ? 1920 : 1080); setExportHeight(item === '9:16' ? 1920 : 1080) }} className={'h-9 rounded-lg border text-[9px] font-semibold transition ' + (aspect === item ? 'border-fuchsia-400/50 bg-fuchsia-500/10 text-fuchsia-200' : 'border-white/10 bg-white/[0.025] text-slate-400 hover:bg-white/[0.06]')}>{item}</button>)}</div></section>
