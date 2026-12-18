@@ -1195,7 +1195,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       const maskContext = maskCanvas.getContext('2d')
       if (!maskContext) throw new Error('Could not prepare the object mask.')
 
-      // Stability Erase uses white pixels as the removal mask and black as
+      // Bria Erase uses white pixels as the removal mask and black as
       // protected pixels. SAM2 can miss thin rims, handles and edge pixels, so
       // expand the selected silhouette by a small object-relative margin.
       // The cap prevents this safety margin from swallowing nearby objects.
