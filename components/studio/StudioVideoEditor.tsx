@@ -1040,7 +1040,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       if (!blob.type.startsWith('image/') || blob.size < 100) throw new Error('Bria returned an invalid or empty edited image.')
 
       const baseName = selectedElement.name.replace(/\.[^.]+$/, '') || 'studio-image'
-      const file = new File([blob], baseName + '-object-erased.png', { type: blob.type || 'image/png' })
+      const outputExtension = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/jpeg' ? 'jpg' : 'png'
+      const file = new File([blob], baseName + '-object-erased.' + outputExtension, { type: blob.type || 'image/png' })
       const storagePath = await uploadStudioAsset(projectId, file)
       const url = await createStudioAssetUrl(storagePath)
       const result = {
