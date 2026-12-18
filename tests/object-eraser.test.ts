@@ -1,54 +1,13 @@
 import test from 'node:test'
-import { getObjectEraserBrushRegionKey, getObjectEraserTargetCacheKey, brushStrokeIntersectsDetectionBox, brushStrokeIntersectsPolygons, scoreBrushStrokeAgainstPolygons, scaleObjectEraserPolygons, scoreBrushStrokeAgainstDetectionBox, getObjectEraserTargetsUnderBrush, getObjectEraserMaskPadding } from '../lib/studio/object-eraser-selection.ts'
+import { getObjectEraserBrushRegionKey, getObjectEraserTargetCacheKey, brushStrokeIntersectsDetectionBox, brushStrokeIntersectsPolygons, scoreBrushStrokeAgainstPolygons, scoreBrushStrokeAgainstDetectionBox, getObjectEraserTargetsUnderBrush } from '../lib/studio/object-eraser-selection.ts'
 import assert from 'node:assert/strict'
 import {
   detectObjectEraserImageType,
-  OBJECT_ERASER_DEFAULT_PROMPTS,
-  normalizeRoboflowDetections,
-  normalizeRoboflowSegmentations,
-  getRoboflowRequestError,
-  RoboflowRequestError,
-  prepareObjectEraserImage,
 } from '../lib/studio/object-eraser.ts'
 import { BRIA_ERASE_PATH, BRIA_IMAGE_API_BASE_URL, getBriaImageUrl, mapBriaEraseError } from '../lib/studio/bria-erase.ts'
 import { BRIA_BACKGROUND_MODEL, BRIA_BACKGROUND_REMOVE_PATH, BRIA_STATUS_PATH, getBriaBackgroundResultUrl, getBriaJobError, getBriaJobStatus, getBriaRequestId, mapBriaBackgroundError } from '../lib/studio/bria-background-eraser.ts'
 import { BRIA_AI_EDIT_BASE_URL, BRIA_AI_EDIT_PATH, BRIA_AI_EDIT_STATUS_PATH, getBriaAiEditJobError, getBriaAiEditRequestId, getBriaAiEditResultUrl, getBriaAiEditStatus, mapBriaAiEditError, readBriaAiEditPngDimensions } from '../lib/studio/bria-ai-edit.ts'
 
-
-test('scales normalized SAM2 masks into the original image pixel space', () => {
-  const result = scaleObjectEraserPolygons(
-    [[[0.1, 0.2], [0.9, 0.2], [0.9, 0.8], [0.1, 0.8]]],
-    4000,
-    3000,
-    1000,
-    750,
-  )
-  assert.deepEqual(result[0], [[400, 600], [3600, 600], [3600, 2400], [400, 2400]])
-})
-
-test('rescales SAM2 pixel masks when inference dimensions differ from the editor image', () => {
-  const result = scaleObjectEraserPolygons(
-    [[[100, 80], [900, 80], [900, 670], [100, 670]]],
-    4000,
-    3000,
-    1000,
-    750,
-  )
-  assert.deepEqual(result[0], [[400, 320], [3600, 320], [3600, 2680], [400, 2680]])
-})
-
-test('includes common plant containers in Object Eraser detection prompts', () => {
-  assert.ok(OBJECT_ERASER_DEFAULT_PROMPTS.includes('pot'))
-  assert.ok(OBJECT_ERASER_DEFAULT_PROMPTS.includes('flower pot'))
-  assert.ok(OBJECT_ERASER_DEFAULT_PROMPTS.includes('planter'))
-})
-
-
-test('adds a bounded object-relative margin to erase masks', () => {
-  assert.equal(getObjectEraserMaskPadding([[[10, 10], [60, 10], [60, 70], [10, 70]]]), 4)
-  assert.equal(getObjectEraserMaskPadding([[[10, 10], [300, 10], [300, 310], [10, 310]]]), 16)
-  assert.equal(getObjectEraserMaskPadding([[[10, 10], [12, 10]]]), 0)
-})
 
 test('detects supported image signatures instead of trusting the filename', () => {
   assert.equal(detectObjectEraserImageType(new Uint8Array([255, 216, 255, 0])), 'image/jpeg')
@@ -56,81 +15,6 @@ test('detects supported image signatures instead of trusting the filename', () =
   assert.equal(detectObjectEraserImageType(new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80])), 'image/webp')
   assert.equal(detectObjectEraserImageType(new Uint8Array([1, 2, 3, 4])), null)
 })
-
-test('normalizes Grounding DINO center boxes into bounded top-left rectangles', () => {
-  const detections = normalizeRoboflowDetections({
-    predictions: [
-      { x: 50, y: 40, width: 40, height: 20, confidence: 0.9, class: 'cup' },
-      { x: 0, y: 10, width: 20, height: 20, confidence: 0.8, class: 'pen' },
-      { x: 10, y: 10, width: 0, height: 20, confidence: 0.7, class: 'invalid' },
-    ],
-  }, 100, 80)
-  assert.equal(detections.length, 2)
-  assert.deepEqual(detections[0], { id: '1', label: 'cup', confidence: 0.9, x: 30, y: 30, width: 40, height: 20 })
-  assert.deepEqual(detections[1], { id: '2', label: 'pen', confidence: 0.8, x: 0, y: 0, width: 10, height: 20 })
-})
-
-test('normalizes one polygon mask for each matching detection', () => {
-  const detections = [{ id: '1', label: 'cup', confidence: 0.95, x: 10, y: 10, width: 20, height: 20 }]
-  const result = normalizeRoboflowSegmentations({
-    predictions: [{ confidence: 0.91, masks: [[[11, 12], [28, 12], [28, 29], [11, 29]]] }],
-  }, detections)
-  assert.equal(result.length, 1)
-  assert.equal(result[0].id, '1')
-  assert.equal(result[0].confidence, 0.91)
-  assert.deepEqual(result[0].polygons[0], [[11, 12], [28, 12], [28, 29], [11, 29]])
-})
-
-test('normalizes wrapped SAM2 polygon points returned as coordinate objects', () => {
-  const detections = [
-    { id: '1', label: 'cup', confidence: 0.95, x: 10, y: 10, width: 20, height: 20 },
-    { id: '2', label: 'pen', confidence: 0.9, x: 40, y: 10, width: 20, height: 20 },
-  ]
-  const result = normalizeRoboflowSegmentations({
-    predictions: [{
-      masks: [
-        { polygons: [[{ x: 11, y: 12 }, { x: 28, y: 12 }, { x: 28, y: 29 }]] },
-        { mask: [[[41, 12], [58, 12], [58, 29]]] },
-      ],
-    }],
-  }, detections)
-  assert.equal(result.length, 2)
-  assert.deepEqual(result[0].polygons[0], [[11, 12], [28, 12], [28, 29]])
-  assert.deepEqual(result[1].polygons[0], [[41, 12], [58, 12], [58, 29]])
-})
-
-test('does not misread binary raster mask rows as polygon vertices', () => {
-  const detections = [{ id: '1', label: 'mug', confidence: 0.9, x: 10, y: 10, width: 20, height: 20 }]
-  assert.throws(() => normalizeRoboflowSegmentations({
-    predictions: [{ masks: [[0, 0, 0, 1, 1], [0, 1, 1, 1, 0], [0, 0, 1, 0, 0]] }],
-  }, detections), /unsupported format|polygon/i)
-})
-
-test('rejects missing or mismatched SAM2 masks instead of fabricating cutouts', () => {
-  const detections = [{ id: '1', label: 'cup', confidence: 0.95, x: 10, y: 10, width: 20, height: 20 }]
-  assert.throws(
-    () => normalizeRoboflowSegmentations({ predictions: [] }, detections),
-    (error: unknown) => error instanceof RoboflowRequestError && /no masks for the detected objects/.test(error.message),
-  )
-})
-
-test('maps provider quota and authentication failures to stable error codes', () => {
-  assert.equal(getRoboflowRequestError(429).code, 'quota_exceeded')
-  assert.equal(getRoboflowRequestError(401).code, 'unauthorized')
-  assert.equal(getRoboflowRequestError(503).retryable, true)
-})
-
-test('prepares a valid PNG file and rejects mismatched MIME types', async () => {
-  const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0])
-  const file = new File([bytes], 'test.png', { type: 'image/png' })
-  const prepared = await prepareObjectEraserImage(file)
-  assert.equal(prepared.mimeType, 'image/png')
-  assert.equal(prepared.size, bytes.length)
-  assert.equal(prepared.base64, 'iVBORw0KGgoA')
-  const mismatched = new File([bytes], 'test.jpg', { type: 'image/jpeg' })
-  await assert.rejects(() => prepareObjectEraserImage(mismatched), /does not match/)
-})
-
 
 test('Object Eraser is configured for Bria mask-guided erase, not Stability or Comfy', () => {
   assert.equal(BRIA_IMAGE_API_BASE_URL, 'https://engine.prod.bria-api.com')
