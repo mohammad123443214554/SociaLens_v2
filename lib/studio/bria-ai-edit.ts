@@ -8,7 +8,7 @@ export const BRIA_AI_EDIT_STATUS_PATH = '/v2/status'
 export const BRIA_AI_EDIT_BASE_URL = 'https://engine.prod.bria-api.com'
 
 export type BriaAiEditFailure = {
-  code: 'not_configured' | 'unauthorized' | 'forbidden' | 'quota_exceeded' | 'invalid_request' | 'unsupported_image' | 'provider_unavailable' | 'provider_error'
+  code: 'not_configured' | 'unauthorized' | 'forbidden' | 'quota_exceeded' | 'invalid_request' | 'provider_unavailable' | 'provider_error'
   message: string
   status: number
   retryable: boolean
@@ -54,7 +54,7 @@ export function getBriaAiEditJobError(payload: unknown): string | null {
   if (!error || typeof error !== 'object') return null
   const record = error as Record<string, unknown>
   const value = typeof record.details === 'string' ? record.details : typeof record.message === 'string' ? record.message : null
-  return value ? value.replace(/https?:\\/\\/\\S+/g, '[provider URL]').replace(/(?:api[_-]?token|api[_-]?key|authorization)[=: ]+[^&\\s,]+/gi, '[redacted]').slice(0, 400) : null
+  return value ? value.replace(/https?:\S+/g, '[provider URL]').replace(/(?:api[_-]?token|api[_-]?key|authorization)[=: ]+[^&\s,]+/gi, '[redacted]').slice(0, 400) : null
 }
 
 export function readBriaAiEditPngDimensions(bytes: Uint8Array): { width: number; height: number } | null {
