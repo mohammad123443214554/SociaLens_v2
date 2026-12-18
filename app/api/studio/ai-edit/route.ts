@@ -183,10 +183,15 @@ export async function POST(request: NextRequest) {
     const outputBytes = new Uint8Array(await resultResponse.arrayBuffer())
     const outputMime = (resultResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
     const outputDimensions = readBriaAiEditPngDimensions(outputBytes)
+    // Fibo 2 may return a valid edited PNG at a different resolution/aspect ratio.
+    // The editor already composites the generated image onto a canvas at the
+    // original source dimensions, so reject malformed/oversized files, not
+    // legitimate provider output dimensions.
     if (!outputBytes.length || outputBytes.length > BRIA_AI_EDIT_MAX_OUTPUT_BYTES ||
         outputMime !== 'image/png' || !outputDimensions ||
-        outputDimensions.width !== imageWidth || outputDimensions.height !== imageHeight) {
-      return fail('Bria did not return a valid PNG at the original image dimensions. Your canvas is unchanged.', 502, 'invalid_provider_response')
+        outputDimensions.width < 64 || outputDimensions.height < 64 ||
+        outputDimensions.width * outputDimensions.height > BRIA_AI_EDIT_MAX_PIXELS * 2) {
+      return fail('Bria did not return a valid, supported PNG image. Your canvas is unchanged.', 502, 'invalid_provider_response')
     }
 
     const outputBuffer = outputBytes.buffer.slice(outputBytes.byteOffset, outputBytes.byteOffset + outputBytes.byteLength) as ArrayBuffer
