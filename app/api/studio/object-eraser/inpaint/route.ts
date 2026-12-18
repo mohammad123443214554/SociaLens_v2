@@ -86,10 +86,9 @@ export async function POST(request: NextRequest) {
     const mimeType = detectObjectEraserImageType(imageBytes)
     if (!mimeType) return fail('The original Studio asset is not a supported JPEG, PNG or WebP image.', 415, 'invalid_image')
 
-    // Bria's mask polarity is white = erase, black = preserve. The editor
-    // already builds that exact binary mask from the user's selected object.
-    // Use sync mode so this authenticated route can return the finished image
-    // blob to the editor without exposing Bria's temporary result URL.
+    // The user's brush selection is sent directly as a manual mask.
+    // Bria's pixel-perfect composite mode reconstructs the white region and
+    // preserves every black/unhighlighted pixel from the original image.
     const upstream = await fetch(BRIA_IMAGE_API_BASE_URL + BRIA_ERASE_PATH, {
       method: 'POST',
       headers: { api_token: apiToken, 'Content-Type': 'application/json', Accept: 'application/json' },
