@@ -12,6 +12,7 @@ import {
 } from '../lib/studio/object-eraser.ts'
 import { getStabilityImageApiBaseUrl, mapStabilityApiError, mapStabilityBackgroundError, STABILITY_REMOVE_BACKGROUND_PATH } from '../lib/studio/stability-inpaint.ts'
 import { BRIA_ERASE_PATH, BRIA_IMAGE_API_BASE_URL, getBriaImageUrl, mapBriaEraseError } from '../lib/studio/bria-erase.ts'
+import { BRIA_BACKGROUND_MODEL, BRIA_BACKGROUND_REMOVE_PATH, BRIA_STATUS_PATH, getBriaBackgroundResultUrl, getBriaJobError, getBriaJobStatus, getBriaRequestId, mapBriaBackgroundError } from '../lib/studio/bria-background-eraser.ts'
 
 
 test('scales normalized SAM2 masks into the original image pixel space', () => {
@@ -161,17 +162,34 @@ test('accepts only secure Bria result image URLs from the API response', () => {
   assert.equal(getBriaImageUrl({ result: {} }), null)
 })
 
-test('configures Stability AI dedicated background removal and maps provider failures', () => {
-  assert.equal(STABILITY_REMOVE_BACKGROUND_PATH, '/v2beta/stable-image/edit/remove-background')
-  assert.equal(mapStabilityBackgroundError(401).code, 'unauthorized')
-  assert.match(mapStabilityBackgroundError(401).message, /Comfy API key/)
-  assert.equal(mapStabilityBackgroundError(410).code, 'endpoint_retired')
-  assert.match(mapStabilityBackgroundError(410).message, /stability.comfy.org/)
-  assert.equal(mapStabilityBackgroundError(402).code, 'insufficient_credits')
-  assert.equal(mapStabilityBackgroundError(413).code, 'image_too_large')
-  assert.equal(mapStabilityBackgroundError(429).retryable, true)
-  assert.equal(mapStabilityBackgroundError(503).retryable, true)
-  assert.equal(mapStabilityBackgroundError(400).retryable, false)
+test('Background Eraser uses Bria RMBG 3.0 and the documented asynchronous status endpoint', () => {
+  assert.equal(BRIA_BACKGROUND_REMOVE_PATH, '/v2/image/edit/remove_background')
+  assert.equal(BRIA_BACKGROUND_MODEL, 'RMBG3')
+  assert.equal(BRIA_STATUS_PATH, '/v2/status')
+})
+
+test('maps Bria Background Eraser authentication, quota and image errors', () => {
+  assert.equal(mapBriaBackgroundError(401).code, 'unauthorized')
+  assert.equal(mapBriaBackgroundError(403).code, 'forbidden')
+  assert.equal(mapBriaBackgroundError(402).code, 'quota_exceeded')
+  assert.equal(mapBriaBackgroundError(429).retryable, true)
+  assert.equal(mapBriaBackgroundError(415).code, 'unsupported_image')
+  assert.equal(mapBriaBackgroundError(422).code, 'invalid_request')
+  assert.equal(mapBriaBackgroundError(503).retryable, true)
+})
+
+test('parses Bria asynchronous job responses safely', () => {
+  assert.equal(getBriaRequestId({ request_id: '9d4a1a2f5c7e4b6f8a0c2d3e4f5a6b7c' }), '9d4a1a2f5c7e4b6f8a0c2d3e4f5a6b7c')
+  assert.equal(getBriaRequestId({ request_id: 'not valid!' }), null)
+  assert.equal(getBriaJobStatus({ status: 'IN_PROGRESS' }), 'IN_PROGRESS')
+  assert.equal(getBriaJobStatus({ status: 'COMPLETED' }), 'COMPLETED')
+  assert.equal(getBriaJobStatus({ status: 'ERROR' }), 'ERROR')
+  assert.equal(getBriaJobStatus({ status: 'UNKNOWN' }), 'UNKNOWN')
+  assert.equal(getBriaJobStatus({ status: 'pending' }), null)
+  assert.equal(getBriaBackgroundResultUrl({ result: { image_url: 'https://cdn.example.com/cutout.png' } }), 'https://cdn.example.com/cutout.png')
+  assert.equal(getBriaBackgroundResultUrl({ result: { image_url: 'http://cdn.example.com/cutout.png' } }), null)
+  assert.equal(getBriaJobError({ error: { details: 'Image failed processing' } }), 'Image failed processing')
+  assert.equal(getBriaJobError({ error: {} }), null)
 })
 
 test('maps Stability AI authentication, credit, safety, and retry failures', () => {
