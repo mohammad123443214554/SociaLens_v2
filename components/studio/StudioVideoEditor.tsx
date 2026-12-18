@@ -625,7 +625,7 @@ async function composeObjectEraserResult(
     generatedContext.drawImage(generatedImage, 0, 0, width, height)
     alphaMaskContext.drawImage(maskImage, 0, 0, width, height)
 
-    // Stability's mask is black/white RGB. Convert its white luminance into
+    // The black/white edit mask uses white pixels as editable regions. Convert its white luminance into
     // alpha explicitly; destination-in alone would incorrectly treat black
     // and white pixels as equally opaque.
     const maskPixels = alphaMaskContext.getImageData(0, 0, width, height)
@@ -1388,11 +1388,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       if (!response.ok) {
         let payload: { error?: string } | null = null
         try { payload = await response.json() as { error?: string } } catch { /* keep a useful fallback */ }
-        throw new Error(payload?.error || 'Stability AI could not edit this image. Please try again.')
+        throw new Error(payload?.error || 'Bria AI could not edit this image. Please try again.')
       }
       const generatedBlob = await response.blob()
       if (generatedBlob.type !== 'image/png' || generatedBlob.size < 100) {
-        throw new Error('Stability AI returned an invalid image preview. Your canvas has not been changed.')
+        throw new Error('Bria returned an invalid image preview. Your canvas has not been changed.')
       }
       const previewBlob = await composeStudioAiEditResult(sourceBlob, generatedBlob)
       const previewUrl = URL.createObjectURL(previewBlob)
@@ -3078,7 +3078,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   <button type="button" onClick={resetAiEdit} disabled={aiEditBusy || aiEditApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 transition hover:bg-white/[0.06] disabled:opacity-50">Reset preview</button>
                 </div> : <button type="button" onClick={() => void generateAiEdit()} disabled={aiEditBusy || aiEditApplyBusy || aiEditPrompt.trim().length < 3} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">{aiEditBusy ? <><span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" /> Aperonix is editing…</> : <><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-4 w-4 object-contain" /> Edit</>}</button>}
               </div>
-            </> : selectedElement?.kind === 'video' ? <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><Video className="mx-auto h-6 w-6 text-slate-500" /><p className="mt-2 text-[10px] font-semibold text-slate-200">Image element required</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Stability AI image editing works with still images. Select a photo or transparent PNG element to use Edit with AI.</p></div> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><ImagePlus className="mx-auto h-6 w-6 text-slate-500" /><p className="mt-2 text-[10px] font-semibold text-slate-200">Select an image element</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Choose a photo or transparent PNG on the canvas or timeline first.</p></div>}
+            </> : selectedElement?.kind === 'video' ? <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><Video className="mx-auto h-6 w-6 text-slate-500" /><p className="mt-2 text-[10px] font-semibold text-slate-200">Image element required</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Bria AI editing works with still images. Select a photo or transparent PNG element to use Edit with AI.</p></div> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><ImagePlus className="mx-auto h-6 w-6 text-slate-500" /><p className="mt-2 text-[10px] font-semibold text-slate-200">Select an image element</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Choose a photo or transparent PNG on the canvas or timeline first.</p></div>}
           </div>}
           {activePanel === 'replace' && <div className={'flex min-h-0 flex-1 flex-col overflow-hidden ' + (replaceDedicatedView ? 'p-0' : 'gap-3 p-4')}>
             {selectedElement ? <>
