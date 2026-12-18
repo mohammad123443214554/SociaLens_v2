@@ -1332,9 +1332,16 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       if (!sourceBlob.size || sourceBlob.size > 10 * 1024 * 1024) {
         throw new Error('AI Edit supports image files up to 10 MB. The selected original image is larger.')
       }
-      const sourceImage = await loadObjectEraserImageElement(URL.createObjectURL(sourceBlob))
-      const imageWidth = sourceImage.naturalWidth
-      const imageHeight = sourceImage.naturalHeight
+      const dimensionUrl = URL.createObjectURL(sourceBlob)
+      let imageWidth = 0
+      let imageHeight = 0
+      try {
+        const sourceImage = await loadObjectEraserImageElement(dimensionUrl)
+        imageWidth = sourceImage.naturalWidth
+        imageHeight = sourceImage.naturalHeight
+      } finally {
+        URL.revokeObjectURL(dimensionUrl)
+      }
       if (imageWidth < 64 || imageHeight < 64 || imageWidth * imageHeight > 9_437_184) {
         throw new Error('This image size is not supported by AI Edit. Use an image with at least 64 pixels per side and no more than 9.4 megapixels.')
       }
