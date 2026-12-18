@@ -4,7 +4,6 @@ import { detectObjectEraserImageType } from '@/lib/studio/object-eraser'
 import {
   BRIA_AI_EDIT_BASE_URL,
   BRIA_AI_EDIT_MAX_IMAGE_BYTES,
-  BRIA_AI_EDIT_MAX_MASK_BYTES,
   BRIA_AI_EDIT_MAX_PIXELS,
   BRIA_AI_EDIT_MAX_PROMPT_LENGTH,
   BRIA_AI_EDIT_MAX_OUTPUT_BYTES,
@@ -35,6 +34,17 @@ function toBase64(bytes: Uint8Array) {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
 }
 
+function buildBriaAiEditInstruction(prompt: string) {
+  return [
+    'Edit the provided source image itself. Do not create a different image or replace the subject.',
+    'Apply only the specific change requested by the user. Interpret the request in the context of the visible objects and materials in this image.',
+    'Preserve the original subject identity, face, body, pose, clothing design, composition, camera angle, crop, lighting, shadows, background, and all unrequested details as closely as possible.',
+    'Do not add, remove, duplicate, reposition, or redesign anything unless the user explicitly asks for it.',
+    'Return the edited image at the same dimensions and framing as the source.',
+    'User request: ' + prompt,
+  ].join('\\n\\n')
+}
+
 function safeProviderMessage(payload: unknown, fallback: string) {
   if (!payload || typeof payload !== 'object') return fallback
   const record = payload as Record<string, unknown>
@@ -58,7 +68,7 @@ export async function POST(request: NextRequest) {
   if (!apiToken) return fail('Bria is not configured yet. Add BRIA_API_TOKEN to Vercel Environment Variables after all three Studio AI migrations are complete.', 503, 'not_configured')
 
   const contentLength = Number(request.headers.get('content-length') || 0)
-  if (contentLength > 4.25 * 1024 * 1024) return fail('The AI edit mask is too large for this request. Please use a smaller image or retry.', 413, 'request_too_large')
+  if (contentLength > 64 * 1024) return fail('The AI edit request is too large. Please shorten the prompt and retry.', 413, 'request_too_large')
 
   let form: FormData
   try { form = await request.formData() } catch { return fail('Could not read the AI edit request.', 400, 'invalid_request') }
@@ -68,7 +78,6 @@ export async function POST(request: NextRequest) {
   const prompt = String(form.get('prompt') || '').trim()
   const imageWidth = Number(form.get('imageWidth'))
   const imageHeight = Number(form.get('imageHeight'))
-  const maskFile = form.get('mask')
 
   const pathParts = storagePath.split('/')
   if (!projectId || projectId.length > 100 || pathParts.length !== 3 ||
@@ -84,16 +93,6 @@ export async function POST(request: NextRequest) {
       Math.max(imageWidth / imageHeight, imageHeight / imageWidth) > 2.5) {
     return fail('This image size or aspect ratio is not supported by Bria AI Edit.', 400, 'invalid_dimensions')
   }
-  if (!(maskFile instanceof File) || maskFile.size <= 0 || maskFile.size > BRIA_AI_EDIT_MAX_MASK_BYTES) {
-    return fail('The AI edit mask is missing or too large. Please reopen Edit with AI and try again.', 413, 'invalid_mask')
-  }
-
-  const maskBytes = new Uint8Array(await maskFile.arrayBuffer())
-  const maskDimensions = readBriaAiEditPngDimensions(maskBytes)
-  if (!maskDimensions || maskDimensions.width !== imageWidth || maskDimensions.height !== imageHeight) {
-    return fail('The AI edit mask does not match the selected image dimensions.', 400, 'invalid_mask')
-  }
-
   const supabase = await createClient()
   const { data: signed, error: signedError } = await supabase.storage
     .from('studio-projects')
@@ -120,15 +119,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Bria Fibo 2 accepts the source image and a same-size black/white mask.
-    // White mask pixels are editable; black pixels are preserved.
+    // Prompt-only Fibo 2 editing: send the actual selected source image with no mask,
+    // so Bria interprets the requested change using its image understanding.
     const upstream = await fetch(BRIA_AI_EDIT_BASE_URL + BRIA_AI_EDIT_PATH, {
       method: 'POST',
       headers: { api_token: apiToken, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         images: [toBase64(sourceBytes)],
-        instruction: prompt,
-        mask: toBase64(maskBytes),
+        instruction: buildBriaAiEditInstruction(prompt),
         sync: false,
       }),
       cache: 'no-store',
