@@ -10,9 +10,9 @@ import {
   RoboflowRequestError,
   prepareObjectEraserImage,
 } from '../lib/studio/object-eraser.ts'
-import { getStabilityImageApiBaseUrl, mapStabilityApiError } from '../lib/studio/stability-inpaint.ts'
 import { BRIA_ERASE_PATH, BRIA_IMAGE_API_BASE_URL, getBriaImageUrl, mapBriaEraseError } from '../lib/studio/bria-erase.ts'
 import { BRIA_BACKGROUND_MODEL, BRIA_BACKGROUND_REMOVE_PATH, BRIA_STATUS_PATH, getBriaBackgroundResultUrl, getBriaJobError, getBriaJobStatus, getBriaRequestId, mapBriaBackgroundError } from '../lib/studio/bria-background-eraser.ts'
+import { BRIA_AI_EDIT_BASE_URL, BRIA_AI_EDIT_PATH, BRIA_AI_EDIT_STATUS_PATH, getBriaAiEditJobError, getBriaAiEditRequestId, getBriaAiEditResultUrl, getBriaAiEditStatus, mapBriaAiEditError, readBriaAiEditPngDimensions } from '../lib/studio/bria-ai-edit.ts'
 
 
 test('scales normalized SAM2 masks into the original image pixel space', () => {
@@ -132,14 +132,6 @@ test('prepares a valid PNG file and rejects mismatched MIME types', async () => 
 })
 
 
-test('uses Comfy as the Stability Image Services host and rejects the retired direct host', () => {
-  assert.equal(getStabilityImageApiBaseUrl(''), 'https://stability.comfy.org')
-  assert.equal(getStabilityImageApiBaseUrl('https://stability.comfy.org'), 'https://stability.comfy.org')
-  assert.throws(() => getStabilityImageApiBaseUrl('https://api.stability.ai'), /stability.comfy.org/)
-  assert.throws(() => getStabilityImageApiBaseUrl('http://stability.comfy.org'), /HTTPS URL/)
-  assert.throws(() => getStabilityImageApiBaseUrl('https://attacker.example'), /stability.comfy.org/)
-})
-
 test('Object Eraser is configured for Bria mask-guided erase, not Stability or Comfy', () => {
   assert.equal(BRIA_IMAGE_API_BASE_URL, 'https://engine.prod.bria-api.com')
   assert.equal(BRIA_ERASE_PATH, '/v2/image/edit/erase')
@@ -159,6 +151,47 @@ test('accepts only secure Bria result image URLs from the API response', () => {
   assert.equal(getBriaImageUrl({ result: { image_url: 'https://user:pass@cdn.example.com/result.png' } }), null)
   assert.equal(getBriaImageUrl({ result: { image_url: 'https://localhost/result.png' } }), null)
   assert.equal(getBriaImageUrl({ result: {} }), null)
+})
+
+test('Edit with AI uses Bria Fibo 2 and the documented asynchronous edit endpoint', () => {
+  assert.equal(BRIA_AI_EDIT_BASE_URL, 'https://engine.prod.bria-api.com')
+  assert.equal(BRIA_AI_EDIT_PATH, '/v2/image/edit')
+  assert.equal(BRIA_AI_EDIT_STATUS_PATH, '/v2/status')
+})
+
+test('maps Bria AI Edit authentication, quota, invalid input and retry failures', () => {
+  assert.equal(mapBriaAiEditError(401).code, 'unauthorized')
+  assert.equal(mapBriaAiEditError(403).code, 'forbidden')
+  assert.equal(mapBriaAiEditError(402).code, 'quota_exceeded')
+  assert.equal(mapBriaAiEditError(429).retryable, true)
+  assert.equal(mapBriaAiEditError(422).code, 'invalid_request')
+  assert.equal(mapBriaAiEditError(503).retryable, true)
+})
+
+test('parses Bria AI Edit asynchronous job responses and rejects unsafe result URLs', () => {
+  assert.equal(getBriaAiEditRequestId({ request_id: '9d4a1a2f5c7e4b6f8a0c2d3e4f5a6b7c' }), '9d4a1a2f5c7e4b6f8a0c2d3e4f5a6b7c')
+  assert.equal(getBriaAiEditRequestId({ request_id: 'not valid!' }), null)
+  assert.equal(getBriaAiEditStatus({ status: 'IN_PROGRESS' }), 'IN_PROGRESS')
+  assert.equal(getBriaAiEditStatus({ status: 'COMPLETED' }), 'COMPLETED')
+  assert.equal(getBriaAiEditStatus({ status: 'ERROR' }), 'ERROR')
+  assert.equal(getBriaAiEditStatus({ status: 'UNKNOWN' }), 'UNKNOWN')
+  assert.equal(getBriaAiEditStatus({ status: 'pending' }), null)
+  assert.equal(getBriaAiEditResultUrl({ result: { image_url: 'https://cdn.example.com/edited.png' } }), 'https://cdn.example.com/edited.png')
+  assert.equal(getBriaAiEditResultUrl({ result: { image_url: 'http://cdn.example.com/edited.png' } }), null)
+  assert.equal(getBriaAiEditResultUrl({ result: { image_url: 'https://user:pass@cdn.example.com/edited.png' } }), null)
+  assert.equal(getBriaAiEditResultUrl({ result: { image_url: 'https://localhost/edited.png' } }), null)
+  assert.equal(getBriaAiEditJobError({ error: { details: 'Image failed processing' } }), 'Image failed processing')
+  assert.equal(getBriaAiEditJobError({ error: {} }), null)
+})
+
+test('reads PNG dimensions only from a valid PNG IHDR header', () => {
+  const png = new Uint8Array(24)
+  png.set([137, 80, 78, 71, 13, 10, 26, 10], 0)
+  png.set([73, 72, 68, 82], 12)
+  new DataView(png.buffer).setUint32(16, 1920)
+  new DataView(png.buffer).setUint32(20, 1080)
+  assert.deepEqual(readBriaAiEditPngDimensions(png), { width: 1920, height: 1080 })
+  assert.equal(readBriaAiEditPngDimensions(new Uint8Array([1, 2, 3])), null)
 })
 
 test('Background Eraser uses Bria RMBG 3.0 and the documented asynchronous status endpoint', () => {
@@ -189,18 +222,6 @@ test('parses Bria asynchronous job responses safely', () => {
   assert.equal(getBriaBackgroundResultUrl({ result: { image_url: 'http://cdn.example.com/cutout.png' } }), null)
   assert.equal(getBriaJobError({ error: { details: 'Image failed processing' } }), 'Image failed processing')
   assert.equal(getBriaJobError({ error: {} }), null)
-})
-
-test('maps Stability AI authentication, credit, safety, and retry failures', () => {
-  assert.equal(mapStabilityApiError(401).code, 'unauthorized')
-  assert.match(mapStabilityApiError(401).message, /Comfy API key/)
-  assert.equal(mapStabilityApiError(410).code, 'endpoint_retired')
-  assert.match(mapStabilityApiError(410).message, /stability.comfy.org/)
-  assert.equal(mapStabilityApiError(402).code, 'insufficient_credits')
-  assert.equal(mapStabilityApiError(403).code, 'content_filtered')
-  assert.equal(mapStabilityApiError(429).retryable, true)
-  assert.equal(mapStabilityApiError(503).retryable, true)
-  assert.equal(mapStabilityApiError(400).retryable, false)
 })
 
 
