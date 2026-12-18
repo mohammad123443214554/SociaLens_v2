@@ -23,8 +23,7 @@ import { CINEMATIC_LIGHT_ANIMATIONS } from '@/lib/studio/cinematic-light-animati
 import { DIGITAL_CREATIVE_ANIMATIONS } from '@/lib/studio/digital-creative-animations'
 import { ARTISTIC_ADVANCED_ANIMATIONS } from '@/lib/studio/artistic-advanced-animations'
 import { extractStudioImagePalette, createStudioRecoloredCanvas, STUDIO_REPLACEMENT_SWATCHES, type StudioColorReplacement } from '@/lib/studio/color-replacement'
-import { brushStrokeIntersectsDetectionBox, brushStrokeIntersectsPolygons, getObjectEraserBrushRegionKey, getObjectEraserTargetCacheKey, scoreBrushStrokeAgainstPolygons, scoreBrushStrokeAgainstDetectionBox, getObjectEraserTargetsUnderBrush, getObjectEraserMaskPadding } from '@/lib/studio/object-eraser-selection'
-import { scaleObjectEraserPolygons } from '@/lib/studio/object-eraser-selection'
+import { getObjectEraserBrushRegionKey } from '@/lib/studio/object-eraser-selection'
 import { STUDIO_FRAME_DURATION_SECONDS, STUDIO_FRAME_RATE, quantizeStudioTime, studioFrameTimeFromElapsedMs, canAdvanceStudioAudio, lastStudioFrameBeforeEnd, keepStudioTimeMonotonic, studioPlaybackTimeFromElapsedMs, studioPlaybackStartTime } from '@/lib/studio/frame-clock'
 
 const STUDIO_TEXT_ANIMATIONS = [...BASIC_ENTRANCE_ANIMATIONS, ...EXIT_ANIMATIONS, ...BOUNCE_ELASTIC_ANIMATIONS, ...ROTATION_3D_ANIMATIONS, ...TYPING_CHARACTER_ANIMATIONS, ...WORD_LINE_ANIMATIONS, ...WIPE_MASK_REVEAL_ANIMATIONS, ...LOOP_CONTINUOUS_ANIMATIONS, ...MOTION_DYNAMIC_ANIMATIONS, ...CINEMATIC_LIGHT_ANIMATIONS, ...DIGITAL_CREATIVE_ANIMATIONS, ...ARTISTIC_ADVANCED_ANIMATIONS]
@@ -543,79 +542,6 @@ async function composeStudioAiEditResult(originalBlob: Blob, generatedBlob: Blob
   }
 }
 
-/**
- * Keep every pixel outside the selected object mask from the original image.
- * The AI result is only allowed to contribute inside the segmented object.
- */
-async function composeObjectEraserResult(
-  originalUrl: string,
-  generatedBlob: Blob,
-  maskDataUrl: string,
-  width: number,
-  height: number,
-): Promise<Blob> {
-  const generatedUrl = URL.createObjectURL(generatedBlob)
-  try {
-    const [originalImage, generatedImage, maskImage] = await Promise.all([
-      loadObjectEraserImageElement(originalUrl),
-      loadObjectEraserImageElement(generatedUrl),
-      loadObjectEraserImageElement(maskDataUrl),
-    ])
-    if (originalImage.naturalWidth !== width || originalImage.naturalHeight !== height) {
-      throw new Error('The original image dimensions changed. Please reopen Object Eraser and try again.')
-    }
-
-    const outputCanvas = document.createElement('canvas')
-    outputCanvas.width = width
-    outputCanvas.height = height
-    const outputContext = outputCanvas.getContext('2d', { willReadFrequently: true })
-    if (!outputContext) throw new Error('Could not preserve the original image pixels.')
-
-    const generatedCanvas = document.createElement('canvas')
-    generatedCanvas.width = width
-    generatedCanvas.height = height
-    const generatedContext = generatedCanvas.getContext('2d', { willReadFrequently: true })
-    if (!generatedContext) throw new Error('Could not isolate the AI removal result.')
-
-    const alphaMaskCanvas = document.createElement('canvas')
-    alphaMaskCanvas.width = width
-    alphaMaskCanvas.height = height
-    const alphaMaskContext = alphaMaskCanvas.getContext('2d', { willReadFrequently: true })
-    if (!alphaMaskContext) throw new Error('Could not read the object selection mask.')
-
-    outputContext.drawImage(originalImage, 0, 0, width, height)
-    generatedContext.drawImage(generatedImage, 0, 0, width, height)
-    alphaMaskContext.drawImage(maskImage, 0, 0, width, height)
-
-    // The black/white edit mask uses white pixels as editable regions. Convert its white luminance into
-    // alpha explicitly; destination-in alone would incorrectly treat black
-    // and white pixels as equally opaque.
-    const maskPixels = alphaMaskContext.getImageData(0, 0, width, height)
-    for (let index = 0; index < maskPixels.data.length; index += 4) {
-      const alpha = Math.round(maskPixels.data[index] * maskPixels.data[index + 3] / 255)
-      maskPixels.data[index] = 255
-      maskPixels.data[index + 1] = 255
-      maskPixels.data[index + 2] = 255
-      maskPixels.data[index + 3] = alpha
-    }
-    alphaMaskContext.putImageData(maskPixels, 0, 0)
-
-    generatedContext.globalCompositeOperation = 'destination-in'
-    generatedContext.filter = 'blur(1px)'
-    generatedContext.drawImage(alphaMaskCanvas, 0, 0)
-    generatedContext.filter = 'none'
-    generatedContext.globalCompositeOperation = 'source-over'
-    outputContext.drawImage(generatedCanvas, 0, 0)
-
-    const result = await new Promise<Blob>((resolve, reject) => {
-      outputCanvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not save the masked removal result.')), 'image/png')
-    })
-    if (result.size < 100) throw new Error('The masked removal result is empty.')
-    return result
-  } finally {
-    URL.revokeObjectURL(generatedUrl)
-  }
-}
 
 function readMediaDuration(file: File, url: string, kind: ClipKind): Promise<number> {
   return new Promise(resolve => {
@@ -741,7 +667,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [elementPalette, setElementPalette] = useState<string[]>([])
   const [selectedSourceColor, setSelectedSourceColor] = useState<string | null>(null)
   const [objectEraserBusy, setObjectEraserBusy] = useState(false)
-  const [objectEraserSegmentBusy, setObjectEraserSegmentBusy] = useState(false)
   const [objectEraserError, setObjectEraserError] = useState('')
   const [objectEraserImageSize, setObjectEraserImageSize] = useState<{width:number;height:number}|null>(null)
   const objectEraserPreviewUrlRef = useRef<string|null>(null)
@@ -752,7 +677,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [objectEraserApplyBusy, setObjectEraserApplyBusy] = useState(false)
   const [objectEraserManualPoints, setObjectEraserManualPoints] = useState<number[][]>([])
   const [objectEraserManualDrawing, setObjectEraserManualDrawing] = useState(false)
-  const [objectEraserBrushSize,setObjectEraserBrushSize] = useState(22)
+  const [objectEraserBrushSize,setObjectEraserBrushSize] = useState(36)
   const [objectEraserCursor,setObjectEraserCursor] = useState<[number,number]|null>(null)
   // Multi-step per-element Object Eraser history.
   const objectEraserUndoRef = useRef<ElementLayer[]>([])
@@ -844,65 +769,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       void loadObjectEraserImage(selectedElement)
     }
   }, [activePanel, selectedElementId, objectEraserImageSize, objectEraserBusy, objectEraserError, loadObjectEraserImage])
-
-  const detectObjectsUnderBrush = async (file: File, stroke: number[][]) => {
-    const form = new FormData()
-    form.append('image', file)
-    const response = await fetch('/api/studio/object-eraser/prepare', { method: 'POST', body: form, credentials: 'same-origin' })
-    const result = await response.json()
-    if (!response.ok || !result?.ok) throw new Error(result?.error || 'Could not verify the selected area. Please try again.')
-    const detections = Array.isArray(result.detections) ? result.detections : []
-    if (!detections.length) return []
-    const candidates = detections.filter((item: any) =>
-      item && brushStrokeIntersectsDetectionBox(stroke, item, objectEraserBrushSize)
-    )
-    if (!candidates.length) return []
-    // Keep every detected instance touched by the brush. One highlighted
-    // region can cover multiple overlapping objects or parts (e.g. flowers,
-    // leaves and the pot); SAM2 must receive all matching prompts together.
-    const matchedCandidates = candidates
-      .map((item: any) => ({ ...item, brushMatchScore: scoreBrushStrokeAgainstDetectionBox(stroke, item, objectEraserBrushSize) }))
-      .filter((item: any) => item.brushMatchScore > 0)
-      .sort((a: any, b: any) => b.brushMatchScore - a.brushMatchScore || b.confidence - a.confidence)
-    if (!matchedCandidates.length) return []
-    setObjectEraserBusy(false)
-    setObjectEraserSegmentBusy(true)
-    const segmentationForm = new FormData()
-    segmentationForm.append('image', file)
-    segmentationForm.append('detections', JSON.stringify(matchedCandidates))
-    segmentationForm.append('imageWidth', String(objectEraserImageSize!.width))
-    segmentationForm.append('imageHeight', String(objectEraserImageSize!.height))
-    segmentationForm.append('brushPoints', JSON.stringify(stroke))
-    const segmentationResponse = await fetch('/api/studio/object-eraser/segment', { method: 'POST', body: segmentationForm, credentials: 'same-origin' })
-    const segmentationResult = await segmentationResponse.json()
-    if (!segmentationResponse.ok || !segmentationResult?.ok) throw new Error(segmentationResult?.error || 'Could not verify the selected object. Please try again.')
-    const rawSegmentations = Array.isArray(segmentationResult.segmentations) ? segmentationResult.segmentations : []
-    const segmentedTargets = rawSegmentations.map((mask: any) => {
-      const detection = matchedCandidates.find((item: any) => String(item.id) === String(mask.id))
-      if (!detection || !Array.isArray(mask.polygons)) return null
-      const rawPoints = mask.polygons.flat().filter((point: any) =>
-        Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)
-      )
-      if (rawPoints.length < 3) return null
-      const polygons = scaleObjectEraserPolygons(
-        mask.polygons,
-        objectEraserImageSize!.width,
-        objectEraserImageSize!.height,
-      )
-      const validPoints = polygons.flat().filter((point: any) =>
-        Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)
-      )
-      if (validPoints.length < 3) return null
-      return {
-        id: String(mask.id),
-        label: String(detection.label || 'object'),
-        confidence: Math.min(Number(detection.confidence) || 0, Number(mask.confidence) || 0),
-        polygons: polygons as number[][][],
-      }
-    }).filter((item: any) => item && item.polygons.length > 0)
-    // Keep all masks intersected by the brush, not just the best-scoring one.
-    return getObjectEraserTargetsUnderBrush(stroke, segmentedTargets, objectEraserBrushSize)
-  }
 
   const removeBackgroundWithBria = async () => {
     if (!selectedElement || selectedElement.kind !== 'image' || !objectEraserImageSize || !objectEraserSourceFileRef.current || backgroundEraserRemoveBusy || objectEraserBusy) return
@@ -1061,11 +927,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const removeSelectedObjectWithAI = async () => {
     const selection = objectEraserManualPoints
     if (!selectedElement || selectedElement.kind !== 'image' || !objectEraserImageSize || !selection.length
-      || objectEraserInpaintBusy || objectEraserBusy || objectEraserSegmentBusy) return
+      || objectEraserInpaintBusy || objectEraserBusy) return
 
-    // Key against the exact image currently being edited. After Undo this is
-    // the original asset again; on a later, different edited image it cannot
-    // accidentally reuse an earlier object's cached output.
     const sourceKey = selectedElement.storagePath || selectedElement.id
     const selectionKey = getObjectEraserBrushRegionKey(selection, objectEraserBrushSize, objectEraserImageSize.width, objectEraserImageSize.height)
     const cachedEntry = Array.from(objectEraserResultCacheRef.current.values()).find(entry =>
@@ -1073,8 +936,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     )
     const applyCachedResult = async (entry: ObjectEraserCachedRemoval) => {
       try {
-        // Signed Storage URLs expire. Refresh from the persisted path whenever
-        // a cached edit is reused instead of trusting the original preview URL.
         const freshUrl = await createStudioAssetUrl(entry.result.storagePath)
         const result = { ...entry.result, url: freshUrl }
         objectEraserUndoRef.current = [...objectEraserUndoRef.current, { ...selectedElement }]
@@ -1097,126 +958,89 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       await applyCachedResult(cachedEntry)
       return
     }
-
     if (!selectedElement.storagePath) {
       setObjectEraserError('This image is not saved in the Studio project yet. Re-import it and try again.')
       return
     }
-    const sourceFile = objectEraserSourceFileRef.current
-    if (!sourceFile) {
+    if (!objectEraserSourceFileRef.current) {
       setObjectEraserError('The image is still preparing. Please wait a moment and try again.')
       return
     }
 
-    setObjectEraserBusy(true)
+    setObjectEraserInpaintBusy(true)
     setObjectEraserError('')
+    clearObjectEraserResult()
     try {
-      // First verify that the painted brush stroke overlaps a real object. The
-      // Bria Eraser endpoint is not called for empty/background regions.
-      const detectedObjects = await detectObjectsUnderBrush(sourceFile, selection)
-      setObjectEraserBusy(false)
-      setObjectEraserSegmentBusy(false)
-      if (!detectedObjects.length) {
-        setObjectEraserError('No object was found in the highlighted area. Please brush directly over an object, not the background.')
-        return
-      }
-      const matchedTargets = detectedObjects
-        .map((item: any) => ({
-          ...item,
-          brushMatchScore: scoreBrushStrokeAgainstPolygons(selection, item.polygons, objectEraserBrushSize),
-        }))
-        .filter((item: any) => item.brushMatchScore > 0 && Array.isArray(item.polygons) && item.polygons.length > 0)
-        .sort((a: any, b: any) => b.brushMatchScore - a.brushMatchScore || b.confidence - a.confidence)
-      if (!matchedTargets.length) {
-        setObjectEraserError('The highlighted area could not be matched to a clear object. Please brush over the object itself and try again.')
-        return
-      }
-      // One brush gesture means one intended object. Prefer the segmented
-      // silhouette with the strongest overlap with the user's actual stroke;
-      // unioning every nearby detection can accidentally erase a whole scene.
-      const primaryTarget = matchedTargets[0]
-      const target = {
-        label: String(primaryTarget.label || 'object'),
-        confidence: Number(primaryTarget.confidence) || 0,
-        polygons: primaryTarget.polygons as number[][][],
-      }
-      const cacheKey = getObjectEraserTargetCacheKey(sourceKey, target.label, target.polygons, objectEraserImageSize.width, objectEraserImageSize.height, selection, objectEraserBrushSize)
-      const exactCached = cacheKey ? objectEraserResultCacheRef.current.get(cacheKey) : undefined
-      if (exactCached) {
-        await applyCachedResult(exactCached)
-        return
-      }
-
-      // Continue directly inside the editor; never show a browser-native confirm popup.
-      setObjectEraserInpaintBusy(true)
-      clearObjectEraserResult()
-
+      // The user's brush stroke is the complete selection. No object detector,
+      // segmentation model, or secondary AI request is involved.
       const maskCanvas = document.createElement('canvas')
       maskCanvas.width = objectEraserImageSize.width
       maskCanvas.height = objectEraserImageSize.height
-      const maskContext = maskCanvas.getContext('2d')
-      if (!maskContext) throw new Error('Could not prepare the object mask.')
+      const maskContext = maskCanvas.getContext('2d', { willReadFrequently: true })
+      if (!maskContext) throw new Error('Could not prepare the object selection mask.')
 
-      // Bria Erase uses white pixels as the removal mask and black as
-      // protected pixels. SAM2 can miss thin rims, handles and edge pixels, so
-      // expand the selected silhouette by a small object-relative margin.
-      // The cap prevents this safety margin from swallowing nearby objects.
-      maskContext.fillStyle = '#000'
+      maskContext.fillStyle = '#000000'
       maskContext.fillRect(0, 0, maskCanvas.width, maskCanvas.height)
-      maskContext.fillStyle = '#fff'
-      maskContext.strokeStyle = '#fff'
-      maskContext.lineJoin = 'round'
+      maskContext.strokeStyle = '#ffffff'
+      maskContext.fillStyle = '#ffffff'
       maskContext.lineCap = 'round'
-      const maskPadding = getObjectEraserMaskPadding(target.polygons, 16)
-      maskContext.lineWidth = Math.max(2, maskPadding * 2)
-      for (const polygon of target.polygons) {
-        if (polygon.length < 3) continue
+      maskContext.lineJoin = 'round'
+      maskContext.lineWidth = objectEraserBrushSize * 2
+      if (selection.length === 1) {
         maskContext.beginPath()
-        maskContext.moveTo(polygon[0][0], polygon[0][1])
-        for (let index = 1; index < polygon.length; index++) maskContext.lineTo(polygon[index][0], polygon[index][1])
-        maskContext.closePath()
+        maskContext.arc(selection[0][0], selection[0][1], objectEraserBrushSize, 0, Math.PI * 2)
         maskContext.fill()
+      } else {
+        maskContext.beginPath()
+        maskContext.moveTo(selection[0][0], selection[0][1])
+        for (let index = 1; index < selection.length; index++) {
+          maskContext.lineTo(selection[index][0], selection[index][1])
+        }
         maskContext.stroke()
       }
 
-      // Fail safely if segmentation returned an oversized region. Never let
-      // a mistaken whole-scene mask replace most of the original photograph.
-      const maskPixels = maskContext.getImageData(0, 0, maskCanvas.width, maskCanvas.height).data
+      // Bria expects a binary mask: white = remove, black = preserve.
+      // Threshold antialiased canvas edges so the API receives only 0/255 pixels.
+      const maskImage = maskContext.getImageData(0, 0, maskCanvas.width, maskCanvas.height)
       let selectedPixels = 0
-      for (let index = 0; index < maskPixels.length; index += 4) {
-        if (maskPixels[index] > 127) selectedPixels++
+      for (let index = 0; index < maskImage.data.length; index += 4) {
+        const selected = maskImage.data[index] > 127
+        const value = selected ? 255 : 0
+        maskImage.data[index] = value
+        maskImage.data[index + 1] = value
+        maskImage.data[index + 2] = value
+        maskImage.data[index + 3] = 255
+        if (selected) selectedPixels++
       }
+      maskContext.putImageData(maskImage, 0, 0)
       const maskCoverage = selectedPixels / (maskCanvas.width * maskCanvas.height)
-      if (maskCoverage <= 0.0005) throw new Error('The selected object mask is empty. Please highlight the object again.')
-      if (maskCoverage > 0.45) throw new Error('The detected selection covers too much of the photo. Please highlight only the object you want to remove.')
+      if (maskCoverage <= 0.00005) throw new Error('The highlighted area is too small. Brush over the object and try again.')
+      if (maskCoverage > 0.45) throw new Error('The highlighted area covers too much of the photo. Highlight only the object you want to remove.')
+
       const maskDataUrl = maskCanvas.toDataURL('image/png')
       const response = await fetch('/api/studio/object-eraser/inpaint', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, storagePath: selectedElement.storagePath, label: target.label, imageWidth: objectEraserImageSize.width, imageHeight: objectEraserImageSize.height, maskDataUrl }),
+        cache: 'no-store',
+        body: JSON.stringify({
+          projectId,
+          storagePath: selectedElement.storagePath,
+          imageWidth: objectEraserImageSize.width,
+          imageHeight: objectEraserImageSize.height,
+          maskDataUrl,
+        }),
       })
       if (!response.ok) {
         let payload: any = null
-        try { payload = await response.json() } catch { /* retain the generic error below */ }
-        throw new Error(payload?.error || 'Aperonix AI object removal failed.')
+        try { payload = await response.json() } catch { /* keep fallback */ }
+        throw new Error(payload?.error || 'Bria AI object removal failed.')
       }
-      const generatedBlob = await response.blob()
-      if (!generatedBlob.type.startsWith('image/') || generatedBlob.size < 100) throw new Error('Bria returned an invalid or empty edited image.')
-      const originalPreviewUrl = objectEraserPreviewUrlRef.current
-      if (!originalPreviewUrl) throw new Error('The original image preview is no longer available. Reopen Object Eraser and try again.')
-      // Composite only within the SAM2 object mask so Bria's generated details can
-      // never overwrite unrelated people, objects, text, or background pixels.
-      const blob = await composeObjectEraserResult(
-        originalPreviewUrl,
-        generatedBlob,
-        maskDataUrl,
-        objectEraserImageSize.width,
-        objectEraserImageSize.height,
-      )
+      const blob = await response.blob()
+      if (!blob.type.startsWith('image/') || blob.size < 100) throw new Error('Bria returned an invalid or empty edited image.')
 
       const baseName = selectedElement.name.replace(/\.[^.]+$/, '') || 'studio-image'
-      const file = new File([blob], baseName + '-object-erased.png', { type: 'image/png' })
+      const file = new File([blob], baseName + '-object-erased.png', { type: blob.type || 'image/png' })
       const storagePath = await uploadStudioAsset(projectId, file)
       const url = await createStudioAssetUrl(storagePath)
       const result = {
@@ -1231,15 +1055,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       objectEraserUndoRef.current = [...objectEraserUndoRef.current, { ...selectedElement }]
       objectEraserRedoRef.current = []
       setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, ...result } : item))
-      if (cacheKey) {
-        objectEraserResultCacheRef.current.set(cacheKey, {
-          sourceKey,
-          label: target.label,
-          polygons: target.polygons,
-          selectionKey,
-          result,
-        })
-      }
+      objectEraserResultCacheRef.current.set(sourceKey + '::' + selectionKey, {
+        sourceKey,
+        label: 'manual brush selection',
+        polygons: [],
+        selectionKey,
+        result,
+      })
       clearObjectEraserResult()
       if (objectEraserPreviewUrlRef.current) URL.revokeObjectURL(objectEraserPreviewUrlRef.current)
       objectEraserPreviewUrlRef.current = null
@@ -1249,12 +1071,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       setObjectEraserManualDrawing(false)
       setObjectEraserCursor(null)
       setObjectEraserError('')
-      setNotice('AI removal applied to the canvas and saved as the selected image layer. Undo restores the previous image.')
+      setNotice('Highlighted object removed with Bria AI. Undo restores the previous image.')
     } catch (error) {
       setObjectEraserError(error instanceof Error ? error.message : 'Object removal failed. Your original image is unchanged.')
     } finally {
       setObjectEraserBusy(false)
-      setObjectEraserSegmentBusy(false)
       setObjectEraserInpaintBusy(false)
     }
   }
@@ -3137,8 +2958,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 <div className="mb-3 flex items-center justify-between">
                   <div><h4 className="text-[10px] font-bold text-slate-100">Object Eraser</h4><p className="mt-1 text-[8px] text-slate-500">Brush directly over the object you want to remove.</p></div>
                   <div className="flex items-center gap-1">
-                    <button type="button" onClick={undoObjectEraserStep} disabled={!objectEraserUndoRef.current.length || objectEraserInpaintBusy || objectEraserBusy || objectEraserSegmentBusy} title="Undo one edit" className="rounded-md border border-white/10 p-2 text-slate-300 disabled:opacity-30"><Undo2 className="h-3.5 w-3.5"/></button>
-                    <button type="button" onClick={redoObjectEraserStep} disabled={!objectEraserRedoRef.current.length || objectEraserInpaintBusy || objectEraserBusy || objectEraserSegmentBusy} title="Redo one edit" className="rounded-md border border-white/10 p-2 text-slate-300 disabled:opacity-30"><Redo2 className="h-3.5 w-3.5"/></button>
+                    <button type="button" onClick={undoObjectEraserStep} disabled={!objectEraserUndoRef.current.length || objectEraserInpaintBusy || objectEraserBusy} title="Undo one edit" className="rounded-md border border-white/10 p-2 text-slate-300 disabled:opacity-30"><Undo2 className="h-3.5 w-3.5"/></button>
+                    <button type="button" onClick={redoObjectEraserStep} disabled={!objectEraserRedoRef.current.length || objectEraserInpaintBusy || objectEraserBusy} title="Redo one edit" className="rounded-md border border-white/10 p-2 text-slate-300 disabled:opacity-30"><Redo2 className="h-3.5 w-3.5"/></button>
                   </div>
                 </div>
                 {objectEraserImageSize && <div className="relative mx-auto w-full overflow-hidden rounded-lg bg-[#080b16]" style={{aspectRatio: objectEraserImageSize.width + '/' + objectEraserImageSize.height}}>
@@ -3173,7 +2994,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       points={objectEraserManualPoints.map(point => point.join(',')).join(' ')}
                       fill="none"
                       stroke="#d946ef"
-                      strokeWidth={Math.max(12, Math.min(72, objectEraserBrushSize * 2))}
+                      strokeWidth={objectEraserBrushSize * 2}
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       opacity=".34"
@@ -3219,10 +3040,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   </svg>
                 </div>}
                 <div className="mt-3 flex items-center justify-between gap-2"><label className="text-[8px] text-slate-400">Brush size</label><span className="text-[8px] text-slate-400">{objectEraserBrushSize}px</span></div>
-                <input aria-label="Brush size" type="range" min="8" max="48" value={objectEraserBrushSize} onChange={event => setObjectEraserBrushSize(Number(event.target.value))} className="mt-1 w-full accent-fuchsia-500"/>
-                <div className="mt-2 flex items-center justify-between gap-2"><span className="text-[8px] text-slate-500">{objectEraserImageSize ? objectEraserImageSize.width + ' × ' + objectEraserImageSize.height : objectEraserBusy ? 'Preparing image…' : 'Image not ready'}</span><button type="button" onClick={() => { setObjectEraserManualPoints([]); setObjectEraserManualDrawing(false); setObjectEraserCursor(null); setObjectEraserError('') }} disabled={objectEraserInpaintBusy || objectEraserBusy || objectEraserSegmentBusy} className="rounded-md border border-white/10 px-2 py-1 text-[8px] font-semibold text-slate-300 disabled:opacity-40">Reset selection</button></div>
+                <input aria-label="Brush size" type="range" min="8" max="64" value={objectEraserBrushSize} onChange={event => setObjectEraserBrushSize(Number(event.target.value))} className="mt-1 w-full accent-fuchsia-500"/>
+                <div className="mt-2 flex items-center justify-between gap-2"><span className="text-[8px] text-slate-500">{objectEraserImageSize ? objectEraserImageSize.width + ' × ' + objectEraserImageSize.height : objectEraserBusy ? 'Preparing image…' : 'Image not ready'}</span><button type="button" onClick={() => { setObjectEraserManualPoints([]); setObjectEraserManualDrawing(false); setObjectEraserCursor(null); setObjectEraserError('') }} disabled={objectEraserInpaintBusy || objectEraserBusy} className="rounded-md border border-white/10 px-2 py-1 text-[8px] font-semibold text-slate-300 disabled:opacity-40">Reset selection</button></div>
                 {objectEraserError && <p role="status" className="mt-2 rounded-lg border border-amber-300/15 bg-amber-300/[0.06] p-2 text-[9px] leading-4 text-amber-100">{objectEraserError}</p>}
-                {objectEraserManualPoints.length > 0 && <button type="button" onClick={removeSelectedObjectWithAI} disabled={objectEraserInpaintBusy || objectEraserApplyBusy || objectEraserBusy || objectEraserSegmentBusy || !objectEraserImageSize} className="mt-3 w-full rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 py-2.5 text-[10px] font-bold text-white disabled:opacity-60">{objectEraserInpaintBusy ? 'Removing object…' : objectEraserBusy ? 'Checking selection…' : objectEraserSegmentBusy ? 'Verifying object…' : 'Remove object'}</button>}
+                {objectEraserManualPoints.length > 0 && <button type="button" onClick={removeSelectedObjectWithAI} disabled={objectEraserInpaintBusy || objectEraserApplyBusy || objectEraserBusy || !objectEraserImageSize} className="mt-3 w-full rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 py-2.5 text-[10px] font-bold text-white disabled:opacity-60">{objectEraserInpaintBusy ? 'Removing object…' : objectEraserBusy ? 'Checking selection…' : 'Remove object'}</button>}
               </section>
             </> : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select a photo element to use Object Eraser.</div>}
           </div>}
