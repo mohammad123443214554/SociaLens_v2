@@ -942,14 +942,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return getObjectEraserTargetsUnderBrush(stroke, segmentedTargets, objectEraserBrushSize)
   }
 
-  const removeBackgroundWithStability = async () => {
+  const removeBackgroundWithBria = async () => {
     if (!selectedElement || selectedElement.kind !== 'image' || !objectEraserImageSize || !objectEraserSourceFileRef.current || backgroundEraserRemoveBusy || objectEraserBusy) return
     const sourceFile = objectEraserSourceFileRef.current
     setBackgroundEraserRemoveBusy(true)
     setBackgroundEraserError('')
     try {
-      // Send the complete, unmodified source file. Stability's dedicated
-      // remove-background endpoint does not accept prompts or object masks.
+      // Send the complete, unmodified source file. Bria RMBG 3.0 removes the
+      // background while preserving foreground alpha; it needs no prompt or mask.
       const form = new FormData()
       form.append('image', sourceFile, sourceFile.name || selectedElement.name || 'original-photo')
       const response = await fetch('/api/studio/background-eraser/remove', {
@@ -961,11 +961,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       if (!response.ok) {
         let payload: any = null
         try { payload = await response.json() } catch { /* use fallback below */ }
-        throw new Error(typeof payload?.error === 'string' ? payload.error : 'Stability AI could not remove the background. Your original photo is unchanged.')
+        throw new Error(typeof payload?.error === 'string' ? payload.error : 'Bria could not remove the background. Your original photo is unchanged.')
       }
       const blob = await response.blob()
       if (blob.type !== 'image/png' || blob.size < 100) {
-        throw new Error('Stability AI returned an invalid transparent PNG. Your original photo is unchanged.')
+        throw new Error('Bria did not return a valid transparent PNG. Your original photo is unchanged.')
       }
       const baseName = selectedElement.name.replace(/\.[^.]+$/, '') || 'studio-image'
       const file = new File([blob], baseName + '-background-removed.png', { type: 'image/png' })
@@ -3150,7 +3150,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 {selectedElement?.kind === 'image' && selectedElement.backgroundOriginalStoragePath ? (
                   <button type="button" onClick={() => void restoreBackgroundToOriginal()} disabled={objectEraserBusy || backgroundEraserRemoveBusy} className="mt-3 w-full rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 py-2.5 text-[10px] font-bold text-white disabled:opacity-60">{backgroundEraserRemoveBusy ? 'Restoring background…' : 'Restore background'}</button>
                 ) : (
-                  <button type="button" onClick={() => void removeBackgroundWithStability()} disabled={!objectEraserImageSize || objectEraserBusy || backgroundEraserRemoveBusy} className="mt-3 w-full rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 py-2.5 text-[10px] font-bold text-white disabled:opacity-60">{backgroundEraserRemoveBusy ? 'Removing background…' : 'Remove background'}</button>
+                  <button type="button" onClick={() => void removeBackgroundWithBria()} disabled={!objectEraserImageSize || objectEraserBusy || backgroundEraserRemoveBusy} className="mt-3 w-full rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 py-2.5 text-[10px] font-bold text-white disabled:opacity-60">{backgroundEraserRemoveBusy ? 'Removing background…' : 'Remove background'}</button>
                 )}
                 {backgroundEraserDownloadUrl && <a href={backgroundEraserDownloadUrl} download={selectedElement.name || 'background-removed.png'} className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-fuchsia-300/25 bg-fuchsia-400/[0.08] px-3 py-2.5 text-[10px] font-bold text-fuchsia-100 transition hover:bg-fuchsia-400/[0.14]"><Download className="h-3.5 w-3.5"/>Download transparent PNG</a>}
               </section>
