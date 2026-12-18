@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
   if (!apiToken) return fail('Bria is not configured yet. Add BRIA_API_TOKEN to Vercel Environment Variables after the three Studio AI migrations are complete.', 503, 'not_configured')
 
   const contentLength = Number(request.headers.get('content-length') || 0)
-  if (contentLength > 9 * 1024 * 1024) return fail('The object mask or image request is too large. Please run detection again.', 413, 'mask_too_large')
+  if (contentLength > 9 * 1024 * 1024) return fail('The highlighted image mask is too large. Please reduce the brush area and try again.', 413, 'mask_too_large')
 
   let body: Record<string, unknown>
   try { body = await request.json() } catch { return fail('Invalid AI removal request.', 400, 'invalid_request') }
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
     return fail('The selected photo dimensions are not supported for object removal.', 400, 'invalid_dimensions')
   }
   if (!/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(maskDataUrl) || maskDataUrl.length > 2_500_000) {
-    return fail('The object mask is invalid or too large. Please detect the object again.', 400, 'invalid_mask')
+    return fail('The brush mask is invalid or too large. Please highlight the object again.', 400, 'invalid_mask')
   }
 
   const maskBytes = Buffer.from(maskDataUrl.slice('data:image/png;base64,'.length), 'base64')
@@ -96,7 +96,7 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify({
         image: toBase64(imageBytes),
         mask: toBase64(new Uint8Array(maskBytes)),
-        mask_type: 'automatic',
+        mask_type: 'manual',
         composite: true,
         preserve_alpha: true,
         sync: true,
@@ -142,7 +142,7 @@ export async function POST(request: NextRequest) {
         'Content-Type': outputType,
         'Content-Length': String(outputBytes.length),
         'X-Object-Eraser-Provider': 'bria-erase',
-        'X-Object-Eraser-Mode': 'mask-guided-object-removal',
+        'X-Object-Eraser-Mode': 'manual-brush-mask',
       },
     })
   } catch (error) {
