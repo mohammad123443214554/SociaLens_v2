@@ -10,7 +10,7 @@ import {
   RoboflowRequestError,
   prepareObjectEraserImage,
 } from '../lib/studio/object-eraser.ts'
-import { getStabilityImageApiBaseUrl, mapStabilityApiError, mapStabilityBackgroundError, STABILITY_REMOVE_BACKGROUND_PATH } from '../lib/studio/stability-inpaint.ts'
+import { getStabilityImageApiBaseUrl, mapStabilityApiError, STABILITY_REMOVE_BACKGROUND_PATH } from '../lib/studio/stability-inpaint.ts'
 import { BRIA_ERASE_PATH, BRIA_IMAGE_API_BASE_URL, getBriaImageUrl, mapBriaEraseError } from '../lib/studio/bria-erase.ts'
 import { BRIA_BACKGROUND_MODEL, BRIA_BACKGROUND_REMOVE_PATH, BRIA_STATUS_PATH, getBriaBackgroundResultUrl, getBriaJobError, getBriaJobStatus, getBriaRequestId, mapBriaBackgroundError } from '../lib/studio/bria-background-eraser.ts'
 
