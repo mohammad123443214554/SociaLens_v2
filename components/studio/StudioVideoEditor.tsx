@@ -511,44 +511,6 @@ async function loadObjectEraserImageElement(src: string): Promise<HTMLImageEleme
   return image
 }
 
-async function createStudioAiEditMask(sourceBlob: Blob): Promise<{ blob: Blob; width: number; height: number }> {
-  const sourceUrl = URL.createObjectURL(sourceBlob)
-  try {
-    const image = await loadObjectEraserImageElement(sourceUrl)
-    const width = image.naturalWidth
-    const height = image.naturalHeight
-    if (width < 64 || height < 64 || width * height > 9_437_184) {
-      throw new Error('This image size is not supported by AI Edit. Use an image with at least 64 pixels per side and no more than 9.4 megapixels.')
-    }
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    const context = canvas.getContext('2d', { willReadFrequently: true })
-    if (!context) throw new Error('Could not prepare the AI edit mask.')
-    context.drawImage(image, 0, 0, width, height)
-    const pixels = context.getImageData(0, 0, width, height)
-    let visiblePixels = 0
-    for (let index = 0; index < pixels.data.length; index += 4) {
-      const alpha = pixels.data[index + 3]
-      if (alpha > 0) visiblePixels++
-      // Bria Eraser treats white as editable and black as protected.
-      // Reuse the source alpha so transparent PNG backgrounds stay protected.
-      pixels.data[index] = alpha
-      pixels.data[index + 1] = alpha
-      pixels.data[index + 2] = alpha
-      pixels.data[index + 3] = 255
-    }
-    if (!visiblePixels) throw new Error('This image is fully transparent and has nothing to edit.')
-    context.putImageData(pixels, 0, 0)
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(value => value ? resolve(value) : reject(new Error('Could not create the AI edit mask.')), 'image/png')
-    })
-    return { blob, width, height }
-  } finally {
-    URL.revokeObjectURL(sourceUrl)
-  }
-}
-
 async function composeStudioAiEditResult(originalBlob: Blob, generatedBlob: Blob): Promise<Blob> {
   const originalUrl = URL.createObjectURL(originalBlob)
   const generatedUrl = URL.createObjectURL(generatedBlob)
@@ -1370,14 +1332,18 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       if (!sourceBlob.size || sourceBlob.size > 10 * 1024 * 1024) {
         throw new Error('AI Edit supports image files up to 10 MB. The selected original image is larger.')
       }
-      const mask = await createStudioAiEditMask(sourceBlob)
+      const sourceImage = await loadObjectEraserImageElement(URL.createObjectURL(sourceBlob))
+      const imageWidth = sourceImage.naturalWidth
+      const imageHeight = sourceImage.naturalHeight
+      if (imageWidth < 64 || imageHeight < 64 || imageWidth * imageHeight > 9_437_184) {
+        throw new Error('This image size is not supported by AI Edit. Use an image with at least 64 pixels per side and no more than 9.4 megapixels.')
+      }
       const form = new FormData()
       form.set('projectId', projectId)
       form.set('storagePath', target.storagePath)
       form.set('prompt', prompt)
-      form.set('imageWidth', String(mask.width))
-      form.set('imageHeight', String(mask.height))
-      form.set('mask', new File([mask.blob], 'ai-edit-mask.png', { type: 'image/png' }))
+      form.set('imageWidth', String(imageWidth))
+      form.set('imageHeight', String(imageHeight))
 
       const response = await fetch('/api/studio/ai-edit', {
         method: 'POST',
