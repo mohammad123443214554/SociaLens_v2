@@ -1166,8 +1166,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     }catch(e){setBlurError(e instanceof Error?e.message:'Could not apply blur.')}
     finally{setBlurBusy(false)}
   }
-  const undoBlurStep=()=>{const previous=blurUndoRef.current.pop();if(!previous||!selectedElement)return;blurRedoRef.current=[...blurRedoRef.current,{...selectedElement}];setElements(items=>items.map(item=>item.id===previous.id?{...previous}:item));setBlurPoints([]);setBlurError('')}
-  const redoBlurStep=()=>{const next=blurRedoRef.current.pop();if(!next||!selectedElement)return;blurUndoRef.current=[...blurUndoRef.current,{...selectedElement}];setElements(items=>items.map(item=>item.id===next.id?{...next}:item));setBlurPoints([]);setBlurError('')}
+  const undoBlurStep=()=>{const previous=blurUndoRef.current.pop();if(!previous||!selectedElement)return;blurRedoRef.current=[...blurRedoRef.current,{...selectedElement}];setElements(items=>items.map(item=>item.id===previous.id?{...previous}:item));objectEraserSourceFileRef.current=null;setObjectEraserImageSize(null);setBlurPoints([]);setBlurError('')}
+  const redoBlurStep=()=>{const next=blurRedoRef.current.pop();if(!next||!selectedElement)return;blurUndoRef.current=[...blurUndoRef.current,{...selectedElement}];setElements(items=>items.map(item=>item.id===next.id?{...next}:item));objectEraserSourceFileRef.current=null;setObjectEraserImageSize(null);setBlurPoints([]);setBlurError('')}
   const resetBlurEdits=()=>{const baseline=blurBaselineRef.current;if(!baseline||!selectedElement){setBlurPoints([]);setBlurError('');return}setElements(items=>items.map(item=>item.id===baseline.id?{...baseline}:item));blurUndoRef.current=[];blurRedoRef.current=[];blurBaselineRef.current=null;setBlurPoints([]);setBlurError('');objectEraserSourceFileRef.current=null;setObjectEraserImageSize(null);setNotice('Blur changes reset to the image state from when Blur was first opened.')}
   const selectedElement = elements.find(item => item.id === selectedElementId) || null
   const clearAiEditPreview = () => {
