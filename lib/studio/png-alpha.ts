@@ -6,7 +6,6 @@ type PngInfo = {
   bitDepth: number
   colorType: number
   interlace: number
-  palette: Uint8Array | null
   transparency: Uint8Array | null
   compressed: Uint8Array[]
 }
@@ -23,7 +22,6 @@ function readPngInfo(bytes: Uint8Array): PngInfo | null {
   const interlace = bytes[28]
   if (!width || !height || width * height > 20_000_000 || interlace !== 0) return null
   const compressed: Uint8Array[] = []
-  let palette: Uint8Array | null = null
   let transparency: Uint8Array | null = null
   let offset = 8
   while (offset + 12 <= bytes.length) {
@@ -32,12 +30,11 @@ function readPngInfo(bytes: Uint8Array): PngInfo | null {
     const type = String.fromCharCode(...bytes.slice(offset + 4, offset + 8))
     const data = bytes.slice(offset + 8, offset + 8 + length)
     if (type === 'IDAT') compressed.push(data)
-    else if (type === 'PLTE') palette = data
     else if (type === 'tRNS') transparency = data
     offset += length + 12
     if (type === 'IEND') break
   }
-  return { width, height, bitDepth, colorType, interlace, palette, transparency, compressed }
+  return { width, height, bitDepth, colorType, interlace, transparency, compressed }
 }
 
 function paeth(a: number, b: number, c: number) {
