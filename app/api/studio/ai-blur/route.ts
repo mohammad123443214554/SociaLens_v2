@@ -35,10 +35,12 @@ export async function POST(request: NextRequest) {
   const storagePath = String(form.get('storagePath') || '')
   const width = Number(form.get('imageWidth'))
   const height = Number(form.get('imageHeight'))
+  const intensity = Number(form.get('intensity'))
   const maskFile = form.get('mask')
   const parts = storagePath.split('/')
   if (!projectId || projectId.length > 100 || parts.length !== 3 || parts[0] !== user.id || parts[1] !== projectId || parts.some(p => !p || p === '.' || p === '..' || p.includes('\\'))) return fail('The selected image does not belong to this Studio project.', 403, 'invalid_asset')
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 64 || height < 64 || width * height > BRIA_AI_EDIT_MAX_PIXELS || Math.max(width / height, height / width) > 2.5) return fail('This image size is not supported by Bria AI Blur.', 400, 'invalid_dimensions')
+  if (!Number.isInteger(intensity) || intensity < 5 || intensity > 100) return fail('Choose a blur intensity between 5 and 100.', 400, 'invalid_intensity')
   if (!(maskFile instanceof File) || maskFile.type !== 'image/png' || !maskFile.size || maskFile.size > BRIA_AI_EDIT_MAX_MASK_BYTES) return fail('The brush mask is invalid or too large.', 400, 'invalid_mask')
   const maskBytes = new Uint8Array(await maskFile.arrayBuffer())
   const maskDimensions = readBriaAiEditPngDimensions(maskBytes)
@@ -65,12 +67,12 @@ export async function POST(request: NextRequest) {
         images: [toBase64(sourceBytes)],
         mask: toBase64(maskBytes),
         instruction: [
-          'The attached white brush mask is a LOCATION HINT identifying the specific object the user wants blurred. Inspect the original image and identify the single object whose visible pixels are covered by the brush strokes.',
-          'Blur ONLY that identified object, including its visible outline and fine details, with a natural optical Gaussian defocus. Do not blur the entire brush stroke shape as a painted patch; follow the object boundary, not the mask boundary.',
-          'If the brush overlaps the background or neighboring objects, keep those surrounding pixels sharp and unchanged. The brush is only a selection hint, not permission to blur every pixel inside its painted area.',
-          'Preserve the target object identity, geometry, silhouette, position, size, colors, and overall appearance. Only reduce its sharpness and fine detail to create a realistic blur.',
-          'Do not replace, redesign, beautify, sharpen, erase, add, remove, duplicate, recolor, or transform anything.',
-          'Keep all non-target objects and all background areas unchanged. Keep original image dimensions, framing, and composition.',
+          'TASK: Apply a realistic optical defocus blur to the one specific object the user painted over. The white mask is the user brush selection and identifies the target object; inspect the source image to understand the object, then blur that object rather than treating the brush mark as a graphic overlay.',
+          'BLUR STRENGTH: The user selected intensity '+intensity+' out of 100. Match this strength: 5–20 = subtle softening, 21–40 = light blur, 41–60 = medium blur, 61–80 = strong blur, 81–100 = very strong blur. Do not ignore or reinterpret this requested strength.',
+          'Apply blur to the selected object only, including its visible outline and fine details. Follow the object boundary where identifiable. Do not blur unrelated background, nearby objects, or the entire image.',
+          'Preserve the selected object identity, geometry, silhouette, position, scale, colors, and composition. Only its focus/sharpness should change.',
+          'Do not replace, redesign, beautify, sharpen, erase, add, remove, duplicate, recolor, warp, or otherwise transform any content.',
+          'Keep all non-target pixels unchanged and keep the original image dimensions and framing.',
           'Preserve the source alpha channel exactly. Transparent pixels must remain fully transparent; never fill transparency with black, white, checkerboard, or a solid color.',
         ].join(' '),
         sync: false,
