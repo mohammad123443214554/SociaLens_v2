@@ -37,7 +37,8 @@ function toBase64(bytes: Uint8Array) {
 }
 
 function promptRequestsTransparentBackground(prompt: string) {
-  return /transparent|transparency|no background|remove background|background remove|cutout|पारदर्शी|बैकग्राउंड हट|background hata|bg hata|bg transparent/i.test(prompt)
+  // Accept common English misspellings and Hinglish transliterations too.
+  return /transparen(?:t|cy|tly)|transperen(?:t|cy)|transperan(?:t|cy)|no background|remove background|background remove|cutout|पारदर्शी|बैकग्राउंड हट|background\\s*hata|bg\\s*hata|bg\\s*transparen|bg\\s*transperen/i.test(prompt)
 }
 
 function promptRequestsOpaqueBackground(prompt: string) {
@@ -213,13 +214,12 @@ export async function POST(request: NextRequest) {
     }
 
     let finalOutputBytes = outputBytes
-    const outputHasTransparency = pngHasTransparentPixels(outputBytes) === true
     const mustReturnTransparent = preserveTransparentBackground
 
-    // Fibo 2 does not document preserve_alpha. If transparency is required but
-    // Fibo returned an opaque PNG, use the same RMBG3 engine as Background Eraser.
-    // This extra operation is conditional; opaque source images do not incur it.
-    if (mustReturnTransparent && !outputHasTransparency) {
+    // Fibo 2 does not document preserve_alpha and may leave an opaque backdrop
+    // even when a few pixels already have alpha. Whenever transparency is
+    // required, run RMBG3 and verify the returned PNG has real transparent pixels.
+    if (mustReturnTransparent) {
       const cutoutSubmissionResponse = await fetch(BRIA_IMAGE_API_BASE_URL + BRIA_BACKGROUND_REMOVE_PATH, {
         method: 'POST',
         headers: { api_token: apiToken, 'Content-Type': 'application/json', Accept: 'application/json' },
