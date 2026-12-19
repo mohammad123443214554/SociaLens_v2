@@ -1,4 +1,6 @@
 import test from 'node:test'
+import { deflateSync } from 'node:zlib'
+import { pngHasTransparentPixels } from '../lib/studio/png-alpha.ts'
 import { getObjectEraserBrushRegionKey, getObjectEraserTargetCacheKey, brushStrokeIntersectsDetectionBox, brushStrokeIntersectsPolygons, scoreBrushStrokeAgainstPolygons, scoreBrushStrokeAgainstDetectionBox, getObjectEraserTargetsUnderBrush } from '../lib/studio/object-eraser-selection.ts'
 import assert from 'node:assert/strict'
 import {
@@ -8,6 +10,39 @@ import { BRIA_ERASE_PATH, BRIA_IMAGE_API_BASE_URL, getBriaImageUrl, mapBriaErase
 import { BRIA_BACKGROUND_MODEL, BRIA_BACKGROUND_REMOVE_PATH, BRIA_STATUS_PATH, getBriaBackgroundResultUrl, getBriaJobError, getBriaJobStatus, getBriaRequestId, mapBriaBackgroundError } from '../lib/studio/bria-background-eraser.ts'
 import { BRIA_AI_EDIT_BASE_URL, BRIA_AI_EDIT_PATH, BRIA_AI_EDIT_STATUS_PATH, getBriaAiEditJobError, getBriaAiEditRequestId, getBriaAiEditResultUrl, getBriaAiEditStatus, mapBriaAiEditError, readBriaAiEditPngDimensions } from '../lib/studio/bria-ai-edit.ts'
 
+
+
+function makeRgbaPng(alpha: number) {
+  const signature = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
+  const chunk = (type: string, data: Uint8Array) => {
+    const bytes = new Uint8Array(12 + data.length)
+    const view = new DataView(bytes.buffer)
+    view.setUint32(0, data.length)
+    bytes.set([...type].map(char => char.charCodeAt(0)), 4)
+    bytes.set(data, 8)
+    return bytes
+  }
+  const ihdr = new Uint8Array(13)
+  const ihdrView = new DataView(ihdr.buffer)
+  ihdrView.setUint32(0, 1)
+  ihdrView.setUint32(4, 1)
+  ihdr[8] = 8
+  ihdr[9] = 6
+  const idat = new Uint8Array(deflateSync(Uint8Array.from([0, 255, 0, 0, alpha])))
+  const chunks = [chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', new Uint8Array())]
+  const result = new Uint8Array(signature.length + chunks.reduce((sum, item) => sum + item.length, 0))
+  let offset = 0
+  result.set(signature, offset); offset += signature.length
+  for (const item of chunks) { result.set(item, offset); offset += item.length }
+  return result
+}
+
+test('detects actual PNG transparency instead of relying only on the alpha-channel flag', () => {
+  assert.equal(pngHasTransparentPixels(makeRgbaPng(0)), true)
+  assert.equal(pngHasTransparentPixels(makeRgbaPng(128)), true)
+  assert.equal(pngHasTransparentPixels(makeRgbaPng(255)), false)
+  assert.equal(pngHasTransparentPixels(new Uint8Array([1, 2, 3])), null)
+})
 
 test('detects supported image signatures instead of trusting the filename', () => {
   assert.equal(detectObjectEraserImageType(new Uint8Array([255, 216, 255, 0])), 'image/jpeg')
