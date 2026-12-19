@@ -1262,24 +1262,33 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         // A brush can extend beyond a small object. Measure the actual intersection
         // instead of requiring an arbitrary 42% of every brush pixel to be inside it.
         if (overlap < 8 || area <= 0 || area >= width * height * 0.985) continue
+        const brushCoverage = overlap / brushPixelCount
+        const segmentPrecision = overlap / area
+        const diceScore = (2 * overlap) / (brushPixelCount + area)
         matchedSegments.push({
           canvas: candidateCanvas,
           area,
           overlap,
-          brushCoverage: overlap / brushPixelCount,
+          brushCoverage,
+          segmentPrecision,
+          diceScore,
         })
       }
 
-      // Prefer the smallest genuine segment that meaningfully intersects the brush.
-      // This lets a small object (e.g. glasses) win over its enclosing person segment.
-      const preferredSegments = matchedSegments
-        .filter(segment => segment.brushCoverage >= 0.08)
-        .sort((a, b) => a.area - b.area || b.brushCoverage - a.brushCoverage)
-      const fallbackSegments = matchedSegments
-        .sort((a, b) => b.brushCoverage - a.brushCoverage || a.area - b.area)
-      const selectedSegment = preferredSegments[0] || fallbackSegments[0]
-      if (!selectedSegment || selectedSegment.brushCoverage < 0.01) {
-        throw new Error('Bria could not match the brush to a detected object. Paint directly across the object and try again.')
+      // A tiny overlap is not enough: it can select a whole person or scene when
+      // the user actually brushed a small object (for example, a logo or glasses).
+      // Require the brush to substantially touch the segment, then rank by Dice
+      // overlap so the most specific matching region wins over enclosing regions.
+      const eligibleSegments = matchedSegments
+        .filter(segment => segment.brushCoverage >= 0.35 && segment.segmentPrecision >= 0.025)
+        .sort((a, b) =>
+          b.diceScore - a.diceScore ||
+          b.segmentPrecision - a.segmentPrecision ||
+          a.area - b.area
+        )
+      const selectedSegment = eligibleSegments[0]
+      if (!selectedSegment) {
+        throw new Error('Bria could not find a sufficiently precise object under the brush. Brush more directly over the object (not the surrounding person or background) and try again.')
       }
       const selectedMask = selectedSegment.canvas
 
