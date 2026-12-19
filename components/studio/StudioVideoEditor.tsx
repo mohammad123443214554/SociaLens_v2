@@ -526,11 +526,12 @@ async function composeStudioAiEditResult(originalBlob: Blob, generatedBlob: Blob
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Could not prepare the AI edit preview.')
     context.drawImage(generatedImage, 0, 0, width, height)
-    // Restore the exact source alpha channel. This keeps a transparent asset
-    // transparent around its subject even when the AI response is opaque.
-    context.globalCompositeOperation = 'destination-in'
-    context.drawImage(originalImage, 0, 0, width, height)
-    context.globalCompositeOperation = 'source-over'
+    // Keep the generated image's own alpha channel. Do not clip it with the
+    // original element's alpha silhouette: the user may ask Bria to change the
+    // subject into a different shape (for example, an S logo into a Z), and
+    // reapplying the old silhouette would cut off the new design.
+    // A transparent Bria result stays transparent; an opaque result stays
+    // opaque rather than being silently reshaped by the source asset.
     const result = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not compose the AI edit preview.')), 'image/png')
     })
