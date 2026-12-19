@@ -1237,9 +1237,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       const payload = await response.json() as { ok?: boolean; error?: string; masks?: Array<{ id: number; area: number; confidence: number; pngBase64: string }> }
       if (!response.ok || !payload.ok || !Array.isArray(payload.masks)) throw new Error(payload.error || 'Bria could not identify the selected object.')
 
-      let selectedMask: HTMLCanvasElement | null = null
-      let selectedArea = Number.POSITIVE_INFINITY
-      let bestCoverage = 0
+      const matchedSegments: Array<{ canvas: HTMLCanvasElement; area: number; overlap: number; brushCoverage: number }> = []
       for (const candidate of payload.masks) {
         if (!candidate.pngBase64) continue
         const raw = Uint8Array.from(atob(candidate.pngBase64), char => char.charCodeAt(0))
@@ -1254,22 +1252,36 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         const pixels = candidateContext.getImageData(0, 0, width, height).data
         let area = 0, overlap = 0
         for (let i = 0; i < pixels.length; i += 4) {
+          // Bria returns binary masks: white (255) is the segment, black (0) is outside.
           const isObject = pixels[i + 3] > 127 && (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3 > 127
           if (isObject) {
             area++
             if (brushPixels[i + 3] > 127) overlap++
           }
         }
-        const coverage = overlap / brushPixelCount
-        // Prefer the smallest real segment that contains most of the painted stroke.
-        // This rejects Bria's near-full-frame fallback mask and unrelated regions.
-        if (coverage >= 0.42 && area >= brushPixelCount * 0.45 && area < width * height * 0.985 && area < selectedArea) {
-          selectedMask = candidateCanvas
-          selectedArea = area
-          bestCoverage = coverage
-        }
+        // A brush can extend beyond a small object. Measure the actual intersection
+        // instead of requiring an arbitrary 42% of every brush pixel to be inside it.
+        if (overlap < 8 || area <= 0 || area >= width * height * 0.985) continue
+        matchedSegments.push({
+          canvas: candidateCanvas,
+          area,
+          overlap,
+          brushCoverage: overlap / brushPixelCount,
+        })
       }
-      if (!selectedMask || bestCoverage < 0.25) throw new Error('Bria could not identify the object under your brush. Brush more directly over the object and try again.')
+
+      // Prefer the smallest genuine segment that meaningfully intersects the brush.
+      // This lets a small object (e.g. glasses) win over its enclosing person segment.
+      const preferredSegments = matchedSegments
+        .filter(segment => segment.brushCoverage >= 0.08)
+        .sort((a, b) => a.area - b.area || b.brushCoverage - a.brushCoverage)
+      const fallbackSegments = matchedSegments
+        .sort((a, b) => b.brushCoverage - a.brushCoverage || a.area - b.area)
+      const selectedSegment = preferredSegments[0] || fallbackSegments[0]
+      if (!selectedSegment || selectedSegment.brushCoverage < 0.01) {
+        throw new Error('Bria could not match the brush to a detected object. Paint directly across the object and try again.')
+      }
+      const selectedMask = selectedSegment.canvas
 
       // The final blur is a deterministic pixel operation, not generative image editing.
       // That guarantees the object cannot be erased, replaced, recoloured or redesigned.
