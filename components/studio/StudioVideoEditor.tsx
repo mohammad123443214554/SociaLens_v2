@@ -1237,7 +1237,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       const payload = await response.json() as { ok?: boolean; error?: string; masks?: Array<{ id: number; area: number; confidence: number; pngBase64: string }> }
       if (!response.ok || !payload.ok || !Array.isArray(payload.masks)) throw new Error(payload.error || 'Bria could not identify the selected object.')
 
-      const matchedSegments: Array<{ canvas: HTMLCanvasElement; area: number; overlap: number; brushCoverage: number }> = []
+      const matchedSegments: Array<{ canvas: HTMLCanvasElement; area: number; overlap: number; brushCoverage: number; segmentPrecision: number; diceScore: number }> = []
       for (const candidate of payload.masks) {
         if (!candidate.pngBase64) continue
         const raw = Uint8Array.from(atob(candidate.pngBase64), char => char.charCodeAt(0))
