@@ -41,7 +41,7 @@ function promptRequestsTransparentBackground(prompt: string) {
 }
 
 function promptRequestsOpaqueBackground(prompt: string) {
-  return /no transparency|not transparent|opaque background|solid background|background mat hata|bg mat hata|background nahi hata|bg nahi hata|transparent.{0,24}(mat|nahi|nahin|don't|do not)|(?:mat|nahi|nahin).{0,24}transparent/i.test(prompt)
+  return /no transparency|not transparent|opaque background|solid background|background mat hata|bg mat hata|background nahi hata|bg nahi hata|transparent.{0,24}(mat|nahi|nahin|don't|do not)|(?:mat|nahi|nahin).{0,24}transparent|(?:background|bg).{0,20}(white|black|red|blue|green|yellow|pink|purple|grey|gray|solid)|(?:white|black|red|blue|green|yellow|pink|purple|grey|gray).{0,20}(background|bg)/i.test(prompt)
 }
 
 function buildBriaAiEditInstruction(prompt: string, preserveTransparentBackground: boolean) {
@@ -53,7 +53,7 @@ function buildBriaAiEditInstruction(prompt: string, preserveTransparentBackgroun
     'Return the edited image at the same dimensions and framing as the source.',
     preserveTransparentBackground ? 'The source asset contains real transparent pixels. Preserve a transparent background in the edited output. Keep the edited subject fully visible and preserve its actual colors, including black details. Never replace transparent pixels with black, white, checkerboard or a solid color.' : 'The source asset has no transparent background. Keep the background opaque unless the user explicitly requests transparency.',
     'User request: ' + prompt,
-  ].join('\\n\\n')
+  ].join('\n\n')
 }
 
 function safeProviderMessage(payload: unknown, fallback: string) {
