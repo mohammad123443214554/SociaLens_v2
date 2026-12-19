@@ -9,6 +9,7 @@ import {
 import { BRIA_ERASE_PATH, BRIA_IMAGE_API_BASE_URL, getBriaImageUrl, mapBriaEraseError } from '../lib/studio/bria-erase.ts'
 import { BRIA_BACKGROUND_MODEL, BRIA_BACKGROUND_REMOVE_PATH, BRIA_STATUS_PATH, getBriaBackgroundResultUrl, getBriaJobError, getBriaJobStatus, getBriaRequestId, mapBriaBackgroundError } from '../lib/studio/bria-background-eraser.ts'
 import { BRIA_AI_EDIT_BASE_URL, BRIA_AI_EDIT_PATH, BRIA_AI_EDIT_STATUS_PATH, getBriaAiEditJobError, getBriaAiEditRequestId, getBriaAiEditResultUrl, getBriaAiEditStatus, mapBriaAiEditError, readBriaAiEditPngDimensions } from '../lib/studio/bria-ai-edit.ts'
+import { BRIA_UPSCALE_EXACT_PATH, BRIA_UPSCALE_FACTOR, BRIA_UPSCALE_INPUT_SHARPNESS, BRIA_UPSCALE_MAX_OUTPUT_PIXELS } from '../lib/studio/bria-upscale-exact.ts'
 
 
 
@@ -111,6 +112,14 @@ test('reads PNG dimensions only from a valid PNG IHDR header', () => {
   new DataView(png.buffer).setUint32(20, 1080)
   assert.deepEqual(readBriaAiEditPngDimensions(png), { width: 1920, height: 1080 })
   assert.equal(readBriaAiEditPngDimensions(new Uint8Array([1, 2, 3])), null)
+})
+
+
+test('Studio Enhance uses Bria Upscale Exact with conservative detail recovery and alpha preservation', () => {
+  assert.equal(BRIA_UPSCALE_EXACT_PATH, '/v2/image/upscale/exact')
+  assert.equal(BRIA_UPSCALE_FACTOR, 2)
+  assert.equal(BRIA_UPSCALE_INPUT_SHARPNESS, 0.65)
+  assert.equal(BRIA_UPSCALE_MAX_OUTPUT_PIXELS, 70_000_000)
 })
 
 test('Background Eraser uses Bria RMBG 3.0 and the documented asynchronous status endpoint', () => {
