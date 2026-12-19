@@ -1268,11 +1268,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           selectedArea = area
           bestCoverage = coverage
         }
-        if (coverage > bestCoverage && !selectedMask) {
-          bestCoverage = coverage
-          selectedMask = candidateCanvas
-          selectedArea = area
-        }
       }
       if (!selectedMask || bestCoverage < 0.25) throw new Error('Bria could not identify the object under your brush. Brush more directly over the object and try again.')
 
