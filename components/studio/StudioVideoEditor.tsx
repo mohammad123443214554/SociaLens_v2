@@ -1204,65 +1204,113 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     }
     const requestId = ++aiBlurRequestRef.current
     setAiBlurBusy(true); setAiBlurError('')
+    let bitmap: ImageBitmap | null = null
+    const segmentBitmaps: ImageBitmap[] = []
     try {
-      const bitmap = await createImageBitmap(sourceFile)
+      bitmap = await createImageBitmap(sourceFile)
       const width = bitmap.width, height = bitmap.height
       if (width !== size.width || height !== size.height || width * height > 9_437_184) throw new Error('This image size is not supported by AI Blur.')
-      const maskCanvas = document.createElement('canvas')
-      maskCanvas.width = width; maskCanvas.height = height
-      const maskContext = maskCanvas.getContext('2d')
-      if (!maskContext) throw new Error('Could not prepare the AI Blur brush mask.')
-      maskContext.fillStyle = '#fff'; maskContext.strokeStyle = '#fff'
-      maskContext.lineCap = 'round'; maskContext.lineJoin = 'round'; maskContext.lineWidth = aiBlurBrushSize
+      const brushCanvas = document.createElement('canvas')
+      brushCanvas.width = width; brushCanvas.height = height
+      const brushContext = brushCanvas.getContext('2d', { willReadFrequently: true })
+      if (!brushContext) throw new Error('Could not prepare the AI Blur brush mask.')
+      brushContext.fillStyle = '#fff'; brushContext.strokeStyle = '#fff'
+      brushContext.lineCap = 'round'; brushContext.lineJoin = 'round'; brushContext.lineWidth = aiBlurBrushSize
       if (aiBlurPoints.length === 1) {
-        maskContext.beginPath(); maskContext.arc(aiBlurPoints[0][0], aiBlurPoints[0][1], aiBlurBrushSize / 2, 0, Math.PI * 2); maskContext.fill()
+        brushContext.beginPath(); brushContext.arc(aiBlurPoints[0][0], aiBlurPoints[0][1], aiBlurBrushSize / 2, 0, Math.PI * 2); brushContext.fill()
       } else {
-        maskContext.beginPath(); maskContext.moveTo(aiBlurPoints[0][0], aiBlurPoints[0][1])
-        for (const point of aiBlurPoints.slice(1)) maskContext.lineTo(point[0], point[1])
-        maskContext.stroke()
+        brushContext.beginPath(); brushContext.moveTo(aiBlurPoints[0][0], aiBlurPoints[0][1])
+        for (const point of aiBlurPoints.slice(1)) brushContext.lineTo(point[0], point[1])
+        brushContext.stroke()
       }
-      const maskBlob = await new Promise<Blob>((resolve, reject) => maskCanvas.toBlob(value => value ? resolve(value) : reject(new Error('Could not encode the brush mask.')), 'image/png'))
+      const brushPixels = brushContext.getImageData(0, 0, width, height).data
+      let brushPixelCount = 0
+      for (let i = 3; i < brushPixels.length; i += 4) if (brushPixels[i] > 127) brushPixelCount++
+      if (!brushPixelCount) throw new Error('Brush over the object you want to blur first.')
+
+      const maskBlob = await new Promise<Blob>((resolve, reject) => brushCanvas.toBlob(value => value ? resolve(value) : reject(new Error('Could not encode the brush mask.')), 'image/png'))
       const form = new FormData()
       form.set('projectId', projectId); form.set('storagePath', target.storagePath)
       form.set('imageWidth', String(width)); form.set('imageHeight', String(height))
-      form.set('intensity', String(aiBlurIntensity))
       form.set('mask', maskBlob, 'ai-blur-mask.png')
       const response = await fetch('/api/studio/ai-blur', { method: 'POST', credentials: 'same-origin', cache: 'no-store', body: form })
-      if (!response.ok) {
-        let payload: { error?: string } | null = null
-        try { payload = await response.json() as { error?: string } } catch { /* use fallback */ }
-        throw new Error(payload?.error || 'Bria could not blur the selected area.')
+      const payload = await response.json() as { ok?: boolean; error?: string; masks?: Array<{ id: number; area: number; confidence: number; pngBase64: string }> }
+      if (!response.ok || !payload.ok || !Array.isArray(payload.masks)) throw new Error(payload.error || 'Bria could not identify the selected object.')
+
+      let selectedMask: HTMLCanvasElement | null = null
+      let selectedArea = Number.POSITIVE_INFINITY
+      let bestCoverage = 0
+      for (const candidate of payload.masks) {
+        if (!candidate.pngBase64) continue
+        const raw = Uint8Array.from(atob(candidate.pngBase64), char => char.charCodeAt(0))
+        const candidateBitmap = await createImageBitmap(new Blob([raw], { type: 'image/png' }))
+        segmentBitmaps.push(candidateBitmap)
+        if (candidateBitmap.width !== width || candidateBitmap.height !== height) continue
+        const candidateCanvas = document.createElement('canvas')
+        candidateCanvas.width = width; candidateCanvas.height = height
+        const candidateContext = candidateCanvas.getContext('2d', { willReadFrequently: true })
+        if (!candidateContext) continue
+        candidateContext.drawImage(candidateBitmap, 0, 0)
+        const pixels = candidateContext.getImageData(0, 0, width, height).data
+        let area = 0, overlap = 0
+        for (let i = 0; i < pixels.length; i += 4) {
+          const isObject = pixels[i + 3] > 127 && (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3 > 127
+          if (isObject) {
+            area++
+            if (brushPixels[i + 3] > 127) overlap++
+          }
+        }
+        const coverage = overlap / brushPixelCount
+        // Prefer the smallest real segment that contains most of the painted stroke.
+        // This rejects Bria's near-full-frame fallback mask and unrelated regions.
+        if (coverage >= 0.42 && area >= brushPixelCount * 0.45 && area < width * height * 0.985 && area < selectedArea) {
+          selectedMask = candidateCanvas
+          selectedArea = area
+          bestCoverage = coverage
+        }
+        if (coverage > bestCoverage && !selectedMask) {
+          bestCoverage = coverage
+          selectedMask = candidateCanvas
+          selectedArea = area
+        }
       }
-      const generated = await response.blob()
-      if (generated.type !== 'image/png' || generated.size < 100) throw new Error('Bria returned an invalid AI Blur result.')
-      const generatedBitmap = await createImageBitmap(generated)
-      if (generatedBitmap.width !== width || generatedBitmap.height !== height) {
-        generatedBitmap.close()
-        throw new Error('Bria changed the image dimensions. Your original image is unchanged.')
-      }
+      if (!selectedMask || bestCoverage < 0.25) throw new Error('Bria could not identify the object under your brush. Brush more directly over the object and try again.')
+
+      // The final blur is a deterministic pixel operation, not generative image editing.
+      // That guarantees the object cannot be erased, replaced, recoloured or redesigned.
+      const blurRadius = Math.max(1, Math.round((aiBlurIntensity / 100) * 28))
+      const blurredCanvas = document.createElement('canvas')
+      blurredCanvas.width = width; blurredCanvas.height = height
+      const blurredContext = blurredCanvas.getContext('2d')
+      if (!blurredContext) throw new Error('Could not prepare the blur effect.')
+      blurredContext.filter = 'blur(' + blurRadius + 'px)'
+      blurredContext.drawImage(bitmap, 0, 0)
+      blurredContext.filter = 'none'
+
+      const overlay = document.createElement('canvas')
+      overlay.width = width; overlay.height = height
+      const overlayContext = overlay.getContext('2d')
+      if (!overlayContext) throw new Error('Could not compose the selected object blur.')
+      overlayContext.drawImage(blurredCanvas, 0, 0)
+      overlayContext.globalCompositeOperation = 'destination-in'
+      overlayContext.filter = 'blur(1px)'
+      overlayContext.drawImage(selectedMask, 0, 0)
+      overlayContext.filter = 'none'
+      // Keep the original alpha channel exactly, including transparent PNG edges.
+      const sourceAlpha = document.createElement('canvas')
+      sourceAlpha.width = width; sourceAlpha.height = height
+      const sourceAlphaContext = sourceAlpha.getContext('2d')
+      if (!sourceAlphaContext) throw new Error('Could not preserve the source transparency.')
+      sourceAlphaContext.drawImage(bitmap, 0, 0)
+      overlayContext.globalCompositeOperation = 'destination-in'
+      overlayContext.drawImage(sourceAlpha, 0, 0)
+
       const result = document.createElement('canvas')
       result.width = width; result.height = height
       const resultContext = result.getContext('2d')
       if (!resultContext) throw new Error('Could not compose the AI Blur preview.')
       resultContext.drawImage(bitmap, 0, 0)
-      const overlay = document.createElement('canvas')
-      overlay.width = width; overlay.height = height
-      const overlayContext = overlay.getContext('2d')
-      if (!overlayContext) throw new Error('Could not preserve the original image transparency.')
-      overlayContext.drawImage(generatedBitmap, 0, 0)
-      overlayContext.globalCompositeOperation = 'destination-in'
-      overlayContext.filter = 'blur(1.5px)'
-      overlayContext.drawImage(maskCanvas, 0, 0)
-      overlayContext.filter = 'none'
-      const alphaCanvas = document.createElement('canvas')
-      alphaCanvas.width = width; alphaCanvas.height = height
-      const alphaContext = alphaCanvas.getContext('2d')
-      if (!alphaContext) throw new Error('Could not read the source transparency.')
-      alphaContext.drawImage(bitmap, 0, 0)
-      overlayContext.globalCompositeOperation = 'destination-in'
-      overlayContext.drawImage(alphaCanvas, 0, 0)
       resultContext.drawImage(overlay, 0, 0)
-      bitmap.close(); generatedBitmap.close()
       const preview = await new Promise<Blob>((resolve, reject) => result.toBlob(value => value ? resolve(value) : reject(new Error('Could not encode the AI Blur preview.')), 'image/png'))
       const url = URL.createObjectURL(preview)
       if (requestId !== aiBlurRequestRef.current || selectedElementId !== target.id) { URL.revokeObjectURL(url); return }
@@ -1271,7 +1319,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       setAiBlurPreviewUrl(url); setAiBlurPreviewBlob(preview); setAiBlurPoints([])
     } catch (error) {
       if (requestId === aiBlurRequestRef.current) setAiBlurError(error instanceof Error ? error.message : 'AI Blur failed. Your original image is unchanged.')
-    } finally { if (requestId === aiBlurRequestRef.current) setAiBlurBusy(false) }
+    } finally {
+      bitmap?.close()
+      for (const item of segmentBitmaps) item.close()
+      if (requestId === aiBlurRequestRef.current) setAiBlurBusy(false)
+    }
   }
 
   const applyAiBlurPreview = async () => {
