@@ -1210,6 +1210,80 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     }
   }
 
+  const clearEnhancePreview = () => {
+    enhanceRequestRef.current += 1
+    if (enhancePreviewUrlRef.current) URL.revokeObjectURL(enhancePreviewUrlRef.current)
+    enhancePreviewUrlRef.current = null
+    setEnhancePreviewUrl(null)
+    setEnhancePreviewBlob(null)
+    setEnhanceBusy(false)
+  }
+
+  const generateEnhancePreview = async () => {
+    const target = selectedElement
+    if (!target || target.kind !== 'image' || !target.storagePath || enhanceBusy || enhanceApplyBusy) return
+    const requestId = ++enhanceRequestRef.current
+    setEnhanceBusy(true)
+    setEnhanceError('')
+    try {
+      const sourceUrl = await createStudioAssetUrl(target.storagePath)
+      const sourceResponse = await fetch(sourceUrl, { cache: 'no-store', credentials: 'omit' })
+      if (!sourceResponse.ok) throw new Error('Could not load the selected image for Enhance.')
+      const sourceBlob = await sourceResponse.blob()
+      if (!sourceBlob.size || sourceBlob.size > 10 * 1024 * 1024) throw new Error('Enhance supports image files up to 10 MB.')
+      const form = new FormData()
+      form.set('projectId', projectId)
+      form.set('storagePath', target.storagePath)
+      const response = await fetch('/api/studio/enhance', { method: 'POST', credentials: 'same-origin', cache: 'no-store', body: form })
+      if (!response.ok) {
+        let payload: { error?: string } | null = null
+        try { payload = await response.json() as { error?: string } } catch { /* use fallback */ }
+        throw new Error(payload?.error || 'Bria could not enhance this image. Please try again.')
+      }
+      const blob = await response.blob()
+      if (blob.type !== 'image/png' || blob.size < 100) throw new Error('Bria returned an invalid Enhance preview.')
+      const url = URL.createObjectURL(blob)
+      if (requestId !== enhanceRequestRef.current || selectedElementId !== target.id) { URL.revokeObjectURL(url); return }
+      if (enhancePreviewUrlRef.current) URL.revokeObjectURL(enhancePreviewUrlRef.current)
+      enhancePreviewUrlRef.current = url
+      setEnhancePreviewUrl(url)
+      setEnhancePreviewBlob(blob)
+    } catch (cause) {
+      if (requestId === enhanceRequestRef.current) setEnhanceError(cause instanceof Error ? cause.message : 'Enhance failed. Your original image is unchanged.')
+    } finally {
+      if (requestId === enhanceRequestRef.current) setEnhanceBusy(false)
+    }
+  }
+
+  const applyEnhancePreview = async () => {
+    const target = selectedElement
+    const preview = enhancePreviewBlob
+    if (!target || target.kind !== 'image' || !preview || enhanceApplyBusy) return
+    setEnhanceApplyBusy(true)
+    setEnhanceError('')
+    try {
+      const baseName = target.name.replace(/\.[^.]+$/, '') || 'studio-image'
+      const file = new File([preview], baseName + '-enhanced.png', { type: 'image/png' })
+      const storagePath = await uploadStudioAsset(projectId, file)
+      const url = await createStudioAssetUrl(storagePath)
+      setElements(items => items.map(item => item.id === target.id ? { ...item, url, storagePath, name: file.name, fileSize: file.size } : item))
+      clearEnhancePreview()
+      setEnhanceError('')
+      setNotice('Enhanced image applied and saved. The original asset remains unchanged in project storage.')
+    } catch (cause) {
+      setEnhanceError(cause instanceof Error ? cause.message : 'Could not apply the enhanced image.')
+    } finally { setEnhanceApplyBusy(false) }
+  }
+
+  useEffect(() => {
+    clearEnhancePreview()
+    setEnhanceError('')
+  }, [selectedElement?.id, selectedElement?.url])
+
+  useEffect(() => () => {
+    if (enhancePreviewUrlRef.current) URL.revokeObjectURL(enhancePreviewUrlRef.current)
+  }, [])
+
   const applyAiEditPreview = async () => {
     const target = selectedElement
     const preview = aiEditPreviewBlob
