@@ -660,6 +660,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [exportProgress, setExportProgress] = useState(0)
   const [saveStatus, setSaveStatus] = useState('Loading project…')
   const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'enhance'>('media')
+  const [enhanceBusy, setEnhanceBusy] = useState(false)
+  const [enhanceApplyBusy, setEnhanceApplyBusy] = useState(false)
+  const [enhanceError, setEnhanceError] = useState('')
+  const [enhancePreviewUrl, setEnhancePreviewUrl] = useState<string | null>(null)
+  const [enhancePreviewBlob, setEnhancePreviewBlob] = useState<Blob | null>(null)
+  const enhancePreviewUrlRef = useRef<string | null>(null)
+  const enhanceRequestRef = useRef(0)
   const [aiEditPrompt, setAiEditPrompt] = useState('')
   const [aiEditBusy, setAiEditBusy] = useState(false)
   const [aiEditApplyBusy, setAiEditApplyBusy] = useState(false)
@@ -2955,6 +2962,25 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 </div> : <button type="button" onClick={() => void generateAiEdit()} disabled={aiEditBusy || aiEditApplyBusy || aiEditPrompt.trim().length < 3} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">{aiEditBusy ? <><span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" /> Aperonix is editing…</> : <><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-6 w-6 object-contain" /> Edit</>}</button>}
               </div>
             </> : selectedElement?.kind === 'video' ? <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><Video className="mx-auto h-6 w-6 text-slate-500" /><p className="mt-2 text-[10px] font-semibold text-slate-200">Image element required</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Bria AI editing works with still images. Select a photo or transparent PNG element to use Edit with AI.</p></div> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><ImagePlus className="mx-auto h-6 w-6 text-slate-500" /><p className="mt-2 text-[10px] font-semibold text-slate-200">Select an image element</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Choose a photo or transparent PNG on the canvas or timeline first.</p></div>}
+          </div>}
+          {activePanel === 'enhance' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
+            <div className="mb-3 flex shrink-0 items-center gap-2">
+              <button type="button" onClick={() => setActivePanel('edit-tools')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Tools"><ArrowLeft className="h-4 w-4" /></button>
+              <div className="min-w-0"><h3 className="text-[12px] font-bold text-white">Enhance</h3><p className="text-[9px] text-slate-500">AI image quality improvement</p></div>
+              <StudioEnhanceIcon className="ml-auto h-8 w-8 shrink-0" />
+            </div>
+            {selectedElement?.kind === 'image' ? <>
+              <div className="mb-3 shrink-0">
+                <div className="mb-2 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold text-slate-200">{enhancePreviewUrl ? 'Enhanced preview' : 'Selected element'}</span><span className="max-w-[112px] truncate text-[8px] text-slate-500">{selectedElement.name}</span></div>
+                <div className="relative flex h-48 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[linear-gradient(45deg,#171b2a_25%,transparent_25%),linear-gradient(-45deg,#171b2a_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#171b2a_75%),linear-gradient(-45deg,transparent_75%,#171b2a_75%)] bg-[length:18px_18px] bg-[position:0_0,0_9px,9px_-9px,-9px_0]">
+                  {!enhanceBusy && <img src={enhancePreviewUrl || selectedElement.url} alt={enhancePreviewUrl ? 'Enhanced image preview' : 'Selected image element'} draggable={false} className="relative z-0 max-h-full max-w-full object-contain" />}
+                  {enhanceBusy && <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#080b16]/75 backdrop-blur-sm"><div className="relative flex h-20 w-20 items-center justify-center"><div className="absolute inset-0 animate-spin rounded-full border-[3px] border-transparent border-r-cyan-300 border-t-fuchsia-400 shadow-[0_0_28px_rgba(34,211,238,.35)]" /><div className="absolute inset-2 animate-pulse rounded-full border border-violet-300/50" /><StudioEnhanceIcon className="h-10 w-10 animate-pulse" /></div><span className="text-[10px] font-semibold text-white">Aperonix is enhancing…</span><span className="text-[8px] text-slate-400">Improving clarity and fine details</span></div>}
+                </div>
+                <p className="mt-2 text-[8px] leading-4 text-slate-500">Enhance improves image detail and resolution without changing canvas placement or display size. Transparent PNG alpha is preserved and verified.</p>
+              </div>
+              {enhanceError && <p role="alert" className="mb-2 rounded-lg border border-rose-300/20 bg-rose-400/[0.06] p-2 text-[9px] leading-4 text-rose-200">{enhanceError}</p>}
+              {enhancePreviewBlob ? <div className="mt-auto grid grid-cols-2 gap-2"><button type="button" onClick={() => void applyEnhancePreview()} disabled={enhanceApplyBusy || enhanceBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{enhanceApplyBusy ? 'Applying…' : <><Check className="h-3.5 w-3.5" /> Apply Enhance</>}</button><button type="button" onClick={() => { clearEnhancePreview(); setEnhanceError('') }} disabled={enhanceApplyBusy || enhanceBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300">Reset preview</button></div> : <button type="button" onClick={() => void generateEnhancePreview()} disabled={enhanceBusy || enhanceApplyBusy || !selectedElement.storagePath} className="mt-auto flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 via-fuchsia-600 to-cyan-500 text-[10px] font-bold text-white shadow-lg shadow-violet-950/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">{enhanceBusy ? 'Enhancing…' : <><StudioEnhanceIcon className="h-5 w-5" /> Enhance</>}</button>}
+            </> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><ImagePlus className="mx-auto h-6 w-6 text-slate-500" /><p className="mt-2 text-[10px] font-semibold text-slate-200">Select an image element</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Enhance works with photo and transparent PNG elements.</p></div>}
           </div>}
           {activePanel === 'replace' && <div className={'flex min-h-0 flex-1 flex-col overflow-hidden ' + (replaceDedicatedView ? 'p-0' : 'gap-3 p-4')}>
             {selectedElement ? <>
