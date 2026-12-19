@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { detectObjectEraserImageType } from '@/lib/studio/object-eraser'
+import { pngHasTransparentPixels } from '@/lib/studio/png-alpha'
+import { BRIA_BACKGROUND_MODEL, BRIA_BACKGROUND_REMOVE_PATH, BRIA_IMAGE_API_BASE_URL, BRIA_STATUS_PATH, getBriaBackgroundResultUrl, getBriaJobError, getBriaJobStatus, getBriaRequestId } from '@/lib/studio/bria-background-eraser'
 import {
   BRIA_AI_EDIT_BASE_URL,
   BRIA_AI_EDIT_MAX_IMAGE_BYTES,
@@ -34,13 +36,14 @@ function toBase64(bytes: Uint8Array) {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
 }
 
-function buildBriaAiEditInstruction(prompt: string) {
+function buildBriaAiEditInstruction(prompt: string, preserveTransparentBackground: boolean) {
   return [
     'Edit the provided source image itself. Do not create a different image or replace the subject.',
     'Apply only the specific change requested by the user. Interpret the request in the context of the visible objects and materials in this image.',
     'Preserve the original subject identity, face, body, pose, clothing design, composition, camera angle, crop, lighting, shadows, background, and all unrequested details as closely as possible.',
     'Do not add, remove, duplicate, reposition, or redesign anything unless the user explicitly asks for it.',
     'Return the edited image at the same dimensions and framing as the source.',
+    preserveTransparentBackground ? 'The source asset contains real transparent pixels. Preserve a transparent background in the edited output. Keep the edited subject fully visible and preserve its actual colors, including black details. Never replace transparent pixels with black, white, checkerboard or a solid color.' : 'The source asset has no transparent background. Keep the background opaque unless the user explicitly requests transparency.',
     'User request: ' + prompt,
   ].join('\\n\\n')
 }
@@ -112,7 +115,9 @@ export async function POST(request: NextRequest) {
     }
     const mimeType = detectObjectEraserImageType(sourceBytes)
     if (!mimeType) return fail('The selected asset is not a supported JPEG, PNG or WebP image.', 415, 'invalid_image')
+    let sourceHasTransparentBackground = false
     if (mimeType === 'image/png') {
+      sourceHasTransparentBackground = pngHasTransparentPixels(sourceBytes) === true
       const sourceDimensions = readBriaAiEditPngDimensions(sourceBytes)
       if (!sourceDimensions || sourceDimensions.width !== imageWidth || sourceDimensions.height !== imageHeight) {
         return fail('The selected image changed while preparing the AI edit. Please reopen the tool.', 400, 'invalid_dimensions')
@@ -126,7 +131,7 @@ export async function POST(request: NextRequest) {
       headers: { api_token: apiToken, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         images: [toBase64(sourceBytes)],
-        instruction: buildBriaAiEditInstruction(prompt),
+        instruction: buildBriaAiEditInstruction(prompt, sourceHasTransparentBackground),
         sync: false,
       }),
       cache: 'no-store',
@@ -194,13 +199,75 @@ export async function POST(request: NextRequest) {
       return fail('Bria did not return a valid, supported PNG image. Your canvas is unchanged.', 502, 'invalid_provider_response')
     }
 
-    const outputBuffer = outputBytes.buffer.slice(outputBytes.byteOffset, outputBytes.byteOffset + outputBytes.byteLength) as ArrayBuffer
+    let finalOutputBytes = outputBytes
+    const outputHasTransparency = pngHasTransparentPixels(outputBytes) === true
+    const userRequestsTransparentBackground = /transparent|transparency|no background|remove background|background remove|cutout|पारदर्शी|बैकग्राउंड हट|background hata|bg hata|bg transparent/i.test(prompt)
+    const userRequestsOpaqueBackground = /no transparency|not transparent|opaque background|solid background|background mat hata|bg mat hata|background nahi hata|bg nahi hata/i.test(prompt)
+    const mustReturnTransparent = !userRequestsOpaqueBackground && (sourceHasTransparentBackground || userRequestsTransparentBackground)
+
+    // Fibo 2 does not document preserve_alpha. If transparency is required but
+    // Fibo returned an opaque PNG, use the same RMBG3 engine as Background Eraser.
+    // This extra operation is conditional; opaque source images do not incur it.
+    if (mustReturnTransparent && !outputHasTransparency) {
+      const cutoutSubmissionResponse = await fetch(BRIA_IMAGE_API_BASE_URL + BRIA_BACKGROUND_REMOVE_PATH, {
+        method: 'POST',
+        headers: { api_token: apiToken, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ image: toBase64(outputBytes), model: BRIA_BACKGROUND_MODEL, preserve_alpha: true, sync: false }),
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+      const cutoutSubmission = await readJson(cutoutSubmissionResponse)
+      if (!cutoutSubmissionResponse.ok) {
+        const mapped = mapBriaAiEditError(cutoutSubmissionResponse.status)
+        return fail('AI edit finished, but transparent-background processing failed: ' + safeProviderMessage(cutoutSubmission, mapped.message), mapped.status, mapped.code, mapped.retryable)
+      }
+      const cutoutRequestId = getBriaRequestId(cutoutSubmission)
+      if (!cutoutRequestId) return fail('Bria did not start transparent-background processing. Your original canvas is unchanged.', 502, 'invalid_provider_response', true)
+
+      let cutoutUrl: string | null = null
+      const cutoutDeadline = Date.now() + 18_000
+      while (Date.now() < cutoutDeadline) {
+        await new Promise(resolve => setTimeout(resolve, 1_200))
+        const statusResponse = await fetch(BRIA_IMAGE_API_BASE_URL + BRIA_STATUS_PATH + '/' + encodeURIComponent(cutoutRequestId), {
+          method: 'GET',
+          headers: { api_token: apiToken, Accept: 'application/json' },
+          cache: 'no-store',
+          signal: controller.signal,
+        })
+        const statusPayload = await readJson(statusResponse)
+        if (!statusResponse.ok) {
+          const mapped = mapBriaAiEditError(statusResponse.status)
+          return fail('Could not check transparent-background progress: ' + safeProviderMessage(statusPayload, mapped.message), mapped.status, mapped.code, mapped.retryable)
+        }
+        const status = getBriaJobStatus(statusPayload)
+        if (status === 'COMPLETED') {
+          cutoutUrl = getBriaBackgroundResultUrl(statusPayload)
+          break
+        }
+        if (status === 'ERROR') return fail('Bria could not preserve the transparent background: ' + (getBriaJobError(statusPayload) || 'Background processing failed.'), 422, 'transparency_processing_failed')
+        if (status === 'UNKNOWN' || !status) return fail('Bria could not find the transparency-processing job. Your original canvas is unchanged.', 502, 'job_unknown', true)
+      }
+      if (!cutoutUrl) return fail('Transparent-background processing took too long. Your original canvas is unchanged; please try again.', 504, 'transparency_timeout', true)
+
+      const cutoutResponse = await fetch(cutoutUrl, { cache: 'no-store', redirect: 'error', signal: controller.signal })
+      if (!cutoutResponse.ok) return fail('Bria created the transparent image but it could not be downloaded.', 502, 'result_download_failed', true)
+      const cutoutBytes = new Uint8Array(await cutoutResponse.arrayBuffer())
+      const cutoutMime = (cutoutResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+      if (!cutoutBytes.length || cutoutBytes.length > BRIA_AI_EDIT_MAX_OUTPUT_BYTES || cutoutMime !== 'image/png' ||
+          !readBriaAiEditPngDimensions(cutoutBytes) || pngHasTransparentPixels(cutoutBytes) !== true) {
+        return fail('Bria did not return a PNG with real transparent pixels. Your original canvas is unchanged.', 502, 'transparency_not_verified')
+      }
+      finalOutputBytes = cutoutBytes
+    }
+
+    const outputBuffer = finalOutputBytes.buffer.slice(finalOutputBytes.byteOffset, finalOutputBytes.byteOffset + finalOutputBytes.byteLength) as ArrayBuffer
     return new NextResponse(outputBuffer, {
       status: 200,
       headers: {
         ...NO_STORE,
         'Content-Type': 'image/png',
-        'Content-Length': String(outputBytes.length),
+        'Content-Length': String(finalOutputBytes.length),
+        'X-Studio-AI-Edit-Transparency': mustReturnTransparent ? 'verified' : 'source-default',
         'X-Studio-AI-Edit-Provider': 'bria-fibo2',
       },
     })
