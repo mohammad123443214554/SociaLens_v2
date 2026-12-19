@@ -32,7 +32,7 @@ import {
   ArrowLeft, AudioLines, Check, Clapperboard, Undo2, Redo2, Download, SlidersHorizontal, Crop, Blend, FlipHorizontal, FlipVertical,
   Bold, CaseUpper, ChevronDown, Copy, FolderOpen, ImagePlus, Italic, List, ListOrdered, Music2,
   Eraser, ImageMinus, ScanSearch, Palette, Pause, Play, Plus, Search, Sparkles, Strikethrough, Trash2, Type, Underline, Video, Move,
-  Volume2, VolumeX, X
+  Volume2, VolumeX, WandSparkles, X
 } from 'lucide-react'
 
 function StudioEnhanceIcon({ className = 'h-6 w-6' }: { className?: string }) {
@@ -659,10 +659,22 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [exporting, setExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [saveStatus, setSaveStatus] = useState('Loading project…')
-  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'enhance' | 'blur'>('media')
+  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'enhance' | 'blur' | 'ai-blur'>('media')
   const [backgroundEraserReturnPanel, setBackgroundEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [objectEraserReturnPanel, setObjectEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [blurReturnPanel, setBlurReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
+  const [aiBlurReturnPanel, setAiBlurReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
+  const [aiBlurBrushSize, setAiBlurBrushSize] = useState(42)
+  const [aiBlurPoints, setAiBlurPoints] = useState<number[][]>([])
+  const [aiBlurCursorPoint, setAiBlurCursorPoint] = useState<[number, number] | null>(null)
+  const [aiBlurDrawing, setAiBlurDrawing] = useState(false)
+  const [aiBlurBusy, setAiBlurBusy] = useState(false)
+  const [aiBlurApplyBusy, setAiBlurApplyBusy] = useState(false)
+  const [aiBlurError, setAiBlurError] = useState('')
+  const [aiBlurPreviewUrl, setAiBlurPreviewUrl] = useState<string | null>(null)
+  const [aiBlurPreviewBlob, setAiBlurPreviewBlob] = useState<Blob | null>(null)
+  const aiBlurPreviewUrlRef = useRef<string | null>(null)
+  const aiBlurRequestRef = useRef(0)
   const [blurBrushSize, setBlurBrushSize] = useState(42)
   const [blurIntensity, setBlurIntensity] = useState(55)
   const [blurPoints, setBlurPoints] = useState<number[][]>([])
@@ -790,7 +802,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   // Object and background detection are deferred until the user explicitly starts them.
   // Opening either panel only loads the selected photo locally.
   useEffect(() => {
-    if ((activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'blur') && selectedElement?.kind === 'image' && !objectEraserBusy && !objectEraserImageSize && !objectEraserError) {
+    if ((activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'blur' || activePanel === 'ai-blur') && selectedElement?.kind === 'image' && !objectEraserBusy && !objectEraserImageSize && !objectEraserError) {
       void loadObjectEraserImage(selectedElement)
     }
   }, [activePanel, selectedElementId, objectEraserImageSize, objectEraserBusy, objectEraserError, loadObjectEraserImage])
@@ -1171,6 +1183,117 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const redoBlurStep=()=>{const next=blurRedoRef.current.pop();if(!next||!selectedElement)return;blurUndoRef.current=[...blurUndoRef.current,{...selectedElement}];setElements(items=>items.map(item=>item.id===next.id?{...next}:item));objectEraserSourceFileRef.current=null;setObjectEraserImageSize(null);setBlurPoints([]);setBlurError('')}
   const resetBlurEdits=()=>{const baseline=blurBaselineRef.current;if(!baseline||!selectedElement){setBlurPoints([]);setBlurError('');return}setElements(items=>items.map(item=>item.id===baseline.id?{...baseline}:item));blurUndoRef.current=[];blurRedoRef.current=[];blurBaselineRef.current=null;setBlurPoints([]);setBlurError('');objectEraserSourceFileRef.current=null;setObjectEraserImageSize(null);setNotice('Blur changes reset to the image state from when Blur was first opened.')}
   const selectedElement = elements.find(item => item.id === selectedElementId) || null
+
+  const clearAiBlurPreview = () => {
+    aiBlurRequestRef.current += 1
+    if (aiBlurPreviewUrlRef.current) URL.revokeObjectURL(aiBlurPreviewUrlRef.current)
+    aiBlurPreviewUrlRef.current = null
+    setAiBlurPreviewUrl(null)
+    setAiBlurPreviewBlob(null)
+    setAiBlurBusy(false)
+  }
+
+  const generateAiBlur = async () => {
+    const target = selectedElement
+    const sourceFile = objectEraserSourceFileRef.current
+    const size = objectEraserImageSize
+    if (!target || target.kind !== 'image' || !target.storagePath || !sourceFile || !size || !aiBlurPoints.length || aiBlurBusy) {
+      setAiBlurError('Brush over the object or area you want to blur first.')
+      return
+    }
+    const requestId = ++aiBlurRequestRef.current
+    setAiBlurBusy(true); setAiBlurError('')
+    try {
+      const bitmap = await createImageBitmap(sourceFile)
+      const width = bitmap.width, height = bitmap.height
+      if (width !== size.width || height !== size.height || width * height > 9_437_184) throw new Error('This image size is not supported by AI Blur.')
+      const maskCanvas = document.createElement('canvas')
+      maskCanvas.width = width; maskCanvas.height = height
+      const maskContext = maskCanvas.getContext('2d')
+      if (!maskContext) throw new Error('Could not prepare the AI Blur brush mask.')
+      maskContext.fillStyle = '#fff'; maskContext.strokeStyle = '#fff'
+      maskContext.lineCap = 'round'; maskContext.lineJoin = 'round'; maskContext.lineWidth = aiBlurBrushSize
+      if (aiBlurPoints.length === 1) {
+        maskContext.beginPath(); maskContext.arc(aiBlurPoints[0][0], aiBlurPoints[0][1], aiBlurBrushSize / 2, 0, Math.PI * 2); maskContext.fill()
+      } else {
+        maskContext.beginPath(); maskContext.moveTo(aiBlurPoints[0][0], aiBlurPoints[0][1])
+        for (const point of aiBlurPoints.slice(1)) maskContext.lineTo(point[0], point[1])
+        maskContext.stroke()
+      }
+      const maskBlob = await new Promise<Blob>((resolve, reject) => maskCanvas.toBlob(value => value ? resolve(value) : reject(new Error('Could not encode the brush mask.')), 'image/png'))
+      const form = new FormData()
+      form.set('projectId', projectId); form.set('storagePath', target.storagePath)
+      form.set('imageWidth', String(width)); form.set('imageHeight', String(height))
+      form.set('mask', maskBlob, 'ai-blur-mask.png')
+      const response = await fetch('/api/studio/ai-blur', { method: 'POST', credentials: 'same-origin', cache: 'no-store', body: form })
+      if (!response.ok) {
+        let payload: { error?: string } | null = null
+        try { payload = await response.json() as { error?: string } } catch { /* use fallback */ }
+        throw new Error(payload?.error || 'Bria could not blur the selected area.')
+      }
+      const generated = await response.blob()
+      if (generated.type !== 'image/png' || generated.size < 100) throw new Error('Bria returned an invalid AI Blur result.')
+      const generatedBitmap = await createImageBitmap(generated)
+      if (generatedBitmap.width !== width || generatedBitmap.height !== height) {
+        generatedBitmap.close()
+        throw new Error('Bria changed the image dimensions. Your original image is unchanged.')
+      }
+      const result = document.createElement('canvas')
+      result.width = width; result.height = height
+      const resultContext = result.getContext('2d')
+      if (!resultContext) throw new Error('Could not compose the AI Blur preview.')
+      resultContext.drawImage(bitmap, 0, 0)
+      const overlay = document.createElement('canvas')
+      overlay.width = width; overlay.height = height
+      const overlayContext = overlay.getContext('2d')
+      if (!overlayContext) throw new Error('Could not preserve the original image transparency.')
+      overlayContext.drawImage(generatedBitmap, 0, 0)
+      overlayContext.globalCompositeOperation = 'destination-in'
+      overlayContext.filter = 'blur(1.5px)'
+      overlayContext.drawImage(maskCanvas, 0, 0)
+      overlayContext.filter = 'none'
+      const alphaCanvas = document.createElement('canvas')
+      alphaCanvas.width = width; alphaCanvas.height = height
+      const alphaContext = alphaCanvas.getContext('2d')
+      if (!alphaContext) throw new Error('Could not read the source transparency.')
+      alphaContext.drawImage(bitmap, 0, 0)
+      overlayContext.globalCompositeOperation = 'destination-in'
+      overlayContext.drawImage(alphaCanvas, 0, 0)
+      resultContext.drawImage(overlay, 0, 0)
+      bitmap.close(); generatedBitmap.close()
+      const preview = await new Promise<Blob>((resolve, reject) => result.toBlob(value => value ? resolve(value) : reject(new Error('Could not encode the AI Blur preview.')), 'image/png'))
+      const url = URL.createObjectURL(preview)
+      if (requestId !== aiBlurRequestRef.current || selectedElementId !== target.id) { URL.revokeObjectURL(url); return }
+      if (aiBlurPreviewUrlRef.current) URL.revokeObjectURL(aiBlurPreviewUrlRef.current)
+      aiBlurPreviewUrlRef.current = url
+      setAiBlurPreviewUrl(url); setAiBlurPreviewBlob(preview); setAiBlurPoints([])
+    } catch (error) {
+      if (requestId === aiBlurRequestRef.current) setAiBlurError(error instanceof Error ? error.message : 'AI Blur failed. Your original image is unchanged.')
+    } finally { if (requestId === aiBlurRequestRef.current) setAiBlurBusy(false) }
+  }
+
+  const applyAiBlurPreview = async () => {
+    const target = selectedElement, preview = aiBlurPreviewBlob
+    if (!target || target.kind !== 'image' || !preview || aiBlurApplyBusy) return
+    setAiBlurApplyBusy(true); setAiBlurError('')
+    try {
+      const file = new File([preview], target.name.replace(/\.[^.]+$/, '') + '-ai-blurred.png', { type: 'image/png' })
+      const storagePath = await uploadStudioAsset(projectId, file)
+      const url = await createStudioAssetUrl(storagePath)
+      setElements(items => items.map(item => item.id === target.id ? { ...item, url, storagePath, name: file.name, fileSize: file.size } : item))
+      clearAiBlurPreview(); setAiBlurError('')
+      setNotice('AI Blur applied and saved. Unselected areas and original transparency were preserved.')
+      objectEraserSourceFileRef.current = null; setObjectEraserImageSize(null)
+    } catch (error) { setAiBlurError(error instanceof Error ? error.message : 'Could not apply AI Blur.') }
+    finally { setAiBlurApplyBusy(false) }
+  }
+
+  useEffect(() => {
+    clearAiBlurPreview(); setAiBlurPoints([]); setAiBlurError(''); setAiBlurCursorPoint(null)
+  }, [selectedElement?.id, selectedElement?.url])
+
+  useEffect(() => () => { if (aiBlurPreviewUrlRef.current) URL.revokeObjectURL(aiBlurPreviewUrlRef.current) }, [])
+
   const clearAiEditPreview = () => {
     aiEditRequestRef.current += 1
     if (aiEditPreviewUrlRef.current) URL.revokeObjectURL(aiEditPreviewUrlRef.current)
