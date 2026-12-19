@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { detectObjectEraserImageType } from '@/lib/studio/object-eraser'
 import { pngHasTransparentPixels } from '@/lib/studio/png-alpha'
 import { BRIA_AI_EDIT_BASE_URL, BRIA_AI_EDIT_MAX_IMAGE_BYTES, BRIA_AI_EDIT_MAX_OUTPUT_BYTES, BRIA_AI_EDIT_STATUS_PATH, getBriaAiEditJobError, getBriaAiEditRequestId, getBriaAiEditResultUrl, getBriaAiEditStatus, mapBriaAiEditError, readBriaAiEditPngDimensions } from '@/lib/studio/bria-ai-edit'
+import { BRIA_UPSCALE_EXACT_PATH, BRIA_UPSCALE_FACTOR, BRIA_UPSCALE_INPUT_SHARPNESS, BRIA_UPSCALE_MAX_OUTPUT_PIXELS } from '@/lib/studio/bria-upscale-exact'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -60,12 +61,12 @@ export async function POST(request: NextRequest) {
     if (!mime) return fail('Use a valid JPEG, PNG or WebP image.', 415, 'invalid_image')
     const sourceHasAlpha = mime === 'image/png' && pngHasTransparentPixels(source) === true
 
-    // Bria Enhance improves detail and doubles resolution. preserve_alpha keeps
-    // transparent PNG pixels instead of flattening them onto a matte.
-    const submissionResponse = await fetch(BRIA_AI_EDIT_BASE_URL + '/v2/image/edit/enhance', {
+    // Upscale Exact is fidelity-first: it redraws fine detail while keeping source
+    // content/colour, and carries the PNG alpha channel into the upscaled output.
+    const submissionResponse = await fetch(BRIA_AI_EDIT_BASE_URL + BRIA_UPSCALE_EXACT_PATH, {
       method: 'POST',
       headers: { api_token: token, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ image: toBase64(source), preserve_alpha: true }),
+      body: JSON.stringify({ image: toBase64(source), upscale_factor: BRIA_UPSCALE_FACTOR, input_sharpness: BRIA_UPSCALE_INPUT_SHARPNESS, preserve_alpha: true, output_type: 'png' }),
       cache: 'no-store',
       signal: controller.signal,
     })
@@ -103,14 +104,14 @@ export async function POST(request: NextRequest) {
     const outputMime = (resultResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
     const dimensions = readBriaAiEditPngDimensions(output)
     if (!output.length || output.length > BRIA_AI_EDIT_MAX_OUTPUT_BYTES || outputMime !== 'image/png' ||
-        !dimensions || dimensions.width < 1 || dimensions.height < 1 || dimensions.width * dimensions.height > 10_000_000) {
+        !dimensions || dimensions.width < 1 || dimensions.height < 1 || dimensions.width * dimensions.height > BRIA_UPSCALE_MAX_OUTPUT_PIXELS) {
       return fail('Bria did not return a valid enhanced PNG image.', 502, 'invalid_provider_response')
     }
     if (sourceHasAlpha && pngHasTransparentPixels(output) !== true) {
       return fail('Bria did not preserve the original transparent background. Original image is unchanged.', 502, 'transparency_not_preserved')
     }
     const buffer = output.buffer.slice(output.byteOffset, output.byteOffset + output.byteLength) as ArrayBuffer
-    return new NextResponse(buffer, { status: 200, headers: { ...NO_STORE, 'Content-Type': 'image/png', 'Content-Length': String(output.length), 'X-Studio-Enhance-Provider': 'bria-enhance', 'X-Studio-Enhance-Alpha': sourceHasAlpha ? 'verified' : 'not-required' } })
+    return new NextResponse(buffer, { status: 200, headers: { ...NO_STORE, 'Content-Type': 'image/png', 'Content-Length': String(output.length), 'X-Studio-Enhance-Provider': 'bria-upscale-exact', 'X-Studio-Enhance-Alpha': sourceHasAlpha ? 'verified' : 'not-required' } })
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') return fail('Enhance took too long. Original image is unchanged; please try again.', 504, 'request_timeout', true)
     return fail('Could not prepare the original image for Enhance. Original image is unchanged.', 500, 'image_preparation_failed')
