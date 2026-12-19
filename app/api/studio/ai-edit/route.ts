@@ -36,6 +36,14 @@ function toBase64(bytes: Uint8Array) {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
 }
 
+function promptRequestsTransparentBackground(prompt: string) {
+  return /transparent|transparency|no background|remove background|background remove|cutout|पारदर्शी|बैकग्राउंड हट|background hata|bg hata|bg transparent/i.test(prompt)
+}
+
+function promptRequestsOpaqueBackground(prompt: string) {
+  return /no transparency|not transparent|opaque background|solid background|background mat hata|bg mat hata|background nahi hata|bg nahi hata|transparent.{0,24}(mat|nahi|nahin|don't|do not)|(?:mat|nahi|nahin).{0,24}transparent/i.test(prompt)
+}
+
 function buildBriaAiEditInstruction(prompt: string, preserveTransparentBackground: boolean) {
   return [
     'Edit the provided source image itself. Do not create a different image or replace the subject.',
@@ -124,6 +132,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const userRequestsTransparentBackground = promptRequestsTransparentBackground(prompt)
+    const userRequestsOpaqueBackground = promptRequestsOpaqueBackground(prompt)
+    const preserveTransparentBackground = !userRequestsOpaqueBackground &&
+      (sourceHasTransparentBackground || userRequestsTransparentBackground)
+
     // Prompt-only Fibo 2 editing: send the actual selected source image with no mask,
     // so Bria interprets the requested change using its image understanding.
     const upstream = await fetch(BRIA_AI_EDIT_BASE_URL + BRIA_AI_EDIT_PATH, {
@@ -131,7 +144,7 @@ export async function POST(request: NextRequest) {
       headers: { api_token: apiToken, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         images: [toBase64(sourceBytes)],
-        instruction: buildBriaAiEditInstruction(prompt, sourceHasTransparentBackground),
+        instruction: buildBriaAiEditInstruction(prompt, preserveTransparentBackground),
         sync: false,
       }),
       cache: 'no-store',
@@ -152,7 +165,7 @@ export async function POST(request: NextRequest) {
         return fail('Bria returned an invalid AI-edit job response. Your original canvas is unchanged.', 502, 'invalid_provider_response', true)
       }
 
-      const deadline = Date.now() + 45_000
+      const deadline = Date.now() + 34_000
       while (Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 1_500))
         const statusResponse = await fetch(BRIA_AI_EDIT_BASE_URL + BRIA_AI_EDIT_STATUS_PATH + '/' + encodeURIComponent(requestId), {
@@ -201,9 +214,7 @@ export async function POST(request: NextRequest) {
 
     let finalOutputBytes = outputBytes
     const outputHasTransparency = pngHasTransparentPixels(outputBytes) === true
-    const userRequestsTransparentBackground = /transparent|transparency|no background|remove background|background remove|cutout|पारदर्शी|बैकग्राउंड हट|background hata|bg hata|bg transparent/i.test(prompt)
-    const userRequestsOpaqueBackground = /no transparency|not transparent|opaque background|solid background|background mat hata|bg mat hata|background nahi hata|bg nahi hata/i.test(prompt)
-    const mustReturnTransparent = !userRequestsOpaqueBackground && (sourceHasTransparentBackground || userRequestsTransparentBackground)
+    const mustReturnTransparent = preserveTransparentBackground
 
     // Fibo 2 does not document preserve_alpha. If transparency is required but
     // Fibo returned an opaque PNG, use the same RMBG3 engine as Background Eraser.
