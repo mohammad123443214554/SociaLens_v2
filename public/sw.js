@@ -185,4 +185,4 @@ self.addEventListener('message', e => {
   if (e.data?.type === 'SKIP_WAITING') self.skipWaiting()
   if (e.data?.type === 'SET_BADGE' && 'setAppBadge' in navigator) navigator.setAppBadge(e.data.count).catch(() => {})
   if (e.data?.type === 'CLEAR_BADGE' && 'clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {})
-})
+}) 
