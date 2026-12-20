@@ -1419,6 +1419,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     setFaceRetouchAnalysis(null)
     faceRetouchSourceBlobRef.current = null
     setFaceRetouchError('')
+    setObjectEraserError('')
     clearFaceRetouchPreview()
     setActivePanel('face-retouch')
   }
@@ -1459,7 +1460,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     setFaceRetouchApplyBusy(true)
     setFaceRetouchError('')
     try {
-      const file = new File([preview], (target.name.replace(/\\.[^.]+$/, '') || 'studio-image') + '-face-retouched.png', { type: 'image/png' })
+      const file = new File([preview], (target.name.replace(/\.[^.]+$/, '') || 'studio-image') + '-face-retouched.png', { type: 'image/png' })
       const storagePath = await uploadStudioAsset(projectId, file)
       const url = await createStudioAssetUrl(storagePath)
       setElements(items => items.map(item => item.id === target.id ? { ...item, url, storagePath, name: file.name, fileSize: file.size } : item))
@@ -1484,6 +1485,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       const source = faceRetouchSourceBlobRef.current
       if (!source) return
       setFaceRetouchRendering(true)
+      setFaceRetouchPreviewBlob(null)
       void renderFaceRetouchPreview(source, faceRetouchAnalysis, faceRetouchSettings)
         .then(blob => {
           const url = URL.createObjectURL(blob)
