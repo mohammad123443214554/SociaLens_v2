@@ -1414,6 +1414,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
 
   const openFaceRetouch = (returnPanel: 'edit' | 'edit-tools') => {
+    faceRetouchDetectRequestRef.current += 1
+    setFaceRetouchBusy(false)
     setFaceRetouchReturnPanel(returnPanel)
     setFaceRetouchSettings(FACE_RETOUCH_DEFAULTS)
     setFaceRetouchAnalysis(null)
@@ -1515,6 +1517,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     faceRetouchDetectRequestRef.current += 1
     faceRetouchSourceBlobRef.current = null
     setFaceRetouchAnalysis(null)
+    setFaceRetouchBusy(false)
     setFaceRetouchSettings(FACE_RETOUCH_DEFAULTS)
     setFaceRetouchError('')
     clearFaceRetouchPreview()
