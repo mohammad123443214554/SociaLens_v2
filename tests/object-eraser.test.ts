@@ -10,6 +10,7 @@ import { BRIA_ERASE_PATH, BRIA_IMAGE_API_BASE_URL, getBriaImageUrl, mapBriaErase
 import { BRIA_BACKGROUND_MODEL, BRIA_BACKGROUND_REMOVE_PATH, BRIA_STATUS_PATH, getBriaBackgroundResultUrl, getBriaJobError, getBriaJobStatus, getBriaRequestId, mapBriaBackgroundError } from '../lib/studio/bria-background-eraser.ts'
 import { BRIA_AI_EDIT_BASE_URL, BRIA_AI_EDIT_PATH, BRIA_AI_EDIT_STATUS_PATH, getBriaAiEditJobError, getBriaAiEditRequestId, getBriaAiEditResultUrl, getBriaAiEditStatus, mapBriaAiEditError, readBriaAiEditPngDimensions } from '../lib/studio/bria-ai-edit.ts'
 import { BRIA_UPSCALE_EXACT_PATH, BRIA_UPSCALE_FACTOR, BRIA_UPSCALE_INPUT_SHARPNESS, BRIA_UPSCALE_MAX_OUTPUT_PIXELS } from '../lib/studio/bria-upscale-exact.ts'
+import { briaMaskToAlphaPixels } from '../lib/studio/ai-blur-mask.ts'
 
 
 
@@ -221,4 +222,28 @@ test('object eraser cache separates different brush regions on the same object',
   assert.equal(first, same)
   assert.notEqual(first, different)
   assert.notEqual(getObjectEraserBrushRegionKey(firstStroke, 8, 100, 100), getObjectEraserBrushRegionKey(differentAreaStroke, 8, 100, 100))
+})
+
+test('Bria black/white RGB mask becomes a real transparency mask before blur compositing', () => {
+  const result = briaMaskToAlphaPixels(Uint8ClampedArray.from([
+    0, 0, 0, 255,       // black outside the selected object
+    255, 255, 255, 255, // white selected object
+  ]))
+  assert.deepEqual(Array.from(result), [
+    255, 255, 255, 0,
+    255, 255, 255, 255,
+  ])
+})
+
+test('Bria mask conversion preserves antialiased edges and source transparency', () => {
+  const result = briaMaskToAlphaPixels(Uint8ClampedArray.from([
+    128, 128, 128, 255,
+    255, 255, 255, 128,
+  ]))
+  assert.equal(result[3], 128)
+  assert.equal(result[7], 128)
+})
+
+test('Bria mask conversion rejects incomplete RGBA pixel data', () => {
+  assert.throws(() => briaMaskToAlphaPixels(Uint8ClampedArray.from([0, 0, 0])), RangeError)
 })
