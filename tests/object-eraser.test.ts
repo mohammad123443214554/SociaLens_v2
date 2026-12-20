@@ -294,10 +294,10 @@ test('Bria Background Replace uses the dedicated v2 endpoint and subject-preserv
 test('Background Replace art direction keeps foreground identity, pose, clothing and original framing', () => {
   const prompt = buildBriaBackgroundReplacePrompt('A quiet beach at golden hour with gentle waves')
   assert.match(prompt, /Replace only the background/)
-  assert.match(prompt, /face and facial features/)
+  assert.match(prompt, /face, facial features/)
   assert.match(prompt, /pose, hands, clothing/)
-  assert.match(prompt, /Do not beautify, restyle, regenerate/)
-  assert.match(prompt, /original image aspect ratio, composition, camera framing and output dimensions/)
+  assert.match(prompt, /Do not regenerate, retouch, move, resize, crop or alter the subject/)
+  assert.match(prompt, /original composition, framing, aspect ratio and dimensions/)
   assert.match(prompt, /A quiet beach at golden hour with gentle waves/)
 })
 
