@@ -14,11 +14,9 @@ export function buildBriaBackgroundReplacePrompt(userPrompt: string): string {
   }
 
   return [
-    'Replace only the background of the supplied photograph with this requested scene: ' + requestedBackground + '.',
-    'Keep every original foreground subject unchanged. Preserve each person or object identity, face and facial features, skin tone, hair, body shape, pose, hands, clothing, accessories, product details, edges and proportions exactly as in the source wherever possible.',
-    'Do not beautify, restyle, regenerate, retouch, redraw, duplicate, remove, move, resize or crop the foreground subject. Do not add objects that overlap or cover the subject.',
-    'Create a photorealistic, visually coherent background with natural perspective, correct scale, realistic depth, matching camera viewpoint and believable environmental lighting.',
-    'Blend the preserved subject naturally into the new scene with subtle, physically consistent ambient light, reflections and contact shadows only where needed. Do not change the subject lighting or colours unnecessarily.',
-    'Keep the original image aspect ratio, composition, camera framing and output dimensions. Fill the full background edge to edge with no borders, text, watermark, frame, empty cutout areas or artificial transparency.',
+    'Replace only the background with this requested scene: ' + requestedBackground + '.',
+    'Preserve every original foreground subject exactly, including each person or object identity, face, facial features, hair, body, pose, hands, clothing, accessories, colours, details and edges. Do not regenerate, retouch, move, resize, crop or alter the subject.',
+    'Create a photorealistic environment with coherent depth, natural perspective, the same camera angle and believable lighting, reflections and contact shadows.',
+    'Keep the original composition, framing, aspect ratio and dimensions. Fill the entire background edge to edge. Do not add text, logos, borders, watermarks or objects over the subject.',
   ].join(' ')
 }
