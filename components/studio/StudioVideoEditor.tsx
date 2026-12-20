@@ -661,7 +661,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [exporting, setExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [saveStatus, setSaveStatus] = useState('Loading project…')
-  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'enhance' | 'blur' | 'ai-blur' | 'face-retouch'>('media')
+  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'enhance' | 'blur' | 'ai-blur' | 'face-retouch' | 'background-replace'>('media')
   const [backgroundEraserReturnPanel, setBackgroundEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [objectEraserReturnPanel, setObjectEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [blurReturnPanel, setBlurReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
@@ -716,6 +716,15 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [aiEditPreviewBlob, setAiEditPreviewBlob] = useState<Blob | null>(null)
   const aiEditPreviewUrlRef = useRef<string | null>(null)
   const aiEditRequestRef = useRef(0)
+  const [backgroundReplaceReturnPanel, setBackgroundReplaceReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
+  const [backgroundReplacePrompt, setBackgroundReplacePrompt] = useState('')
+  const [backgroundReplaceBusy, setBackgroundReplaceBusy] = useState(false)
+  const [backgroundReplaceApplyBusy, setBackgroundReplaceApplyBusy] = useState(false)
+  const [backgroundReplaceError, setBackgroundReplaceError] = useState('')
+  const [backgroundReplacePreviewUrl, setBackgroundReplacePreviewUrl] = useState<string | null>(null)
+  const [backgroundReplacePreviewBlob, setBackgroundReplacePreviewBlob] = useState<Blob | null>(null)
+  const backgroundReplacePreviewUrlRef = useRef<string | null>(null)
+  const backgroundReplaceRequestRef = useRef(0)
   const [customElementColor, setCustomElementColor] = useState('#ec4899')
   const [elementPalette, setElementPalette] = useState<string[]>([])
   const [selectedSourceColor, setSelectedSourceColor] = useState<string | null>(null)
@@ -1749,6 +1758,158 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
 
   useEffect(() => () => {
     if (aiEditPreviewUrlRef.current) URL.revokeObjectURL(aiEditPreviewUrlRef.current)
+  }, [])
+
+
+  const clearBackgroundReplacePreview = () => {
+    backgroundReplaceRequestRef.current += 1
+    if (backgroundReplacePreviewUrlRef.current) URL.revokeObjectURL(backgroundReplacePreviewUrlRef.current)
+    backgroundReplacePreviewUrlRef.current = null
+    setBackgroundReplacePreviewUrl(null)
+    setBackgroundReplacePreviewBlob(null)
+    setBackgroundReplaceBusy(false)
+  }
+
+  const resetBackgroundReplace = () => {
+    clearBackgroundReplacePreview()
+    setBackgroundReplacePrompt('')
+    setBackgroundReplaceError('')
+  }
+
+  const openBackgroundReplace = (returnPanel: 'edit' | 'edit-tools') => {
+    setBackgroundReplaceReturnPanel(returnPanel)
+    resetBackgroundReplace()
+    setActivePanel('background-replace')
+  }
+
+  const generateBackgroundReplace = async () => {
+    const target = selectedElement
+    const prompt = backgroundReplacePrompt.trim()
+    if (!target || target.kind !== 'image') {
+      setBackgroundReplaceError('Select a photo or image element on the canvas or timeline first.')
+      return
+    }
+    if (!target.storagePath) {
+      setBackgroundReplaceError('This image is not saved in the Studio project yet. Re-import it and try again.')
+      return
+    }
+    if (prompt.length < 3 || prompt.length > 1200) {
+      setBackgroundReplaceError('Describe the new background in 3 to 1,200 characters.')
+      return
+    }
+
+    const requestId = ++backgroundReplaceRequestRef.current
+    setBackgroundReplaceBusy(true)
+    setBackgroundReplaceError('')
+    if (backgroundReplacePreviewUrlRef.current) URL.revokeObjectURL(backgroundReplacePreviewUrlRef.current)
+    backgroundReplacePreviewUrlRef.current = null
+    setBackgroundReplacePreviewUrl(null)
+    setBackgroundReplacePreviewBlob(null)
+    try {
+      const sourceUrl = await createStudioAssetUrl(target.storagePath)
+      const sourceResponse = await fetch(sourceUrl, { cache: 'no-store', credentials: 'omit' })
+      if (!sourceResponse.ok) throw new Error('Could not load the selected image for Background Replace.')
+      const sourceBlob = await sourceResponse.blob()
+      if (!sourceBlob.size || sourceBlob.size > 10 * 1024 * 1024) {
+        throw new Error('Background Replace supports original images up to 10 MB.')
+      }
+      const dimensionUrl = URL.createObjectURL(sourceBlob)
+      let imageWidth = 0
+      let imageHeight = 0
+      try {
+        const sourceImage = await loadObjectEraserImageElement(dimensionUrl)
+        imageWidth = sourceImage.naturalWidth
+        imageHeight = sourceImage.naturalHeight
+      } finally {
+        URL.revokeObjectURL(dimensionUrl)
+      }
+      if (imageWidth < 64 || imageHeight < 64 || imageWidth * imageHeight > 9_437_184 ||
+          Math.max(imageWidth / imageHeight, imageHeight / imageWidth) > 2.5) {
+        throw new Error('This image size or aspect ratio is not supported. Use an image with at least 64 pixels per side and no more than 9.4 megapixels.')
+      }
+
+      const form = new FormData()
+      form.set('projectId', projectId)
+      form.set('storagePath', target.storagePath)
+      form.set('prompt', prompt)
+      form.set('imageWidth', String(imageWidth))
+      form.set('imageHeight', String(imageHeight))
+
+      const response = await fetch('/api/studio/background-replace', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: form,
+      })
+      if (!response.ok) {
+        let payload: { error?: string } | null = null
+        try { payload = await response.json() as { error?: string } } catch { /* keep a useful fallback */ }
+        throw new Error(payload?.error || 'Bria could not replace this background. Please try again.')
+      }
+      const generatedBlob = await response.blob()
+      if (generatedBlob.type !== 'image/png' || generatedBlob.size < 100) {
+        throw new Error('Bria returned an invalid background preview. Your canvas has not been changed.')
+      }
+      const previewBlob = await composeStudioAiEditResult(sourceBlob, generatedBlob)
+      const previewUrl = URL.createObjectURL(previewBlob)
+      if (requestId !== backgroundReplaceRequestRef.current || selectedElementId !== target.id) {
+        URL.revokeObjectURL(previewUrl)
+        return
+      }
+      if (backgroundReplacePreviewUrlRef.current) URL.revokeObjectURL(backgroundReplacePreviewUrlRef.current)
+      backgroundReplacePreviewUrlRef.current = previewUrl
+      setBackgroundReplacePreviewUrl(previewUrl)
+      setBackgroundReplacePreviewBlob(previewBlob)
+      setBackgroundReplaceError('')
+    } catch (cause) {
+      if (requestId === backgroundReplaceRequestRef.current) {
+        setBackgroundReplaceError(cause instanceof Error ? cause.message : 'Background Replace failed. Your original canvas element is unchanged.')
+      }
+    } finally {
+      if (requestId === backgroundReplaceRequestRef.current) setBackgroundReplaceBusy(false)
+    }
+  }
+
+  const applyBackgroundReplacePreview = async () => {
+    const target = selectedElement
+    const preview = backgroundReplacePreviewBlob
+    if (!target || target.kind !== 'image' || !preview || backgroundReplaceApplyBusy) return
+    setBackgroundReplaceApplyBusy(true)
+    setBackgroundReplaceError('')
+    try {
+      const baseName = target.name.replace(/\\.[^.]+$/, '') || 'studio-image'
+      const file = new File([preview], baseName + '-background-replaced.png', { type: 'image/png' })
+      const storagePath = await uploadStudioAsset(projectId, file)
+      const url = await createStudioAssetUrl(storagePath)
+      setElements(items => items.map(item => item.id === target.id ? {
+        ...item,
+        url,
+        storagePath,
+        name: file.name,
+        fileSize: file.size,
+      } : item))
+      resetBackgroundReplace()
+      setNotice('New background applied and saved. Your foreground subject is preserved in the edited Studio image and included in video export.')
+    } catch (cause) {
+      setBackgroundReplaceError(cause instanceof Error ? cause.message : 'Could not apply the new background to this Studio project.')
+    } finally {
+      setBackgroundReplaceApplyBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    backgroundReplaceRequestRef.current += 1
+    if (backgroundReplacePreviewUrlRef.current) URL.revokeObjectURL(backgroundReplacePreviewUrlRef.current)
+    backgroundReplacePreviewUrlRef.current = null
+    setBackgroundReplacePreviewUrl(null)
+    setBackgroundReplacePreviewBlob(null)
+    setBackgroundReplacePrompt('')
+    setBackgroundReplaceError('')
+    setBackgroundReplaceBusy(false)
+  }, [selectedElement?.id, selectedElement?.url])
+
+  useEffect(() => () => {
+    if (backgroundReplacePreviewUrlRef.current) URL.revokeObjectURL(backgroundReplacePreviewUrlRef.current)
   }, [])
 
   const selected = clips.find(item => item.id === selectedId) || null
@@ -3254,10 +3415,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           <div className="mt-auto flex flex-col items-center gap-1 pb-2"><span className="text-[8px] text-slate-600">SOCIALENS</span><span className="h-1 w-1 rounded-full bg-fuchsia-400" /></div>
         </nav>
 
-        <aside className={(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'enhance' || activePanel === 'blur' || activePanel === 'ai-blur' || activePanel === 'face-retouch' ? 'fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] top-[calc(58px+env(safe-area-inset-top))] z-[90] flex w-auto overflow-hidden rounded-2xl border border-white/10 shadow-2xl lg:relative lg:inset-auto lg:z-20 lg:w-[260px] lg:rounded-none lg:border-0 lg:shadow-none' : 'hidden w-[260px] lg:flex') + ' shrink-0 flex-col border-r border-white/[0.08] bg-[#0d1020]'}>
+        <aside className={(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'enhance' || activePanel === 'blur' || activePanel === 'ai-blur' || activePanel === 'face-retouch' || activePanel === 'background-replace' ? 'fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] top-[calc(58px+env(safe-area-inset-top))] z-[90] flex w-auto overflow-hidden rounded-2xl border border-white/10 shadow-2xl lg:relative lg:inset-auto lg:z-20 lg:w-[260px] lg:rounded-none lg:border-0 lg:shadow-none' : 'hidden w-[260px] lg:flex') + ' shrink-0 flex-col border-r border-white/[0.08] bg-[#0d1020]'}>
           <div className={(activePanel === 'replace' && replaceDedicatedView ? 'hidden ' : '') + 'border-b border-white/[0.07] px-4 py-4'}>
-            <div className="flex items-center justify-between"><h2 className="text-[12px] font-bold text-white">{activePanel === 'media' ? 'Project media' : activePanel === 'text' ? 'Text editor' : activePanel === 'audio' ? 'Audio library' : activePanel === 'effects' ? 'Text effects' : activePanel === 'position' ? 'Text position' : activePanel === 'element-color' ? 'Element colour' : activePanel === 'eraser' ? 'Eraser' : activePanel === 'object-eraser' ? 'Object Eraser' : activePanel === 'background-eraser' ? 'Background Eraser' : activePanel === 'blur' ? 'Blur' : activePanel === 'ai-blur' ? 'AI Blur' : activePanel === 'face-retouch' ? 'Face Retouch' : activePanel === 'replace' ? 'Replace element' : activePanel === 'edit' ? 'Edit element' : activePanel === 'edit-tools' ? 'Tools' : activePanel === 'adjust' ? 'Adjust' : activePanel === 'crop' ? 'Crop' : activePanel === 'ai-edit' ? 'Edit with AI' : activePanel === 'enhance' ? 'Enhance' : 'Text animations'}</h2>{activePanel !== 'animation' && activePanel !== 'element-color' && activePanel !== 'eraser' && activePanel !== 'object-eraser' && activePanel !== 'background-eraser' && activePanel !== 'replace' && activePanel !== 'adjust' && activePanel !== 'crop' && activePanel !== 'ai-edit' && activePanel !== 'enhance' && activePanel !== 'blur' && activePanel !== 'ai-blur' && activePanel !== 'face-retouch' && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[9px] text-slate-500">{activePanel === 'media' ? clips.length + ' clips' : activePanel === 'audio' ? (audio ? '1 track' : '0 tracks') : activePanel === 'effects' ? '40 effects' : activePanel === 'position' ? 'PX controls' : ''}</span>}{(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'enhance' || activePanel === 'face-retouch') && <button type="button" onClick={() => setActivePanel('media')} aria-label="Close element panel" className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 lg:hidden"><X className="h-4 w-4" /></button>}</div>
-            <p className="mt-1 text-[9px] text-slate-500">{activePanel === 'media' ? 'Import and manage your video and photo clips.' : activePanel === 'text' ? 'Edit the text currently shown on your canvas.' : activePanel === 'audio' ? 'Add a music track and control its volume.' : activePanel === 'animation' ? 'Explore motion families for the selected text layer.' : activePanel === 'position' ? 'Set exact placement and align text to the canvas.' : activePanel === 'element-color' ? 'Choose a colour for the selected canvas element.' : activePanel === 'eraser' ? 'Choose an erasing tool for your selected image element.' : activePanel === 'object-eraser' ? 'Select objects to remove from your image.' : activePanel === 'background-eraser' ? 'Remove the background from your selected photo.' : activePanel === 'replace' ? 'Replace the selected canvas element with a photo or video from your device.' : activePanel === 'edit' ? 'Explore editing tools for your selected element.' : activePanel === 'edit-tools' ? 'Choose a tool to edit your element.' : activePanel === 'adjust' ? 'Fine-tune the appearance of your selected element.' : activePanel === 'crop' ? 'Crop, flip and rotate your image.' : activePanel === 'ai-edit' ? 'Describe an image edit and preview the result before applying it.' : activePanel === 'ai-blur' ? 'Brush an area and let Bria AI blur only that selection.' : activePanel === 'face-retouch' ? 'Retouch eyes, skin, lips and hair naturally on your selected photo.' : 'Style the appearance of your selected text.'}</p>
+            <div className="flex items-center justify-between"><h2 className="text-[12px] font-bold text-white">{activePanel === 'media' ? 'Project media' : activePanel === 'text' ? 'Text editor' : activePanel === 'audio' ? 'Audio library' : activePanel === 'effects' ? 'Text effects' : activePanel === 'position' ? 'Text position' : activePanel === 'element-color' ? 'Element colour' : activePanel === 'eraser' ? 'Eraser' : activePanel === 'object-eraser' ? 'Object Eraser' : activePanel === 'background-eraser' ? 'Background Eraser' : activePanel === 'blur' ? 'Blur' : activePanel === 'ai-blur' ? 'AI Blur' : activePanel === 'face-retouch' ? 'Face Retouch' : activePanel === 'replace' ? 'Replace element' : activePanel === 'edit' ? 'Edit element' : activePanel === 'edit-tools' ? 'Tools' : activePanel === 'adjust' ? 'Adjust' : activePanel === 'crop' ? 'Crop' : activePanel === 'ai-edit' ? 'Edit with AI' : activePanel === 'background-replace' ? 'Background Replace' : activePanel === 'enhance' ? 'Enhance' : 'Text animations'}</h2>{activePanel !== 'animation' && activePanel !== 'element-color' && activePanel !== 'eraser' && activePanel !== 'object-eraser' && activePanel !== 'background-eraser' && activePanel !== 'replace' && activePanel !== 'adjust' && activePanel !== 'crop' && activePanel !== 'ai-edit' && activePanel !== 'enhance' && activePanel !== 'blur' && activePanel !== 'ai-blur' && activePanel !== 'face-retouch' && activePanel !== 'background-replace' && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[9px] text-slate-500">{activePanel === 'media' ? clips.length + ' clips' : activePanel === 'audio' ? (audio ? '1 track' : '0 tracks') : activePanel === 'effects' ? '40 effects' : activePanel === 'position' ? 'PX controls' : ''}</span>}{(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'enhance' || activePanel === 'face-retouch' || activePanel === 'background-replace') && <button type="button" onClick={() => setActivePanel('media')} aria-label="Close element panel" className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 lg:hidden"><X className="h-4 w-4" /></button>}</div>
+            <p className="mt-1 text-[9px] text-slate-500">{activePanel === 'media' ? 'Import and manage your video and photo clips.' : activePanel === 'text' ? 'Edit the text currently shown on your canvas.' : activePanel === 'audio' ? 'Add a music track and control its volume.' : activePanel === 'animation' ? 'Explore motion families for the selected text layer.' : activePanel === 'position' ? 'Set exact placement and align text to the canvas.' : activePanel === 'element-color' ? 'Choose a colour for the selected canvas element.' : activePanel === 'eraser' ? 'Choose an erasing tool for your selected image element.' : activePanel === 'object-eraser' ? 'Select objects to remove from your image.' : activePanel === 'background-eraser' ? 'Remove the background from your selected photo.' : activePanel === 'replace' ? 'Replace the selected canvas element with a photo or video from your device.' : activePanel === 'edit' ? 'Explore editing tools for your selected element.' : activePanel === 'edit-tools' ? 'Choose a tool to edit your element.' : activePanel === 'adjust' ? 'Fine-tune the appearance of your selected element.' : activePanel === 'crop' ? 'Crop, flip and rotate your image.' : activePanel === 'ai-edit' ? 'Describe an image edit and preview the result before applying it.' : activePanel === 'ai-blur' ? 'Brush an area and let Bria AI blur only that selection.' : activePanel === 'face-retouch' ? 'Retouch eyes, skin, lips and hair naturally on your selected photo.' : activePanel === 'background-replace' ? 'Describe a new scene and let Bria replace only the background.' : 'Style the appearance of your selected text.'}</p>
           </div>
 
           {activePanel === 'element-color' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
@@ -3304,6 +3465,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                  <button type="button" onClick={() => { setBlurReturnPanel('edit'); setBlurError(''); setBlurPoints([]); setActivePanel('blur') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-sky-300/30 bg-gradient-to-br from-sky-400/10 via-violet-500/20 to-fuchsia-500/20 text-sky-200"><Blend className="h-6 w-6" /></span><span className="text-[10px] font-semibold text-slate-200">Blur</span></button>
                  <button type="button" onClick={() => { setAiBlurReturnPanel('edit'); setAiBlurError(''); setAiBlurPoints([]); clearAiBlurPreview(); setActivePanel('ai-blur') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><WandSparkles className="h-6 w-6"/></span><span className="text-[10px] font-semibold text-slate-200">AI Blur</span></button>
                 <button type="button" onClick={() => openFaceRetouch('edit')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-rose-300/30 bg-gradient-to-br from-rose-500/15 via-violet-500/20 to-fuchsia-500/20 text-rose-200"><ScanFace className="h-6 w-6"/></span><span className="text-[10px] font-semibold text-slate-200">Face Retouch</span></button>
+                <button type="button" onClick={() => openBackgroundReplace('edit')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-emerald-300/30 bg-gradient-to-br from-emerald-500/15 via-teal-500/20 to-cyan-500/15 text-emerald-200"><ImagePlus className="h-6 w-6" /></span><span className="text-[10px] font-semibold text-slate-200">Background Replace</span></button>
                 <button type="button" onClick={() => { resetAiEdit(); setActivePanel('ai-edit') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-9 w-9 object-contain" /></span><span className="text-[10px] font-semibold text-slate-200">Edit with AI</span></button>
               </div>
             </section>
@@ -3318,6 +3480,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
              <button type="button" onClick={() => { setBlurReturnPanel('edit-tools'); setBlurError(''); setBlurPoints([]); setActivePanel('blur') }} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-sky-300/40 hover:bg-sky-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-sky-300/30 bg-gradient-to-br from-sky-400/10 to-violet-500/15 text-sky-200"><Blend className="h-5 w-5" /></span><span className="text-[11px] font-semibold text-white">Blur</span></button>
              <button type="button" onClick={() => { setAiBlurReturnPanel('edit-tools'); setAiBlurError(''); setAiBlurPoints([]); clearAiBlurPreview(); setActivePanel('ai-blur') }} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/10 to-fuchsia-500/15 text-fuchsia-200"><WandSparkles className="h-5 w-5"/></span><span className="text-[11px] font-semibold text-white">AI Blur</span></button>
             <button type="button" onClick={() => openFaceRetouch('edit-tools')} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-rose-300/40 hover:bg-rose-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-rose-300/30 bg-rose-400/10 text-rose-200"><ScanFace className="h-5 w-5" /></span><span className="text-[11px] font-semibold text-white">Face Retouch</span></button>
+            <button type="button" onClick={() => openBackgroundReplace('edit-tools')} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-emerald-300/40 hover:bg-emerald-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-emerald-300/30 bg-emerald-400/10 text-emerald-200"><ImagePlus className="h-5 w-5" /></span><span className="text-[11px] font-semibold text-white">Background Replace</span></button>
             <button type="button" onClick={() => { resetAiEdit(); setActivePanel('ai-edit') }} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-7 w-7 object-contain" /></span><span className="text-[11px] font-semibold text-white">Edit with AI</span></button>
           </div>}
           {activePanel === 'adjust' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
@@ -3344,6 +3507,62 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               {([['rotation','Rotate',-180,180],['skewX','Tilt left / right',-45,45],['skewY','Tilt up / down',-45,45]] as const).map(([key,label,min,max])=>{const value=selectedElement[key]||0;return <div key={key} className="border-b border-white/[0.06] py-3"><div className="mb-2 flex justify-between text-[9px] text-slate-200"><label>{label}</label><span className="tabular-nums">{value}°</span></div><input aria-label={label} type="range" min={min} max={max} step="1" value={value} onChange={event=>{const next=Number(event.target.value);setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,[key]:next}:item))}} className="w-full accent-fuchsia-500"/></div>})}
             </> : <p className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image or video element first.</p>}
           </div>}
+          {activePanel === 'background-replace' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
+            <div className="mb-3 flex shrink-0 items-center gap-2">
+              <button type="button" onClick={() => setActivePanel(backgroundReplaceReturnPanel)} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label={backgroundReplaceReturnPanel === 'edit' ? 'Back to Edit' : 'Back to Tools'}><ArrowLeft className="h-4 w-4" /></button>
+              <div className="min-w-0"><h3 className="text-[12px] font-bold text-white">Background Replace</h3><p className="text-[9px] text-slate-500">New scene · original subject preserved</p></div>
+              <ImagePlus className="ml-auto h-7 w-7 shrink-0 text-emerald-200" />
+            </div>
+            {selectedElement?.kind === 'image' ? <>
+              <div className="mb-3 shrink-0">
+                <div className="mb-2 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold text-slate-200">{backgroundReplacePreviewUrl ? 'New background preview' : 'Selected photo'}</span><span className="max-w-[112px] truncate text-[8px] text-slate-500">{selectedElement.name}</span></div>
+                <div className="relative flex h-44 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[linear-gradient(45deg,#171b2a_25%,transparent_25%),linear-gradient(-45deg,#171b2a_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#171b2a_75%),linear-gradient(-45deg,transparent_75%,#171b2a_75%)] bg-[length:18px_18px] bg-[position:0_0,0_9px,9px_-9px,-9px_0]">
+                  <img src={backgroundReplacePreviewUrl || selectedElement.url} alt={backgroundReplacePreviewUrl ? 'Background replacement preview' : 'Selected image for background replacement'} draggable={false} className="relative z-0 max-h-full max-w-full object-contain" />
+                  {backgroundReplaceBusy && <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#080b16]/50 backdrop-blur-[1px]">
+                    <div className="relative flex h-20 w-20 items-center justify-center"><div className="absolute inset-0 animate-spin rounded-full border-[3px] border-transparent border-r-emerald-300 border-t-teal-300 shadow-[0_0_24px_rgba(52,211,153,.45)]"/><div className="absolute inset-2 animate-pulse rounded-full border border-emerald-200/50"/><ImagePlus className="h-8 w-8 animate-pulse text-emerald-100"/></div>
+                    <span className="text-[9px] font-semibold text-white">Bria is creating your new scene…</span>
+                  </div>}
+                </div>
+                <p className="mt-2 text-[8px] leading-4 text-slate-500">Preview only. Your original canvas stays unchanged until you apply the result.</p>
+              </div>
+              <div className="mt-auto flex min-h-0 flex-col gap-2">
+                <label htmlFor="studio-background-replace-prompt" className="text-[10px] font-semibold text-slate-200">Describe the new background</label>
+                <textarea id="studio-background-replace-prompt" value={backgroundReplacePrompt} onChange={event => {
+                  setBackgroundReplacePrompt(event.target.value)
+                  if (backgroundReplacePreviewUrlRef.current) {
+                    URL.revokeObjectURL(backgroundReplacePreviewUrlRef.current)
+                    backgroundReplacePreviewUrlRef.current = null
+                    setBackgroundReplacePreviewUrl(null)
+                    setBackgroundReplacePreviewBlob(null)
+                  }
+                }} maxLength={1200} rows={3} disabled={backgroundReplaceBusy || backgroundReplaceApplyBusy} placeholder="Example: A beautiful beach at golden hour, soft waves, warm sunlight and a natural cinematic look…" className="min-h-[88px] w-full resize-y rounded-xl border border-white/10 bg-[#080b16] p-3 text-[10px] leading-5 text-white outline-none transition placeholder:text-slate-600 focus:border-emerald-300/50 disabled:opacity-60" />
+                <p className="text-[8px] leading-4 text-slate-500">Describe the place, lighting and mood. Bria currently works best with English background prompts.</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {([
+                    ['Studio', 'A premium photography studio with a clean warm beige backdrop, soft diffused light and subtle natural shadows.'],
+                    ['Office', 'A modern luxury office with large glass windows, warm daylight, tasteful furniture and a softly blurred city view.'],
+                    ['Beach', 'A peaceful tropical beach at golden hour with gentle waves, warm sunset light and a natural cinematic atmosphere.'],
+                    ['Nature', 'A lush green garden with soft morning sunlight, distant trees and a beautifully blurred natural background.'],
+                  ] as const).map(([label,prompt]) => <button key={label} type="button" disabled={backgroundReplaceBusy || backgroundReplaceApplyBusy} onClick={() => {
+                    setBackgroundReplacePrompt(prompt)
+                    if (backgroundReplacePreviewUrlRef.current) {
+                      URL.revokeObjectURL(backgroundReplacePreviewUrlRef.current)
+                      backgroundReplacePreviewUrlRef.current = null
+                      setBackgroundReplacePreviewUrl(null)
+                      setBackgroundReplacePreviewBlob(null)
+                    }
+                    setBackgroundReplaceError('')
+                  }} className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[8px] font-semibold text-slate-300 transition hover:border-emerald-300/40 hover:bg-emerald-500/[0.07] disabled:opacity-40">{label}</button>)}
+                </div>
+                {backgroundReplaceError && <p role="alert" className="rounded-lg border border-rose-300/20 bg-rose-400/[0.06] p-2 text-[9px] leading-4 text-rose-200">{backgroundReplaceError}</p>}
+                {backgroundReplacePreviewBlob ? <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => void applyBackgroundReplacePreview()} disabled={backgroundReplaceApplyBusy || backgroundReplaceBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 px-2 text-[9px] font-bold text-white transition hover:brightness-110 disabled:opacity-50">{backgroundReplaceApplyBusy ? <><span className="h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white"/> Applying…</> : <><Check className="h-3.5 w-3.5"/> Apply background</>}</button>
+                  <button type="button" onClick={resetBackgroundReplace} disabled={backgroundReplaceBusy || backgroundReplaceApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 transition hover:bg-white/[0.06] disabled:opacity-50">Start over</button>
+                </div> : <button type="button" onClick={() => void generateBackgroundReplace()} disabled={backgroundReplaceBusy || backgroundReplaceApplyBusy || backgroundReplacePrompt.trim().length < 3} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 text-[10px] font-bold text-white shadow-lg shadow-emerald-950/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">{backgroundReplaceBusy ? <><span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white"/> Creating background…</> : <><ImagePlus className="h-4 w-4"/> Replace background</>}</button>}
+              </div>
+            </> : selectedElement?.kind === 'video' ? <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><Video className="mx-auto h-6 w-6 text-slate-500"/><p className="mt-2 text-[10px] font-semibold text-slate-200">Image element required</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Background Replace works with still photos and image overlays. Select an image element to create a new background.</p></div> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><ImagePlus className="mx-auto h-6 w-6 text-slate-500"/><p className="mt-2 text-[10px] font-semibold text-slate-200">Select an image element</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Choose a photo or transparent PNG on the canvas or timeline first.</p></div>}
+          </div>}
+
           {activePanel === 'ai-edit' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
             <div className="mb-3 flex shrink-0 items-center gap-2">
               <button type="button" onClick={() => setActivePanel('edit-tools')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Tools"><ArrowLeft className="h-4 w-4" /></button>
