@@ -38,6 +38,65 @@ const FACE_LANDMARKER_MODEL = 'https://storage.googleapis.com/mediapipe-models/f
 const SELFIE_MULTICLASS_MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite'
 const MAX_FACE_RETOUCH_PIXELS = 9_437_184
 
+type MediaPipeModule = typeof import('@mediapipe/tasks-vision')
+type FaceRetouchRuntime = {
+  mediapipe: MediaPipeModule
+  landmarker: import('@mediapipe/tasks-vision').FaceLandmarker
+  segmenter: import('@mediapipe/tasks-vision').ImageSegmenter
+}
+let faceRetouchRuntimePromise: Promise<FaceRetouchRuntime> | null = null
+
+async function createFaceRetouchRuntime(): Promise<FaceRetouchRuntime> {
+  const mediapipe = await import('@mediapipe/tasks-vision')
+  const vision = await mediapipe.FilesetResolver.forVisionTasks(VISION_WASM_URL)
+  let landmarker: FaceRetouchRuntime['landmarker'] | null = null
+  let segmenter: FaceRetouchRuntime['segmenter'] | null = null
+
+  const createTasks = async (delegate: 'GPU' | 'CPU') => {
+    landmarker = await mediapipe.FaceLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: FACE_LANDMARKER_MODEL, delegate },
+      runningMode: 'IMAGE',
+      numFaces: 8,
+      minFaceDetectionConfidence: 0.45,
+      minFacePresenceConfidence: 0.45,
+    })
+    segmenter = await mediapipe.ImageSegmenter.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: SELFIE_MULTICLASS_MODEL, delegate },
+      runningMode: 'IMAGE',
+      outputCategoryMask: true,
+      outputConfidenceMasks: false,
+    })
+  }
+
+  try {
+    try {
+      await createTasks('GPU')
+    } catch {
+      landmarker?.close()
+      segmenter?.close()
+      landmarker = null
+      segmenter = null
+      await createTasks('CPU')
+    }
+    if (!landmarker || !segmenter) throw new Error('The local face-retouch models could not be initialized.')
+    return { mediapipe, landmarker, segmenter }
+  } catch (error) {
+    landmarker?.close()
+    segmenter?.close()
+    throw error
+  }
+}
+
+async function getFaceRetouchRuntime(): Promise<FaceRetouchRuntime> {
+  if (!faceRetouchRuntimePromise) {
+    faceRetouchRuntimePromise = createFaceRetouchRuntime().catch(error => {
+      faceRetouchRuntimePromise = null
+      throw error
+    })
+  }
+  return faceRetouchRuntimePromise
+}
+
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value))
 }
@@ -311,55 +370,24 @@ export async function analyzeFaceRetouchImage(source: Blob): Promise<FaceRetouch
   if (!source.type.startsWith('image/')) throw new Error('Face Retouch supports photo and image elements only.')
   if (source.size > 20 * 1024 * 1024) throw new Error('Face Retouch supports images up to 20 MB.')
   const bitmap = await createImageBitmap(source)
-  const width = bitmap.width, height = bitmap.height
-  if (width < 96 || height < 96 || width * height > MAX_FACE_RETOUCH_PIXELS) {
-    bitmap.close()
-    throw new Error('Use a photo with at least 96 pixels per side and no more than 9.4 megapixels.')
-  }
-
-  const mediapipe = await import('@mediapipe/tasks-vision')
-  const vision = await mediapipe.FilesetResolver.forVisionTasks(VISION_WASM_URL)
-  let landmarker: InstanceType<typeof mediapipe.FaceLandmarker> | null = null
-  let segmenter: InstanceType<typeof mediapipe.ImageSegmenter> | null = null
-
-  const createTasks = async (delegate: 'GPU' | 'CPU') => {
-    landmarker = await mediapipe.FaceLandmarker.createFromOptions(vision, {
-      baseOptions: { modelAssetPath: FACE_LANDMARKER_MODEL, delegate },
-      runningMode: 'IMAGE',
-      numFaces: 8,
-      minFaceDetectionConfidence: 0.45,
-      minFacePresenceConfidence: 0.45,
-    })
-    segmenter = await mediapipe.ImageSegmenter.createFromOptions(vision, {
-      baseOptions: { modelAssetPath: SELFIE_MULTICLASS_MODEL, delegate },
-      runningMode: 'IMAGE',
-      outputCategoryMask: true,
-      outputConfidenceMasks: false,
-    })
-  }
-
   try {
-    try {
-      await createTasks('GPU')
-    } catch {
-      landmarker?.close()
-      segmenter?.close()
-      landmarker = null
-      segmenter = null
-      await createTasks('CPU')
+    const width = bitmap.width, height = bitmap.height
+    if (width < 96 || height < 96 || width * height > MAX_FACE_RETOUCH_PIXELS) {
+      throw new Error('Use a photo with at least 96 pixels per side and no more than 9.4 megapixels.')
     }
 
-    const faceResult = landmarker.detect(bitmap)
+    const runtime = await getFaceRetouchRuntime()
+    const faceResult = runtime.landmarker.detect(bitmap)
     const faces = (faceResult.faceLandmarks || []) as Point[][]
     if (!faces.length) throw new Error('No clear human face was detected. Use a front-facing photo with the face clearly visible.')
 
-    const segmentation = segmenter.segment(bitmap)
+    const segmentation = runtime.segmenter.segment(bitmap)
     const categoryMask = segmentation.categoryMask
     if (!categoryMask) throw new Error('Could not identify hair and face-skin regions in this photo.')
     const categories = new Uint8Array(categoryMask.getAsUint8Array())
     const categoryWidth = categoryMask.width
     const categoryHeight = categoryMask.height
-    const labels = segmenter.getLabels().map(label => label.toLowerCase().replace(/[_\s]/g, '-'))
+    const labels = runtime.segmenter.getLabels().map(label => label.toLowerCase().replace(/[_\\s]/g, '-'))
     const hairIndex = labels.findIndex(label => label.includes('hair'))
     const skinIndex = labels.findIndex(label => label.includes('face-skin'))
     if (hairIndex < 0 || skinIndex < 0) {
@@ -367,12 +395,14 @@ export async function analyzeFaceRetouchImage(source: Blob): Promise<FaceRetouch
       throw new Error('The face-part model did not return hair and face-skin labels. Please reload and try again.')
     }
 
-    const eyeLoops = [
-      ...traceLandmarkLoops(mediapipe.FaceLandmarker.FACE_LANDMARKS_LEFT_IRIS),
-      ...traceLandmarkLoops(mediapipe.FaceLandmarker.FACE_LANDMARKS_RIGHT_IRIS),
+    const irisLoops = [
+      ...traceLandmarkLoops(runtime.mediapipe.FaceLandmarker.FACE_LANDMARKS_LEFT_IRIS),
+      ...traceLandmarkLoops(runtime.mediapipe.FaceLandmarker.FACE_LANDMARKS_RIGHT_IRIS),
     ]
-    const lipLoops = traceLandmarkLoops(mediapipe.FaceLandmarker.FACE_LANDMARKS_LIPS)
-    const eyesRaw = createPolygonMask(width, height, faces, eyeLoops, 0, 1.08)
+    const lipLoops = traceLandmarkLoops(runtime.mediapipe.FaceLandmarker.FACE_LANDMARKS_LIPS)
+    const eyesRaw = createPolygonMask(width, height, faces, irisLoops, 0, 1.08)
+    const pupilsRaw = createPolygonMask(width, height, faces, irisLoops, 0, 0.3)
+    excludeMask(eyesRaw, pupilsRaw)
     const lipsRaw = createPolygonMask(width, height, faces, lipLoops, 0, 1)
     const eyeMask = featherBinaryMask(eyesRaw, width, height, Math.max(0.7, Math.min(2, width / 1200)))
     const lipMask = featherBinaryMask(lipsRaw, width, height, Math.max(0.8, Math.min(2, width / 1000)))
@@ -393,12 +423,9 @@ export async function analyzeFaceRetouchImage(source: Blob): Promise<FaceRetouch
       lipMask,
     }
   } finally {
-    landmarker?.close()
-    segmenter?.close()
     bitmap.close()
   }
 }
-
 export async function renderFaceRetouchPreview(
   source: Blob,
   analysis: FaceRetouchAnalysis,
