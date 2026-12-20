@@ -387,7 +387,7 @@ export async function analyzeFaceRetouchImage(source: Blob): Promise<FaceRetouch
     const categories = new Uint8Array(categoryMask.getAsUint8Array())
     const categoryWidth = categoryMask.width
     const categoryHeight = categoryMask.height
-    const labels = runtime.segmenter.getLabels().map(label => label.toLowerCase().replace(/[_\\s]/g, '-'))
+    const labels = runtime.segmenter.getLabels().map(label => label.toLowerCase().replace(/[_\s]/g, '-'))
     const hairIndex = labels.findIndex(label => label.includes('hair'))
     const skinIndex = labels.findIndex(label => label.includes('face-skin'))
     if (hairIndex < 0 || skinIndex < 0) {
