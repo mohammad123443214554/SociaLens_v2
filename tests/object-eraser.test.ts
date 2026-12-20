@@ -11,6 +11,7 @@ import { BRIA_BACKGROUND_MODEL, BRIA_BACKGROUND_REMOVE_PATH, BRIA_STATUS_PATH, g
 import { BRIA_AI_EDIT_BASE_URL, BRIA_AI_EDIT_PATH, BRIA_AI_EDIT_STATUS_PATH, getBriaAiEditJobError, getBriaAiEditRequestId, getBriaAiEditResultUrl, getBriaAiEditStatus, mapBriaAiEditError, readBriaAiEditPngDimensions } from '../lib/studio/bria-ai-edit.ts'
 import { BRIA_UPSCALE_EXACT_PATH, BRIA_UPSCALE_FACTOR, BRIA_UPSCALE_INPUT_SHARPNESS, BRIA_UPSCALE_MAX_OUTPUT_PIXELS } from '../lib/studio/bria-upscale-exact.ts'
 import { briaMaskToAlphaPixels } from '../lib/studio/ai-blur-mask.ts'
+import { applyFaceRetouchColor, applyFaceRetouchSkinBrightening } from '../lib/studio/face-retouch.ts'
 
 
 
@@ -246,4 +247,40 @@ test('Bria mask conversion preserves antialiased edges and source transparency',
 
 test('Bria mask conversion rejects incomplete RGBA pixel data', () => {
   assert.throws(() => briaMaskToAlphaPixels(Uint8ClampedArray.from([0, 0, 0])), RangeError)
+})
+
+test('Face Retouch leaves pixels untouched when the feature is disabled or outside its mask', () => {
+  const original = Uint8ClampedArray.from([120, 90, 70, 255, 80, 80, 80, 255])
+  const pixels = new Uint8ClampedArray(original)
+  applyFaceRetouchColor(pixels, Uint8Array.from([0, 255]), '#3f8bd6', 0, 'natural')
+  applyFaceRetouchSkinBrightening(pixels, Uint8Array.from([0, 0]), 100)
+  assert.deepEqual(Array.from(pixels), Array.from(original))
+})
+
+test('Face Retouch eye and lip colour changes hue while preserving alpha and natural luminance', () => {
+  const pixels = Uint8ClampedArray.from([120, 120, 120, 255])
+  applyFaceRetouchColor(pixels, Uint8Array.from([255]), '#3f8bd6', 100, 'natural')
+  assert.ok(pixels[2] > pixels[0], 'blue iris tint should shift the blue channel above red')
+  assert.equal(pixels[3], 255, 'the original alpha channel must remain unchanged')
+  assert.ok(Math.abs(pixels[0] + pixels[1] + pixels[2] - 360) < 110, 'source lightness should remain recognizable')
+})
+
+test('Face Retouch black and white hair colours retain tonal detail without flattening the mask', () => {
+  const darkHair = Uint8ClampedArray.from([170, 120, 80, 255])
+  const lightHair = Uint8ClampedArray.from([70, 70, 70, 255])
+  applyFaceRetouchColor(darkHair, Uint8Array.from([255]), '#201b19', 100, 'hair')
+  applyFaceRetouchColor(lightHair, Uint8Array.from([255]), '#e6e0d6', 100, 'hair')
+  assert.ok(darkHair[0] < 170 && darkHair[1] < 120 && darkHair[2] < 80)
+  assert.ok(lightHair[0] > 70 && lightHair[1] > 70 && lightHair[2] > 70)
+  assert.equal(darkHair[3], 255)
+  assert.equal(lightHair[3], 255)
+})
+
+test('Face Retouch skin brightening lifts luminance gently and preserves transparency', () => {
+  const pixels = Uint8ClampedArray.from([120, 86, 74, 128])
+  const before = (pixels[0] + pixels[1] + pixels[2]) / 3
+  applyFaceRetouchSkinBrightening(pixels, Uint8Array.from([255]), 100)
+  const after = (pixels[0] + pixels[1] + pixels[2]) / 3
+  assert.ok(after > before)
+  assert.equal(pixels[3], 128)
 })
