@@ -12,6 +12,7 @@ import { BRIA_AI_EDIT_BASE_URL, BRIA_AI_EDIT_PATH, BRIA_AI_EDIT_STATUS_PATH, get
 import { BRIA_UPSCALE_EXACT_PATH, BRIA_UPSCALE_FACTOR, BRIA_UPSCALE_INPUT_SHARPNESS, BRIA_UPSCALE_MAX_OUTPUT_PIXELS } from '../lib/studio/bria-upscale-exact.ts'
 import { briaMaskToAlphaPixels } from '../lib/studio/ai-blur-mask.ts'
 import { applyFaceRetouchColor, applyFaceRetouchSkinBrightening } from '../lib/studio/face-retouch.ts'
+import { BRIA_BACKGROUND_REPLACE_MAX_PROMPT_LENGTH, BRIA_BACKGROUND_REPLACE_MODE, BRIA_BACKGROUND_REPLACE_PATH, buildBriaBackgroundReplacePrompt } from '../lib/studio/bria-background-replace.ts'
 
 
 
@@ -283,4 +284,26 @@ test('Face Retouch skin brightening lifts luminance gently and preserves transpa
   const after = (pixels[0] + pixels[1] + pixels[2]) / 3
   assert.ok(after > before)
   assert.equal(pixels[3], 128)
+})
+
+test('Bria Background Replace uses the dedicated v2 endpoint and subject-preserving Fibo2 mode', () => {
+  assert.equal(BRIA_BACKGROUND_REPLACE_PATH, '/v2/image/edit/replace_background')
+  assert.equal(BRIA_BACKGROUND_REPLACE_MODE, 'fibo2')
+})
+
+test('Background Replace art direction keeps foreground identity, pose, clothing and original framing', () => {
+  const prompt = buildBriaBackgroundReplacePrompt('A quiet beach at golden hour with gentle waves')
+  assert.match(prompt, /Replace only the background/)
+  assert.match(prompt, /face and facial features/)
+  assert.match(prompt, /pose, hands, clothing/)
+  assert.match(prompt, /Do not beautify, restyle, regenerate/)
+  assert.match(prompt, /original image aspect ratio, composition, camera framing and output dimensions/)
+  assert.match(prompt, /A quiet beach at golden hour with gentle waves/)
+})
+
+test('Background Replace normalizes prompt whitespace and enforces safe prompt length', () => {
+  const prompt = buildBriaBackgroundReplacePrompt('  Modern   office  with   warm daylight  ')
+  assert.match(prompt, /Modern office with warm daylight/)
+  assert.throws(() => buildBriaBackgroundReplacePrompt('  '), RangeError)
+  assert.throws(() => buildBriaBackgroundReplacePrompt('x'.repeat(BRIA_BACKGROUND_REPLACE_MAX_PROMPT_LENGTH + 1)), RangeError)
 })
