@@ -25,6 +25,7 @@ import { ARTISTIC_ADVANCED_ANIMATIONS } from '@/lib/studio/artistic-advanced-ani
 import { extractStudioImagePalette, createStudioRecoloredCanvas, STUDIO_REPLACEMENT_SWATCHES, type StudioColorReplacement } from '@/lib/studio/color-replacement'
 import { getObjectEraserBrushRegionKey } from '@/lib/studio/object-eraser-selection'
 import { briaMaskToAlphaPixels } from '@/lib/studio/ai-blur-mask'
+import { analyzeFaceRetouchImage, renderFaceRetouchPreview, FACE_RETOUCH_DEFAULTS, type FaceRetouchAnalysis, type FaceRetouchSettings } from '@/lib/studio/face-retouch'
 import { STUDIO_FRAME_DURATION_SECONDS, STUDIO_FRAME_RATE, quantizeStudioTime, studioFrameTimeFromElapsedMs, canAdvanceStudioAudio, lastStudioFrameBeforeEnd, keepStudioTimeMonotonic, studioPlaybackTimeFromElapsedMs, studioPlaybackStartTime } from '@/lib/studio/frame-clock'
 
 const STUDIO_TEXT_ANIMATIONS = [...BASIC_ENTRANCE_ANIMATIONS, ...EXIT_ANIMATIONS, ...BOUNCE_ELASTIC_ANIMATIONS, ...ROTATION_3D_ANIMATIONS, ...TYPING_CHARACTER_ANIMATIONS, ...WORD_LINE_ANIMATIONS, ...WIPE_MASK_REVEAL_ANIMATIONS, ...LOOP_CONTINUOUS_ANIMATIONS, ...MOTION_DYNAMIC_ANIMATIONS, ...CINEMATIC_LIGHT_ANIMATIONS, ...DIGITAL_CREATIVE_ANIMATIONS, ...ARTISTIC_ADVANCED_ANIMATIONS]
@@ -33,7 +34,7 @@ import {
   ArrowLeft, AudioLines, Check, Clapperboard, Undo2, Redo2, Download, SlidersHorizontal, Crop, Blend, FlipHorizontal, FlipVertical,
   Bold, CaseUpper, ChevronDown, Copy, FolderOpen, ImagePlus, Italic, List, ListOrdered, Music2,
   Eraser, ImageMinus, ScanSearch, Palette, Pause, Play, Plus, Search, Sparkles, Strikethrough, Trash2, Type, Underline, Video, Move,
-  Volume2, VolumeX, WandSparkles, X
+  Volume2, VolumeX, WandSparkles, ScanFace, X
 } from 'lucide-react'
 
 function StudioEnhanceIcon({ className = 'h-6 w-6' }: { className?: string }) {
@@ -660,13 +661,26 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [exporting, setExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [saveStatus, setSaveStatus] = useState('Loading project…')
-  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'enhance' | 'blur' | 'ai-blur'>('media')
+  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'enhance' | 'blur' | 'ai-blur' | 'face-retouch'>('media')
   const [backgroundEraserReturnPanel, setBackgroundEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [objectEraserReturnPanel, setObjectEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [blurReturnPanel, setBlurReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
   const [aiBlurReturnPanel, setAiBlurReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
   const [aiBlurBrushSize, setAiBlurBrushSize] = useState(42)
   const [aiBlurIntensity, setAiBlurIntensity] = useState(55)
+  const [faceRetouchReturnPanel, setFaceRetouchReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
+  const [faceRetouchSettings, setFaceRetouchSettings] = useState<FaceRetouchSettings>(FACE_RETOUCH_DEFAULTS)
+  const [faceRetouchAnalysis, setFaceRetouchAnalysis] = useState<FaceRetouchAnalysis | null>(null)
+  const [faceRetouchBusy, setFaceRetouchBusy] = useState(false)
+  const [faceRetouchRendering, setFaceRetouchRendering] = useState(false)
+  const [faceRetouchApplyBusy, setFaceRetouchApplyBusy] = useState(false)
+  const [faceRetouchError, setFaceRetouchError] = useState('')
+  const [faceRetouchPreviewUrl, setFaceRetouchPreviewUrl] = useState<string | null>(null)
+  const [faceRetouchPreviewBlob, setFaceRetouchPreviewBlob] = useState<Blob | null>(null)
+  const faceRetouchPreviewUrlRef = useRef<string | null>(null)
+  const faceRetouchSourceBlobRef = useRef<Blob | null>(null)
+  const faceRetouchDetectRequestRef = useRef(0)
+  const faceRetouchRenderRequestRef = useRef(0)
   const [aiBlurPoints, setAiBlurPoints] = useState<number[][]>([])
   const [aiBlurCursorPoint, setAiBlurCursorPoint] = useState<[number, number] | null>(null)
   const [aiBlurDrawing, setAiBlurDrawing] = useState(false)
@@ -804,7 +818,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   // Object and background detection are deferred until the user explicitly starts them.
   // Opening either panel only loads the selected photo locally.
   useEffect(() => {
-    if ((activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'blur' || activePanel === 'ai-blur') && selectedElement?.kind === 'image' && !objectEraserBusy && !objectEraserImageSize && !objectEraserError) {
+    if ((activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'blur' || activePanel === 'ai-blur' || activePanel === 'face-retouch') && selectedElement?.kind === 'image' && !objectEraserBusy && !objectEraserImageSize && !objectEraserError) {
       void loadObjectEraserImage(selectedElement)
     }
   }, [activePanel, selectedElementId, objectEraserImageSize, objectEraserBusy, objectEraserError, loadObjectEraserImage])
@@ -1389,6 +1403,122 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   useEffect(() => {
     clearAiBlurPreview(); setAiBlurPoints([]); setAiBlurError(''); setAiBlurCursorPoint(null)
   }, [selectedElement?.id, selectedElement?.url])
+
+  const clearFaceRetouchPreview = () => {
+    faceRetouchRenderRequestRef.current += 1
+    if (faceRetouchPreviewUrlRef.current) URL.revokeObjectURL(faceRetouchPreviewUrlRef.current)
+    faceRetouchPreviewUrlRef.current = null
+    setFaceRetouchPreviewUrl(null)
+    setFaceRetouchPreviewBlob(null)
+    setFaceRetouchRendering(false)
+  }
+
+  const openFaceRetouch = (returnPanel: 'edit' | 'edit-tools') => {
+    setFaceRetouchReturnPanel(returnPanel)
+    setFaceRetouchSettings(FACE_RETOUCH_DEFAULTS)
+    setFaceRetouchAnalysis(null)
+    faceRetouchSourceBlobRef.current = null
+    setFaceRetouchError('')
+    clearFaceRetouchPreview()
+    setActivePanel('face-retouch')
+  }
+
+  const detectFaceRetouch = async () => {
+    const target = selectedElement
+    const sourceFile = objectEraserSourceFileRef.current
+    if (!target || target.kind !== 'image' || !sourceFile || !objectEraserImageSize || faceRetouchBusy) {
+      setFaceRetouchError('Select a photo element and wait for its preview to load first.')
+      return
+    }
+    const requestId = ++faceRetouchDetectRequestRef.current
+    setFaceRetouchBusy(true)
+    setFaceRetouchError('')
+    clearFaceRetouchPreview()
+    try {
+      const analysis = await analyzeFaceRetouchImage(sourceFile)
+      if (requestId !== faceRetouchDetectRequestRef.current || selectedElementId !== target.id) return
+      faceRetouchSourceBlobRef.current = sourceFile
+      setFaceRetouchSettings(FACE_RETOUCH_DEFAULTS)
+      setFaceRetouchAnalysis(analysis)
+      setFaceRetouchError('')
+    } catch (error) {
+      if (requestId === faceRetouchDetectRequestRef.current) {
+        setFaceRetouchAnalysis(null)
+        faceRetouchSourceBlobRef.current = null
+        setFaceRetouchError(error instanceof Error ? error.message : 'Could not detect the face in this photo.')
+      }
+    } finally {
+      if (requestId === faceRetouchDetectRequestRef.current) setFaceRetouchBusy(false)
+    }
+  }
+
+  const applyFaceRetouchPreview = async () => {
+    const target = selectedElement
+    const preview = faceRetouchPreviewBlob
+    if (!target || target.kind !== 'image' || !preview || faceRetouchApplyBusy) return
+    setFaceRetouchApplyBusy(true)
+    setFaceRetouchError('')
+    try {
+      const file = new File([preview], (target.name.replace(/\\.[^.]+$/, '') || 'studio-image') + '-face-retouched.png', { type: 'image/png' })
+      const storagePath = await uploadStudioAsset(projectId, file)
+      const url = await createStudioAssetUrl(storagePath)
+      setElements(items => items.map(item => item.id === target.id ? { ...item, url, storagePath, name: file.name, fileSize: file.size } : item))
+      setNotice('Face Retouch applied. The edited photo is saved in your Studio project and will be included in video export.')
+      faceRetouchDetectRequestRef.current += 1
+      faceRetouchSourceBlobRef.current = null
+      setFaceRetouchAnalysis(null)
+      clearFaceRetouchPreview()
+      objectEraserSourceFileRef.current = null
+      setObjectEraserImageSize(null)
+    } catch (error) {
+      setFaceRetouchError(error instanceof Error ? error.message : 'Could not save the Face Retouch result.')
+    } finally {
+      setFaceRetouchApplyBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!faceRetouchAnalysis || !faceRetouchSourceBlobRef.current) return
+    const requestId = ++faceRetouchRenderRequestRef.current
+    const timer = window.setTimeout(() => {
+      const source = faceRetouchSourceBlobRef.current
+      if (!source) return
+      setFaceRetouchRendering(true)
+      void renderFaceRetouchPreview(source, faceRetouchAnalysis, faceRetouchSettings)
+        .then(blob => {
+          const url = URL.createObjectURL(blob)
+          if (requestId !== faceRetouchRenderRequestRef.current) {
+            URL.revokeObjectURL(url)
+            return
+          }
+          if (faceRetouchPreviewUrlRef.current) URL.revokeObjectURL(faceRetouchPreviewUrlRef.current)
+          faceRetouchPreviewUrlRef.current = url
+          setFaceRetouchPreviewUrl(url)
+          setFaceRetouchPreviewBlob(blob)
+          setFaceRetouchError('')
+        })
+        .catch(error => {
+          if (requestId === faceRetouchRenderRequestRef.current) {
+            setFaceRetouchError(error instanceof Error ? error.message : 'Could not render the Face Retouch preview.')
+          }
+        })
+        .finally(() => {
+          if (requestId === faceRetouchRenderRequestRef.current) setFaceRetouchRendering(false)
+        })
+    }, 150)
+    return () => window.clearTimeout(timer)
+  }, [faceRetouchAnalysis, faceRetouchSettings])
+
+  useEffect(() => {
+    faceRetouchDetectRequestRef.current += 1
+    faceRetouchSourceBlobRef.current = null
+    setFaceRetouchAnalysis(null)
+    setFaceRetouchSettings(FACE_RETOUCH_DEFAULTS)
+    setFaceRetouchError('')
+    clearFaceRetouchPreview()
+  }, [selectedElement?.id, selectedElement?.url])
+
+
 
   useEffect(() => () => { if (aiBlurPreviewUrlRef.current) URL.revokeObjectURL(aiBlurPreviewUrlRef.current) }, [])
 
@@ -3119,10 +3249,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           <div className="mt-auto flex flex-col items-center gap-1 pb-2"><span className="text-[8px] text-slate-600">SOCIALENS</span><span className="h-1 w-1 rounded-full bg-fuchsia-400" /></div>
         </nav>
 
-        <aside className={(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'enhance' || activePanel === 'blur' ? 'fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] top-[calc(58px+env(safe-area-inset-top))] z-[90] flex w-auto overflow-hidden rounded-2xl border border-white/10 shadow-2xl lg:relative lg:inset-auto lg:z-20 lg:w-[260px] lg:rounded-none lg:border-0 lg:shadow-none' : 'hidden w-[260px] lg:flex') + ' shrink-0 flex-col border-r border-white/[0.08] bg-[#0d1020]'}>
+        <aside className={(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'enhance' || activePanel === 'blur' || activePanel === 'ai-blur' || activePanel === 'face-retouch' ? 'fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] top-[calc(58px+env(safe-area-inset-top))] z-[90] flex w-auto overflow-hidden rounded-2xl border border-white/10 shadow-2xl lg:relative lg:inset-auto lg:z-20 lg:w-[260px] lg:rounded-none lg:border-0 lg:shadow-none' : 'hidden w-[260px] lg:flex') + ' shrink-0 flex-col border-r border-white/[0.08] bg-[#0d1020]'}>
           <div className={(activePanel === 'replace' && replaceDedicatedView ? 'hidden ' : '') + 'border-b border-white/[0.07] px-4 py-4'}>
-            <div className="flex items-center justify-between"><h2 className="text-[12px] font-bold text-white">{activePanel === 'media' ? 'Project media' : activePanel === 'text' ? 'Text editor' : activePanel === 'audio' ? 'Audio library' : activePanel === 'effects' ? 'Text effects' : activePanel === 'position' ? 'Text position' : activePanel === 'element-color' ? 'Element colour' : activePanel === 'eraser' ? 'Eraser' : activePanel === 'object-eraser' ? 'Object Eraser' : activePanel === 'background-eraser' ? 'Background Eraser' : activePanel === 'blur' ? 'Blur' : activePanel === 'ai-blur' ? 'AI Blur' : activePanel === 'replace' ? 'Replace element' : activePanel === 'edit' ? 'Edit element' : activePanel === 'edit-tools' ? 'Tools' : activePanel === 'adjust' ? 'Adjust' : activePanel === 'crop' ? 'Crop' : activePanel === 'ai-edit' ? 'Edit with AI' : activePanel === 'enhance' ? 'Enhance' : 'Text animations'}</h2>{activePanel !== 'animation' && activePanel !== 'element-color' && activePanel !== 'eraser' && activePanel !== 'object-eraser' && activePanel !== 'background-eraser' && activePanel !== 'replace' && activePanel !== 'adjust' && activePanel !== 'crop' && activePanel !== 'ai-edit' && activePanel !== 'enhance' && activePanel !== 'blur' && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[9px] text-slate-500">{activePanel === 'media' ? clips.length + ' clips' : activePanel === 'audio' ? (audio ? '1 track' : '0 tracks') : activePanel === 'effects' ? '40 effects' : activePanel === 'position' ? 'PX controls' : ''}</span>}{(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'enhance') && <button type="button" onClick={() => setActivePanel('media')} aria-label="Close element panel" className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 lg:hidden"><X className="h-4 w-4" /></button>}</div>
-            <p className="mt-1 text-[9px] text-slate-500">{activePanel === 'media' ? 'Import and manage your video and photo clips.' : activePanel === 'text' ? 'Edit the text currently shown on your canvas.' : activePanel === 'audio' ? 'Add a music track and control its volume.' : activePanel === 'animation' ? 'Explore motion families for the selected text layer.' : activePanel === 'position' ? 'Set exact placement and align text to the canvas.' : activePanel === 'element-color' ? 'Choose a colour for the selected canvas element.' : activePanel === 'eraser' ? 'Choose an erasing tool for your selected image element.' : activePanel === 'object-eraser' ? 'Select objects to remove from your image.' : activePanel === 'background-eraser' ? 'Remove the background from your selected photo.' : activePanel === 'replace' ? 'Replace the selected canvas element with a photo or video from your device.' : activePanel === 'edit' ? 'Explore editing tools for your selected element.' : activePanel === 'edit-tools' ? 'Choose a tool to edit your element.' : activePanel === 'adjust' ? 'Fine-tune the appearance of your selected element.' : activePanel === 'crop' ? 'Crop, flip and rotate your image.' : activePanel === 'ai-edit' ? 'Describe an image edit and preview the result before applying it.' : activePanel === 'ai-blur' ? 'Brush an area and let Bria AI blur only that selection.' : 'Style the appearance of your selected text.'}</p>
+            <div className="flex items-center justify-between"><h2 className="text-[12px] font-bold text-white">{activePanel === 'media' ? 'Project media' : activePanel === 'text' ? 'Text editor' : activePanel === 'audio' ? 'Audio library' : activePanel === 'effects' ? 'Text effects' : activePanel === 'position' ? 'Text position' : activePanel === 'element-color' ? 'Element colour' : activePanel === 'eraser' ? 'Eraser' : activePanel === 'object-eraser' ? 'Object Eraser' : activePanel === 'background-eraser' ? 'Background Eraser' : activePanel === 'blur' ? 'Blur' : activePanel === 'ai-blur' ? 'AI Blur' : activePanel === 'face-retouch' ? 'Face Retouch' : activePanel === 'replace' ? 'Replace element' : activePanel === 'edit' ? 'Edit element' : activePanel === 'edit-tools' ? 'Tools' : activePanel === 'adjust' ? 'Adjust' : activePanel === 'crop' ? 'Crop' : activePanel === 'ai-edit' ? 'Edit with AI' : activePanel === 'enhance' ? 'Enhance' : 'Text animations'}</h2>{activePanel !== 'animation' && activePanel !== 'element-color' && activePanel !== 'eraser' && activePanel !== 'object-eraser' && activePanel !== 'background-eraser' && activePanel !== 'replace' && activePanel !== 'adjust' && activePanel !== 'crop' && activePanel !== 'ai-edit' && activePanel !== 'enhance' && activePanel !== 'blur' && activePanel !== 'ai-blur' && activePanel !== 'face-retouch' && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[9px] text-slate-500">{activePanel === 'media' ? clips.length + ' clips' : activePanel === 'audio' ? (audio ? '1 track' : '0 tracks') : activePanel === 'effects' ? '40 effects' : activePanel === 'position' ? 'PX controls' : ''}</span>}{(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'enhance' || activePanel === 'face-retouch') && <button type="button" onClick={() => setActivePanel('media')} aria-label="Close element panel" className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 lg:hidden"><X className="h-4 w-4" /></button>}</div>
+            <p className="mt-1 text-[9px] text-slate-500">{activePanel === 'media' ? 'Import and manage your video and photo clips.' : activePanel === 'text' ? 'Edit the text currently shown on your canvas.' : activePanel === 'audio' ? 'Add a music track and control its volume.' : activePanel === 'animation' ? 'Explore motion families for the selected text layer.' : activePanel === 'position' ? 'Set exact placement and align text to the canvas.' : activePanel === 'element-color' ? 'Choose a colour for the selected canvas element.' : activePanel === 'eraser' ? 'Choose an erasing tool for your selected image element.' : activePanel === 'object-eraser' ? 'Select objects to remove from your image.' : activePanel === 'background-eraser' ? 'Remove the background from your selected photo.' : activePanel === 'replace' ? 'Replace the selected canvas element with a photo or video from your device.' : activePanel === 'edit' ? 'Explore editing tools for your selected element.' : activePanel === 'edit-tools' ? 'Choose a tool to edit your element.' : activePanel === 'adjust' ? 'Fine-tune the appearance of your selected element.' : activePanel === 'crop' ? 'Crop, flip and rotate your image.' : activePanel === 'ai-edit' ? 'Describe an image edit and preview the result before applying it.' : activePanel === 'ai-blur' ? 'Brush an area and let Bria AI blur only that selection.' : activePanel === 'face-retouch' ? 'Retouch eyes, skin, lips and hair naturally on your selected photo.' : 'Style the appearance of your selected text.'}</p>
           </div>
 
           {activePanel === 'element-color' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
@@ -3168,6 +3298,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 <button type="button" onClick={() => { setEnhanceError(''); setActivePanel('enhance') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-cyan-300/30 bg-gradient-to-br from-cyan-400/10 via-violet-500/20 to-fuchsia-500/20"><StudioEnhanceIcon className="h-9 w-9" /></span><span className="text-[10px] font-semibold text-slate-200">Enhance</span></button>
                  <button type="button" onClick={() => { setBlurReturnPanel('edit'); setBlurError(''); setBlurPoints([]); setActivePanel('blur') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-sky-300/30 bg-gradient-to-br from-sky-400/10 via-violet-500/20 to-fuchsia-500/20 text-sky-200"><Blend className="h-6 w-6" /></span><span className="text-[10px] font-semibold text-slate-200">Blur</span></button>
                  <button type="button" onClick={() => { setAiBlurReturnPanel('edit'); setAiBlurError(''); setAiBlurPoints([]); clearAiBlurPreview(); setActivePanel('ai-blur') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><WandSparkles className="h-6 w-6"/></span><span className="text-[10px] font-semibold text-slate-200">AI Blur</span></button>
+                <button type="button" onClick={() => openFaceRetouch('edit')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-rose-300/30 bg-gradient-to-br from-rose-500/15 via-violet-500/20 to-fuchsia-500/20 text-rose-200"><ScanFace className="h-6 w-6"/></span><span className="text-[10px] font-semibold text-slate-200">Face Retouch</span></button>
                 <button type="button" onClick={() => { resetAiEdit(); setActivePanel('ai-edit') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-9 w-9 object-contain" /></span><span className="text-[10px] font-semibold text-slate-200">Edit with AI</span></button>
               </div>
             </section>
@@ -3181,6 +3312,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             <button type="button" onClick={() => { setEnhanceError(''); setActivePanel('enhance') }} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-cyan-300/30 bg-gradient-to-br from-cyan-400/10 to-fuchsia-500/15"><StudioEnhanceIcon className="h-7 w-7" /></span><span className="text-[11px] font-semibold text-white">Enhance</span></button>
              <button type="button" onClick={() => { setBlurReturnPanel('edit-tools'); setBlurError(''); setBlurPoints([]); setActivePanel('blur') }} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-sky-300/40 hover:bg-sky-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-sky-300/30 bg-gradient-to-br from-sky-400/10 to-violet-500/15 text-sky-200"><Blend className="h-5 w-5" /></span><span className="text-[11px] font-semibold text-white">Blur</span></button>
              <button type="button" onClick={() => { setAiBlurReturnPanel('edit-tools'); setAiBlurError(''); setAiBlurPoints([]); clearAiBlurPreview(); setActivePanel('ai-blur') }} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/10 to-fuchsia-500/15 text-fuchsia-200"><WandSparkles className="h-5 w-5"/></span><span className="text-[11px] font-semibold text-white">AI Blur</span></button>
+            <button type="button" onClick={() => openFaceRetouch('edit-tools')} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-rose-300/40 hover:bg-rose-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-rose-300/30 bg-rose-400/10 text-rose-200"><ScanFace className="h-5 w-5" /></span><span className="text-[11px] font-semibold text-white">Face Retouch</span></button>
             <button type="button" onClick={() => { resetAiEdit(); setActivePanel('ai-edit') }} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-7 w-7 object-contain" /></span><span className="text-[11px] font-semibold text-white">Edit with AI</span></button>
           </div>}
           {activePanel === 'adjust' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
@@ -3488,6 +3620,61 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               {aiBlurPreviewBlob ? <div className="grid grid-cols-2 gap-2"><button type="button" onClick={()=>void applyAiBlurPreview()} disabled={aiBlurApplyBusy||aiBlurBusy} className="flex h-10 items-center justify-center rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{aiBlurApplyBusy?'Applying…':'Apply AI Blur'}</button><button type="button" onClick={()=>{clearAiBlurPreview();setAiBlurPoints([])}} disabled={aiBlurApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300">Reset preview</button></div> : <button type="button" onClick={()=>void generateAiBlur()} disabled={!aiBlurPoints.length||aiBlurBusy||objectEraserBusy} className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white disabled:opacity-40">{aiBlurBusy?'Aperonix is blurring…':'Blur selected area'}</button>}
               {!aiBlurPreviewUrl&&<button type="button" onClick={()=>{setAiBlurPoints([]);setAiBlurCursorPoint(null);setAiBlurError('')}} disabled={aiBlurBusy} className="mt-2 w-full rounded-lg border border-white/10 px-3 py-2 text-[9px] text-slate-400">Clear brush selection</button>}
             </section> : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select a photo element to use AI Blur.</div>}
+          </div>}
+
+
+          {activePanel === 'face-retouch' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
+            <button type="button" onClick={() => setActivePanel(faceRetouchReturnPanel)} className="inline-flex w-fit items-center gap-1.5 rounded-lg px-2 py-1.5 text-[9px] font-semibold text-slate-300"><ArrowLeft className="h-3.5 w-3.5"/>{faceRetouchReturnPanel === 'edit' ? 'Back to Edit' : 'Back to Tools'}</button>
+            {selectedElement?.kind === 'image' ? <section className="rounded-xl border border-white/10 bg-black/20 p-3">
+              <div className="mb-3 flex items-center justify-between"><div><h4 className="text-[11px] font-bold text-slate-100">Face Retouch</h4><p className="mt-1 text-[8px] leading-4 text-slate-500">Natural, local retouching. Original facial details are preserved.</p></div><ScanFace className="h-5 w-5 text-rose-200"/></div>
+              <div className="relative mx-auto w-full overflow-hidden rounded-lg border border-white/10 bg-[#080b16]" style={objectEraserImageSize ? {aspectRatio:objectEraserImageSize.width+'/'+objectEraserImageSize.height} : {aspectRatio:'4/3'}}>
+                {faceRetouchPreviewUrl ? <img src={faceRetouchPreviewUrl} alt="Face Retouch preview" className="absolute inset-0 h-full w-full object-fill"/> : objectEraserImageSize ? <img src={objectEraserPreviewUrlRef.current || selectedElement.url} alt="Selected photo for Face Retouch" draggable={false} className="absolute inset-0 h-full w-full select-none object-fill"/> : <div className="flex aspect-[4/3] items-center justify-center text-[9px] text-slate-500">Preparing selected photo…</div>}
+                {(objectEraserBusy || faceRetouchBusy || faceRetouchRendering) && <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#080b16]/65 backdrop-blur-[1px]"><div className="h-10 w-10 animate-spin rounded-full border-2 border-transparent border-t-rose-300 border-r-fuchsia-400"/><span className="text-[9px] font-semibold text-white">{faceRetouchBusy ? 'Detecting facial features…' : faceRetouchRendering ? 'Updating natural preview…' : 'Preparing photo…'}</span></div>}
+              </div>
+              {!faceRetouchAnalysis ? <>
+                <p className="mt-2 text-[8px] leading-4 text-slate-500">Detect faces once. Eye, lip, skin and hair selections are then reused while you adjust the sliders.</p>
+                <button type="button" onClick={() => void detectFaceRetouch()} disabled={!objectEraserImageSize || objectEraserBusy || faceRetouchBusy} className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white disabled:opacity-40">{faceRetouchBusy ? 'Detecting face…' : 'Detect face and start retouching'}</button>
+              </> : <>
+                <div className="mt-2 flex items-center justify-between"><span className="text-[8px] text-emerald-300">{faceRetouchAnalysis.faceCount} face{faceRetouchAnalysis.faceCount === 1 ? '' : 's'} detected</span><button type="button" onClick={() => void detectFaceRetouch()} disabled={faceRetouchBusy || faceRetouchRendering} className="text-[8px] font-semibold text-fuchsia-300 disabled:opacity-40">Redetect</button></div>
+                <section className="mt-3 rounded-lg border border-white/[0.07] bg-white/[0.025] p-3">
+                  <h5 className="mb-2 text-[10px] font-bold text-slate-100">Eye colour</h5>
+                  <div className="grid grid-cols-4 gap-2">
+                    {([{label:'Brown',color:'#70462a'},{label:'Blue',color:'#4b91c6'},{label:'Green',color:'#477b55'},{label:'Hazel',color:'#9a7948'}]).map(item => <button key={item.label} type="button" onClick={() => setFaceRetouchSettings(value => ({...value,eyeColor:item.color}))} className={'flex items-center gap-1.5 rounded-md border px-1.5 py-2 text-[8px] '+(faceRetouchSettings.eyeColor.toLowerCase()===item.color?'border-fuchsia-300/60 bg-fuchsia-500/10 text-white':'border-white/10 text-slate-300')}><span className="h-3 w-3 shrink-0 rounded-full border border-white/20" style={{backgroundColor:item.color}}/>{item.label}</button>)}
+                  </div>
+                  <label className="mt-3 flex items-center justify-between text-[9px] text-slate-300">Custom colour<input aria-label="Custom eye colour" type="color" value={faceRetouchSettings.eyeColor} onChange={event=>setFaceRetouchSettings(value=>({...value,eyeColor:event.target.value}))} className="h-8 w-12 cursor-pointer rounded border border-white/10 bg-transparent p-0.5"/></label>
+                  <label className="mt-3 block text-[9px] text-slate-400">Eye colour intensity · {faceRetouchSettings.eyeIntensity}%<input aria-label="Eye colour intensity" type="range" min="0" max="100" value={faceRetouchSettings.eyeIntensity} onChange={event=>setFaceRetouchSettings(value=>({...value,eyeIntensity:Number(event.target.value)}))} className="mt-2 w-full accent-fuchsia-500"/></label>
+                </section>
+                <section className="mt-2 rounded-lg border border-white/[0.07] bg-white/[0.025] p-3">
+                  <h5 className="mb-3 text-[10px] font-bold text-slate-100">Skin</h5>
+                  <label className="block text-[9px] text-slate-400">Skin smooth · {faceRetouchSettings.skinSmooth}%<input aria-label="Skin smooth" type="range" min="0" max="100" value={faceRetouchSettings.skinSmooth} onChange={event=>setFaceRetouchSettings(value=>({...value,skinSmooth:Number(event.target.value)}))} className="mt-2 w-full accent-fuchsia-500"/></label>
+                  <label className="mt-3 block text-[9px] text-slate-400">Skin brightening · {faceRetouchSettings.skinBrighten}%<input aria-label="Skin brightening" type="range" min="0" max="100" value={faceRetouchSettings.skinBrighten} onChange={event=>setFaceRetouchSettings(value=>({...value,skinBrighten:Number(event.target.value)}))} className="mt-2 w-full accent-fuchsia-500"/></label>
+                  <p className="mt-2 text-[8px] leading-4 text-slate-600">Both effects stay inside the detected face-skin area and avoid the eyes and lips.</p>
+                </section>
+                <section className="mt-2 rounded-lg border border-white/[0.07] bg-white/[0.025] p-3">
+                  <h5 className="mb-2 text-[10px] font-bold text-slate-100">Lip colour</h5>
+                  <div className="grid grid-cols-3 gap-2">
+                    {([{label:'Red',color:'#c8324b'},{label:'Pink',color:'#d66b86'},{label:'Rose',color:'#b84c6c'}]).map(item => <button key={item.label} type="button" onClick={() => setFaceRetouchSettings(value => ({...value,lipColor:item.color}))} className={'flex items-center justify-center gap-1.5 rounded-md border px-1.5 py-2 text-[8px] '+(faceRetouchSettings.lipColor.toLowerCase()===item.color?'border-fuchsia-300/60 bg-fuchsia-500/10 text-white':'border-white/10 text-slate-300')}><span className="h-3 w-3 rounded-full border border-white/20" style={{backgroundColor:item.color}}/>{item.label}</button>)}
+                  </div>
+                  <label className="mt-3 flex items-center justify-between text-[9px] text-slate-300">Custom colour<input aria-label="Custom lip colour" type="color" value={faceRetouchSettings.lipColor} onChange={event=>setFaceRetouchSettings(value=>({...value,lipColor:event.target.value}))} className="h-8 w-12 cursor-pointer rounded border border-white/10 bg-transparent p-0.5"/></label>
+                  <label className="mt-3 block text-[9px] text-slate-400">Lip colour intensity · {faceRetouchSettings.lipIntensity}%<input aria-label="Lip colour intensity" type="range" min="0" max="100" value={faceRetouchSettings.lipIntensity} onChange={event=>setFaceRetouchSettings(value=>({...value,lipIntensity:Number(event.target.value)}))} className="mt-2 w-full accent-fuchsia-500"/></label>
+                </section>
+                <section className="mt-2 rounded-lg border border-white/[0.07] bg-white/[0.025] p-3">
+                  <h5 className="mb-2 text-[10px] font-bold text-slate-100">Hair colour</h5>
+                  <div className="grid grid-cols-4 gap-2">
+                    {([{label:'Black',color:'#201b19'},{label:'White',color:'#e6e0d6'},{label:'Red',color:'#a33b2a'},{label:'Brown',color:'#754b32'}]).map(item => <button key={item.label} type="button" onClick={() => setFaceRetouchSettings(value => ({...value,hairColor:item.color}))} className={'flex flex-col items-center gap-1 rounded-md border px-1 py-2 text-[8px] '+(faceRetouchSettings.hairColor.toLowerCase()===item.color?'border-fuchsia-300/60 bg-fuchsia-500/10 text-white':'border-white/10 text-slate-300')}><span className="h-4 w-4 rounded-full border border-white/20" style={{backgroundColor:item.color}}/>{item.label}</button>)}
+                  </div>
+                  <label className="mt-3 flex items-center justify-between text-[9px] text-slate-300">Custom colour<input aria-label="Custom hair colour" type="color" value={faceRetouchSettings.hairColor} onChange={event=>setFaceRetouchSettings(value=>({...value,hairColor:event.target.value}))} className="h-8 w-12 cursor-pointer rounded border border-white/10 bg-transparent p-0.5"/></label>
+                  <label className="mt-3 block text-[9px] text-slate-400">Hair colour intensity · {faceRetouchSettings.hairIntensity}%<input aria-label="Hair colour intensity" type="range" min="0" max="100" value={faceRetouchSettings.hairIntensity} onChange={event=>setFaceRetouchSettings(value=>({...value,hairIntensity:Number(event.target.value)}))} className="mt-2 w-full accent-fuchsia-500"/></label>
+                </section>
+                {faceRetouchError&&<p role="alert" className="mt-3 rounded-lg border border-amber-300/15 bg-amber-300/[0.06] p-2 text-[9px] leading-4 text-amber-100">{faceRetouchError}</p>}
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button type="button" onClick={()=>void applyFaceRetouchPreview()} disabled={!faceRetouchPreviewBlob||faceRetouchRendering||faceRetouchApplyBusy} className="flex h-10 items-center justify-center rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-40">{faceRetouchApplyBusy?'Saving…':'Apply Face Retouch'}</button>
+                  <button type="button" onClick={()=>{setFaceRetouchSettings(FACE_RETOUCH_DEFAULTS);setFaceRetouchError('')}} disabled={faceRetouchRendering||faceRetouchApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 disabled:opacity-40">Reset preview</button>
+                </div>
+              </>}
+              {faceRetouchError && !faceRetouchAnalysis && <p role="alert" className="mt-2 rounded-lg border border-amber-300/15 bg-amber-300/[0.06] p-2 text-[9px] leading-4 text-amber-100">{faceRetouchError}</p>}
+              <p className="mt-3 text-[8px] leading-4 text-slate-600">Preview first, then apply. Applied retouching is saved into this photo element and included when you export the video.</p>
+            </section> : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select a photo element to use Face Retouch. Video clips are not supported as face-retouch targets yet.</div>}
           </div>}
 
           {activePanel === 'media' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
