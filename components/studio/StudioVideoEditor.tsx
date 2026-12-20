@@ -24,6 +24,7 @@ import { DIGITAL_CREATIVE_ANIMATIONS } from '@/lib/studio/digital-creative-anima
 import { ARTISTIC_ADVANCED_ANIMATIONS } from '@/lib/studio/artistic-advanced-animations'
 import { extractStudioImagePalette, createStudioRecoloredCanvas, STUDIO_REPLACEMENT_SWATCHES, type StudioColorReplacement } from '@/lib/studio/color-replacement'
 import { getObjectEraserBrushRegionKey } from '@/lib/studio/object-eraser-selection'
+import { briaMaskToAlphaPixels } from '@/lib/studio/ai-blur-mask'
 import { STUDIO_FRAME_DURATION_SECONDS, STUDIO_FRAME_RATE, quantizeStudioTime, studioFrameTimeFromElapsedMs, canAdvanceStudioAudio, lastStudioFrameBeforeEnd, keepStudioTimeMonotonic, studioPlaybackTimeFromElapsedMs, studioPlaybackStartTime } from '@/lib/studio/frame-clock'
 
 const STUDIO_TEXT_ANIMATIONS = [...BASIC_ENTRANCE_ANIMATIONS, ...EXIT_ANIMATIONS, ...BOUNCE_ELASTIC_ANIMATIONS, ...ROTATION_3D_ANIMATIONS, ...TYPING_CHARACTER_ANIMATIONS, ...WORD_LINE_ANIMATIONS, ...WIPE_MASK_REVEAL_ANIMATIONS, ...LOOP_CONTINUOUS_ANIMATIONS, ...MOTION_DYNAMIC_ANIMATIONS, ...CINEMATIC_LIGHT_ANIMATIONS, ...DIGITAL_CREATIVE_ANIMATIONS, ...ARTISTIC_ADVANCED_ANIMATIONS]
@@ -1303,6 +1304,21 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         throw new Error('Bria could not find a sufficiently precise object under the brush. Brush more directly over the object (not the surrounding person or background) and try again.')
       }
       const selectedMask = selectedSegment.canvas
+      const selectedMaskContext = selectedMask.getContext('2d', { willReadFrequently: true })
+      if (!selectedMaskContext) throw new Error('Could not read the selected Bria object mask.')
+
+      // Bria returns an RGB black/white mask. Canvas destination-in uses alpha,
+      // not RGB luminance; convert white object pixels to opaque and black
+      // background pixels to transparent before clipping the blur layer.
+      const selectedMaskPixels = selectedMaskContext.getImageData(0, 0, width, height).data
+      const alphaMask = document.createElement('canvas')
+      alphaMask.width = width
+      alphaMask.height = height
+      const alphaMaskContext = alphaMask.getContext('2d')
+      if (!alphaMaskContext) throw new Error('Could not prepare the selected object alpha mask.')
+      const alphaMaskImage = alphaMaskContext.createImageData(width, height)
+      alphaMaskImage.data.set(briaMaskToAlphaPixels(selectedMaskPixels))
+      alphaMaskContext.putImageData(alphaMaskImage, 0, 0)
 
       // The final blur is a deterministic pixel operation, not generative image editing.
       // That guarantees the object cannot be erased, replaced, recoloured or redesigned.
@@ -1322,7 +1338,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       overlayContext.drawImage(blurredCanvas, 0, 0)
       overlayContext.globalCompositeOperation = 'destination-in'
       overlayContext.filter = 'blur(1px)'
-      overlayContext.drawImage(selectedMask, 0, 0)
+      overlayContext.drawImage(alphaMask, 0, 0)
       overlayContext.filter = 'none'
       // Keep the original alpha channel exactly, including transparent PNG edges.
       const sourceAlpha = document.createElement('canvas')
