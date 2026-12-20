@@ -1237,7 +1237,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       const payload = await response.json() as { ok?: boolean; error?: string; masks?: Array<{ id: number; area: number; confidence: number; pngBase64: string }> }
       if (!response.ok || !payload.ok || !Array.isArray(payload.masks)) throw new Error(payload.error || 'Bria could not identify the selected object.')
 
-      const matchedSegments: Array<{ canvas: HTMLCanvasElement; area: number; overlap: number; brushCoverage: number; segmentPrecision: number; diceScore: number }> = []
+      const matchedSegments: Array<{ canvas: HTMLCanvasElement; area: number; overlap: number; brushCoverage: number; segmentPrecision: number; diceScore: number; confidence: number }> = []
       for (const candidate of payload.masks) {
         if (!candidate.pngBase64) continue
         const raw = Uint8Array.from(atob(candidate.pngBase64), char => char.charCodeAt(0))
@@ -1272,21 +1272,33 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           brushCoverage,
           segmentPrecision,
           diceScore,
+          confidence: Number.isFinite(candidate.confidence) ? Math.max(0, Math.min(1, candidate.confidence)) : 0,
         })
       }
 
-      // A tiny overlap is not enough: it can select a whole person or scene when
-      // the user actually brushed a small object (for example, a logo or glasses).
-      // Require the brush to substantially touch the segment, then rank by Dice
-      // overlap so the most specific matching region wins over enclosing regions.
-      const eligibleSegments = matchedSegments
-        .filter(segment => segment.brushCoverage >= 0.35 && segment.segmentPrecision >= 0.025)
-        .sort((a, b) =>
-          b.diceScore - a.diceScore ||
-          b.segmentPrecision - a.segmentPrecision ||
-          a.area - b.area
-        )
-      const selectedSegment = eligibleSegments[0]
+      // A brush is often deliberately wider than a small target (glasses, logos,
+      // jewelry). Requiring 35% of every brush pixel to land inside one segment
+      // rejects valid small-object masks. First prefer a strong intersection;
+      // then use a conservative fallback for narrow objects while still requiring
+      // meaningful coverage of the segment itself.
+      const minimumOverlap = Math.max(12, Math.ceil(brushPixelCount * 0.003))
+      const rankSegments = (items: typeof matchedSegments) => items.sort((a, b) =>
+        b.diceScore - a.diceScore ||
+        b.segmentPrecision - a.segmentPrecision ||
+        b.confidence - a.confidence ||
+        a.area - b.area
+      )
+      const preferredSegments = rankSegments(matchedSegments.filter(segment =>
+        segment.overlap >= minimumOverlap &&
+        segment.brushCoverage >= 0.08 &&
+        segment.segmentPrecision >= 0.04
+      ))
+      const fallbackSegments = rankSegments(matchedSegments.filter(segment =>
+        segment.overlap >= Math.max(16, Math.ceil(brushPixelCount * 0.01)) &&
+        segment.brushCoverage >= 0.01 &&
+        segment.segmentPrecision >= 0.08
+      ))
+      const selectedSegment = preferredSegments[0] || fallbackSegments[0]
       if (!selectedSegment) {
         throw new Error('Bria could not find a sufficiently precise object under the brush. Brush more directly over the object (not the surrounding person or background) and try again.')
       }
