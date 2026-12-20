@@ -207,8 +207,8 @@ export async function POST(request: NextRequest) {
     const candidates: Array<{ id: number; area: number; confidence: number; pngBase64: string }> = []
     let totalBytes = 0
     let nextIndex = 0
-    const workers = Array.from({ length: Math.min(6, masks.length, 48) }, async () => {
-      while (nextIndex < Math.min(masks.length, 48) && !controller.signal.aborted) {
+    const workers = Array.from({ length: Math.min(6, masks.length, 128) }, async () => {
+      while (nextIndex < Math.min(masks.length, 128) && !controller.signal.aborted) {
         const index = nextIndex++
         const item = masks[index]
         if (!isBriaAssetUrl(item?.image_url)) continue
