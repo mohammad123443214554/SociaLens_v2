@@ -186,10 +186,14 @@ export function applyFaceRetouchColor(
     if (mode === 'hair') {
       const extremeTarget = targetLightness < 0.2 || targetLightness > 0.86
       if (extremeTarget) {
+        // Extreme shades need a stronger but still texture-preserving tonal
+        // remap: near-black keeps highlights, while platinum lifts dark strands
+        // without replacing the hair mask with a flat white fill.
+        const tonalBlend = alpha * 0.92
         const adjustedTarget = targetLightness < 0.2
-          ? sourceLightness * 0.48 + 0.025
-          : 0.38 + sourceLightness * 0.62
-        lightness = sourceLightness * (1 - alpha * 0.78) + adjustedTarget * (alpha * 0.78)
+          ? sourceLightness * 0.34 + 0.02
+          : 0.72 + sourceLightness * 0.22
+        lightness = sourceLightness * (1 - tonalBlend) + adjustedTarget * tonalBlend
       }
     }
     const [r, g, b] = hslToRgb(hue, saturation, lightness)
