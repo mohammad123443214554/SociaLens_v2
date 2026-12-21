@@ -3693,7 +3693,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image element first.</div>}
           </div>}
           {activePanel === 'customize-drawing' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
-            <div className="mb-3 flex shrink-0 items-center gap-2"><button type="button" onClick={() => setActivePanel('customize')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Customize"><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Customize your element in Drawing</h3></div>
+            <div className="mb-3 flex shrink-0 items-center gap-2"><button type="button" onClick={() => setActivePanel('customize')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Customize"><ArrowLeft className="h-4 w-4" /></button><h3 className="whitespace-nowrap text-[10px] font-bold tracking-tight text-white">Customize your element in Drawing</h3></div>
             {selectedElement?.kind === 'image' ? <>
               <div className="mb-3 flex shrink-0 flex-col gap-2">
                 <span className="text-[10px] font-semibold text-slate-200">{drawingPreviewUrl ? 'Drawing preview' : 'Selected element'}</span>
