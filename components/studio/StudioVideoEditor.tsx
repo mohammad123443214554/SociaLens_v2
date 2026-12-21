@@ -7,6 +7,7 @@ import { StudioAnimationPanel } from './StudioAnimationPanel'
 import { StudioReplaceAssetBrowser } from './StudioReplaceAssetBrowser'
 import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { StudioAIParticleLoader } from './StudioAIParticleLoader'
+import { createSketchCustomizedAssetName, isSketchCustomizedAssetName } from '@/lib/studio/sketch-customize'
 import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationDefinition, type TextAnimationSettings } from '@/lib/studio/animation-engine'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
 import { EXIT_ANIMATIONS } from '@/lib/studio/exit-animations'
@@ -717,7 +718,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [aiEditPreviewBlob, setAiEditPreviewBlob] = useState<Blob | null>(null)
   const aiEditPreviewUrlRef = useRef<string | null>(null)
   const aiEditRequestRef = useRef(0)
-  const [sketchPrompt, setSketchPrompt] = useState('')
   const [sketchBusy, setSketchBusy] = useState(false)
   const [sketchApplyBusy, setSketchApplyBusy] = useState(false)
   const [sketchError, setSketchError] = useState('')
@@ -1217,6 +1217,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const redoBlurStep=()=>{const next=blurRedoRef.current.pop();if(!next||!selectedElement)return;blurUndoRef.current=[...blurUndoRef.current,{...selectedElement}];setElements(items=>items.map(item=>item.id===next.id?{...next}:item));objectEraserSourceFileRef.current=null;setObjectEraserImageSize(null);setBlurPoints([]);setBlurError('')}
   const resetBlurEdits=()=>{const baseline=blurBaselineRef.current;if(!baseline||!selectedElement){setBlurPoints([]);setBlurError('');return}setElements(items=>items.map(item=>item.id===baseline.id?{...baseline}:item));blurUndoRef.current=[];blurRedoRef.current=[];blurBaselineRef.current=null;setBlurPoints([]);setBlurError('');objectEraserSourceFileRef.current=null;setObjectEraserImageSize(null);setNotice('Blur changes reset to the image state from when Blur was first opened.')}
   const selectedElement = elements.find(item => item.id === selectedElementId) || null
+  const selectedElementIsSketch = selectedElement?.kind === 'image' && isSketchCustomizedAssetName(selectedElement.name)
 
   const clearAiBlurPreview = () => {
     aiBlurRequestRef.current += 1
@@ -1778,12 +1779,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     setSketchPreviewBlob(null)
     setSketchBusy(false)
   }
-  const resetSketchCustomize = () => { clearSketchCustomizePreview(); setSketchPrompt(''); setSketchError('') }
+  const resetSketchCustomize = () => { clearSketchCustomizePreview(); setSketchError('') }
   const generateSketchCustomize = async () => {
     const target = selectedElement
     if (!target || target.kind !== 'image') { setSketchError('Select an image element on the canvas or timeline first.'); return }
     if (!target.storagePath) { setSketchError('This image is not saved in the Studio project yet. Re-import it and try again.'); return }
-    if (sketchPrompt.length > 1200) { setSketchError('Customization details must be 1,200 characters or fewer.'); return }
     const requestId = ++sketchRequestRef.current
     setSketchBusy(true); setSketchError('')
     if (sketchPreviewUrlRef.current) URL.revokeObjectURL(sketchPreviewUrlRef.current)
@@ -1801,7 +1801,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       if (imageWidth < 64 || imageHeight < 64 || imageWidth * imageHeight > 9_437_184) throw new Error('This image size is not supported. Use an image with at least 64 pixels per side and no more than 9.4 megapixels.')
       const form = new FormData()
       form.set('projectId', projectId); form.set('storagePath', target.storagePath); form.set('styleId', 'sketch')
-      form.set('prompt', sketchPrompt.trim()); form.set('imageWidth', String(imageWidth)); form.set('imageHeight', String(imageHeight))
+      form.set('prompt', ''); form.set('imageWidth', String(imageWidth)); form.set('imageHeight', String(imageHeight))
       const response = await fetch('/api/studio/ai-edit', { method: 'POST', credentials: 'same-origin', cache: 'no-store', body: form })
       if (!response.ok) { let payload: { error?: string } | null = null; try { payload = await response.json() as { error?: string } } catch {}; throw new Error(payload?.error || 'Bria could not create the sketch preview. Your original element is unchanged.') }
       const generatedBlob = await response.blob()
@@ -1819,12 +1819,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     if (!target || target.kind !== 'image' || !preview || sketchApplyBusy) return
     setSketchApplyBusy(true); setSketchError('')
     try {
-      const baseName = target.name.replace(/\.[^.]+$/, '') || 'studio-element'
-      const file = new File([preview], baseName + '-sketch.png', { type: 'image/png' })
+      const file = new File([preview], createSketchCustomizedAssetName(target.name), { type: 'image/png' })
       const storagePath = await uploadStudioAsset(projectId, file)
       const url = await createStudioAssetUrl(storagePath)
       setElements(items => items.map(item => item.id === target.id ? { ...item, url, storagePath, name: file.name, fileSize: file.size } : item))
-      clearSketchCustomizePreview(); setSketchPrompt(''); setActivePanel('edit')
+      clearSketchCustomizePreview(); setActivePanel('edit')
       setNotice('Sketch style applied. Original dimensions, transparency and timeline placement are preserved.')
     } catch (cause) { setSketchError(cause instanceof Error ? cause.message : 'Could not apply the sketch result.') }
     finally { setSketchApplyBusy(false) }
@@ -1832,7 +1831,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   useEffect(() => {
     sketchRequestRef.current += 1
     if (sketchPreviewUrlRef.current) URL.revokeObjectURL(sketchPreviewUrlRef.current)
-    sketchPreviewUrlRef.current = null; setSketchPreviewUrl(null); setSketchPreviewBlob(null); setSketchPrompt(''); setSketchError(''); setSketchBusy(false)
+    sketchPreviewUrlRef.current = null; setSketchPreviewUrl(null); setSketchPreviewBlob(null); setSketchError(''); setSketchBusy(false)
   }, [selectedElement?.id, selectedElement?.url])
   useEffect(() => () => { if (sketchPreviewUrlRef.current) URL.revokeObjectURL(sketchPreviewUrlRef.current) }, [])
 
@@ -3549,7 +3548,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             <section className="shrink-0">
               <div className="mb-3 flex items-center justify-between"><h3 className="text-[11px] font-bold text-white">Customize</h3><button type="button" onClick={() => setActivePanel('customize')} className="text-[10px] font-semibold text-fuchsia-300">See more</button></div>
               <div className="flex w-full flex-nowrap items-start gap-2 overflow-x-auto overflow-y-hidden pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <button type="button" onClick={() => { resetSketchCustomize(); setActivePanel('customize-sketch') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]">
+                <button type="button" onClick={() => setActivePanel('customize-sketch')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]">
                   <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#f8f7f2] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><img src="/studio/customize/sketch/sketch-example.png" alt="Sketch style example" className="h-full w-full rounded-full object-cover" /></span>
                   <span className="text-[10px] font-semibold text-slate-200">Sketch</span>
                 </button>
@@ -3573,7 +3572,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           {activePanel === 'customize' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
             <div className="flex items-center gap-2"><button type="button" onClick={() => setActivePanel('edit')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Edit"><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Customize</h3></div>
             <p className="text-[9px] leading-4 text-slate-500">Choose a visual style for your selected image element. More styles can be added here later.</p>
-            {selectedElement?.kind === 'image' ? <button type="button" onClick={() => { resetSketchCustomize(); setActivePanel('customize-sketch') }} className="group w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
+            {selectedElement?.kind === 'image' ? <button type="button" onClick={() => setActivePanel('customize-sketch')} className="group w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
               <div className="flex items-center gap-3">
                 <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#f8f7f2]"><img src="/studio/customize/sketch/sketch-example.png" alt="Sketch style example" className="h-full w-full rounded-full object-cover" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">Sketch</span><span className="mt-1 block text-[9px] text-slate-500">Hand-drawn pencil illustration</span></span>
@@ -3582,20 +3581,29 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </button> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image element first. Video elements are not supported for image style customization.</div>}
           </div>}
           {activePanel === 'customize-sketch' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
-            <div className="mb-3 flex shrink-0 items-center gap-2"><button type="button" onClick={() => setActivePanel('customize')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Customize"><ArrowLeft className="h-4 w-4" /></button><div className="min-w-0"><h3 className="text-[12px] font-bold text-white">Customize your element in Sketch</h3><p className="text-[9px] text-slate-500">Bria AI · style reference guided</p></div></div>
+            <div className="mb-3 flex shrink-0 items-center gap-2"><button type="button" onClick={() => setActivePanel('customize')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Customize"><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Customize your element in Sketch</h3></div>
             {selectedElement?.kind === 'image' ? <>
-              <div className="mb-3 flex shrink-0 flex-col gap-2"><span className="text-[10px] font-semibold text-slate-200">{sketchPreviewUrl ? 'Sketch preview' : 'Selected element'}</span>
-                <div className="relative flex h-44 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[linear-gradient(45deg,#171b2a_25%,transparent_25%),linear-gradient(-45deg,#171b2a_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#171b2a_75%),linear-gradient(-45deg,transparent_75%,#171b2a_75%)] bg-[length:18px_18px] bg-[position:0_0,0_9px,9px_-9px,-9px_0]">
-                  <img src={sketchPreviewUrl || selectedElement.url} alt={sketchPreviewUrl ? 'Sketch style preview' : 'Selected image'} draggable={false} className="relative z-0 max-h-full max-w-full object-contain" />
-                  {sketchBusy && <StudioAIParticleLoader message="Aperonix is sketching your element…" detail="Matching the example style while preserving the original subject and transparency." />}
+              <div className="mb-3 flex shrink-0 flex-col gap-2">
+                <span className="text-[10px] font-semibold text-slate-200">{sketchPreviewUrl ? 'Sketch preview' : 'Selected element'}</span>
+                <div className="relative flex h-64 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[linear-gradient(45deg,#171b2a_25%,transparent_25%),linear-gradient(-45deg,#171b2a_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#171b2a_75%),linear-gradient(-45deg,transparent_75%,#171b2a_75%)] bg-[length:18px_18px] bg-[position:0_0,0_9px,9px_-9px,-9px_0]">
+                  <img src={sketchPreviewUrl || selectedElement.url} alt={sketchPreviewUrl ? 'Sketch preview' : 'Selected image'} draggable={false} className="relative z-0 h-full max-h-full w-full max-w-full object-contain" />
+                  {sketchBusy && <StudioAIParticleLoader message="Aperonix is sketching your element…" />}
                 </div>
-                <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] p-2"><div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#f8f7f2] text-2xl text-slate-700">☕<img src="/studio/customize/sketch/sketch-example.png" alt="Sketch style reference" onError={event => { event.currentTarget.style.display = 'none' }} className="absolute inset-0 h-full w-full object-contain" /></div><div className="min-w-0"><p className="text-[9px] font-semibold text-slate-200">Sketch style reference</p><p className="text-[8px] leading-4 text-slate-500">public/studio/customize/sketch/sketch-example.png</p></div></div>
-                <p className="text-[8px] leading-4 text-slate-500">Your original canvas stays unchanged until you apply the preview. Transparent source backgrounds are preserved and verified.</p>
+                <p className="text-[8px] leading-4 text-slate-500">Your original canvas stays unchanged until you apply the preview.</p>
               </div>
-              <div className="mt-auto flex min-h-0 flex-col gap-2"><label htmlFor="studio-sketch-prompt" className="text-[10px] font-semibold text-slate-200">Customize (optional)</label>
-                <textarea id="studio-sketch-prompt" value={sketchPrompt} onChange={event => { setSketchPrompt(event.target.value); if (sketchPreviewUrlRef.current) { URL.revokeObjectURL(sketchPreviewUrlRef.current); sketchPreviewUrlRef.current = null; setSketchPreviewUrl(null); setSketchPreviewBlob(null) } }} maxLength={1200} rows={2} disabled={sketchBusy || sketchApplyBusy} placeholder="Example: use finer pencil lines and light cross-hatching…" className="min-h-[66px] w-full resize-y rounded-xl border border-white/10 bg-[#080b16] p-3 text-[10px] leading-5 text-white outline-none placeholder:text-slate-600 focus:border-fuchsia-400/50 disabled:opacity-60" />
+              <div className="mt-auto flex min-h-0 flex-col gap-2">
                 {sketchError && <p role="alert" className="rounded-lg border border-rose-300/20 bg-rose-400/[0.06] p-2 text-[9px] leading-4 text-rose-200">{sketchError}</p>}
-                {sketchPreviewBlob ? <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => void applySketchCustomizePreview()} disabled={sketchApplyBusy || sketchBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{sketchApplyBusy ? 'Applying…' : <><Check className="h-3.5 w-3.5" /> Apply</>}</button><button type="button" onClick={resetSketchCustomize} disabled={sketchBusy || sketchApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06] disabled:opacity-50">Reset</button></div> : <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => void generateSketchCustomize()} disabled={sketchBusy || sketchApplyBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{sketchBusy ? 'Aperonix is sketching…' : <><WandSparkles className="h-3.5 w-3.5" /> Customize</>}</button><button type="button" onClick={resetSketchCustomize} disabled={sketchBusy || sketchApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06] disabled:opacity-50">Reset</button></div>}
+                {selectedElementIsSketch ? <div className="flex flex-col gap-2 rounded-xl border border-fuchsia-300/20 bg-fuchsia-500/[0.06] p-3">
+                  <p className="text-[10px] font-semibold text-fuchsia-100">Sketch style already applied</p>
+                  <p className="text-[9px] leading-4 text-slate-400">This saved element is already the Sketch version. It is being reused—Bria will not be called again.</p>
+                  <button type="button" onClick={() => setActivePanel('edit')} className="h-10 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white">Done</button>
+                </div> : sketchPreviewBlob ? <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => void applySketchCustomizePreview()} disabled={sketchApplyBusy || sketchBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{sketchApplyBusy ? 'Applying…' : <><Check className="h-3.5 w-3.5" /> Apply</>}</button>
+                  <button type="button" onClick={resetSketchCustomize} disabled={sketchBusy || sketchApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06] disabled:opacity-50">Reset</button>
+                </div> : <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => void generateSketchCustomize()} disabled={sketchBusy || sketchApplyBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{sketchBusy ? 'Aperonix is sketching…' : <><WandSparkles className="h-3.5 w-3.5" /> Customize</>}</button>
+                  <button type="button" onClick={resetSketchCustomize} disabled={sketchBusy || sketchApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06] disabled:opacity-50">Reset</button>
+                </div>}
               </div>
             </> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image element first.</div>}
           </div>}
