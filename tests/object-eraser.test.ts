@@ -15,8 +15,10 @@ import { applyFaceRetouchColor, applyFaceRetouchSkinBrightening } from '../lib/s
 import { BRIA_BACKGROUND_REPLACE_MAX_PROMPT_LENGTH, BRIA_BACKGROUND_REPLACE_MODE, BRIA_BACKGROUND_REPLACE_PATH, buildBriaBackgroundReplacePrompt } from '../lib/studio/bria-background-replace.ts'
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { buildBriaDrawingCustomizeInstruction } from '../lib/studio/drawing-customize.ts'
+import { buildBriaAnimeCustomizeInstruction } from '../lib/studio/anime-customize.ts'
 import { buildBriaThreeDCustomizeInstruction } from '../lib/studio/three-d-customize.ts'
 import { createThreeDCustomizedAssetName, isThreeDCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
+import { createAnimeCustomizedAssetName, isAnimeCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 
 
 
@@ -373,6 +375,36 @@ test('Bria 3D Customize uses image 2 only as a 3D style reference and preserves 
 
 test('Bria 3D Customize preserves a source background when alpha transparency is not present', () => {
   const instruction = buildBriaThreeDCustomizeInstruction(false)
+  assert.match(instruction, /Preserve the original background content and composition/i)
+  assert.doesNotMatch(instruction, /genuine alpha transparency/i)
+})
+
+test('Anime Customize has an independent saved-result marker and does not collide with other styles', () => {
+  assert.equal(isAnimeCustomizedAssetName('Portrait-anime.png'), true)
+  assert.equal(isAnimeCustomizedAssetName('Portrait-ANIME.PNG'), true)
+  assert.equal(isAnimeCustomizedAssetName('Portrait-sketch.png'), false)
+  assert.equal(isAnimeCustomizedAssetName('Portrait-drawing.png'), false)
+  assert.equal(isAnimeCustomizedAssetName('Portrait-3d.png'), false)
+  assert.equal(isAnimeCustomizedAssetName('Portrait.png'), false)
+  assert.equal(createAnimeCustomizedAssetName('Portrait.png'), 'Portrait-anime.png')
+  assert.equal(createAnimeCustomizedAssetName('Portrait-anime.png'), 'Portrait-anime.png')
+})
+
+test('Bria Anime Customize uses image 2 as a style-only Anime reference and preserves transparency', () => {
+  const instruction = buildBriaAnimeCustomizeInstruction(true)
+  assert.match(instruction, /image 1/i)
+  assert.match(instruction, /image 2 strictly as the visual Anime style reference/i)
+  assert.match(instruction, /Never replace the subject/i)
+  assert.match(instruction, /clean confident line art/i)
+  assert.match(instruction, /controlled cel shading/i)
+  assert.match(instruction, /same width, height, framing and aspect ratio/i)
+  assert.match(instruction, /genuine alpha transparency/i)
+  assert.match(instruction, /Do not add paper, white, black, checkerboard/i)
+  assert.match(instruction, /Do not add text, captions, watermark/i)
+})
+
+test('Bria Anime Customize preserves a source background when alpha transparency is not present', () => {
+  const instruction = buildBriaAnimeCustomizeInstruction(false)
   assert.match(instruction, /Preserve the original background content and composition/i)
   assert.doesNotMatch(instruction, /genuine alpha transparency/i)
 })
