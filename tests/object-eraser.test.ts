@@ -15,6 +15,8 @@ import { applyFaceRetouchColor, applyFaceRetouchSkinBrightening } from '../lib/s
 import { BRIA_BACKGROUND_REPLACE_MAX_PROMPT_LENGTH, BRIA_BACKGROUND_REPLACE_MODE, BRIA_BACKGROUND_REPLACE_PATH, buildBriaBackgroundReplacePrompt } from '../lib/studio/bria-background-replace.ts'
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { buildBriaDrawingCustomizeInstruction } from '../lib/studio/drawing-customize.ts'
+import { buildBriaThreeDCustomizeInstruction } from '../lib/studio/three-d-customize.ts'
+import { createThreeDCustomizedAssetName, isThreeDCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 
 
 
@@ -343,6 +345,34 @@ test('Bria Drawing Customize treats the uploaded image as a style-only reference
 
 test('Bria Drawing Customize keeps a non-transparent source background without inventing a new scene', () => {
   const instruction = buildBriaDrawingCustomizeInstruction(false)
+  assert.match(instruction, /Preserve the original background content and composition/i)
+  assert.doesNotMatch(instruction, /genuine alpha transparency/i)
+})
+
+test('3D Customize has its own saved-result marker and does not collide with Sketch or Drawing', () => {
+  assert.equal(isThreeDCustomizedAssetName('Ray-Ban Portrait-3d.png'), true)
+  assert.equal(isThreeDCustomizedAssetName('Ray-Ban Portrait-3D.PNG'), true)
+  assert.equal(isThreeDCustomizedAssetName('Ray-Ban Portrait-sketch.png'), false)
+  assert.equal(isThreeDCustomizedAssetName('Ray-Ban Portrait-drawing.png'), false)
+  assert.equal(isThreeDCustomizedAssetName('Ray-Ban Portrait.png'), false)
+  assert.equal(createThreeDCustomizedAssetName('Ray-Ban Portrait.png'), 'Ray-Ban Portrait-3d.png')
+  assert.equal(createThreeDCustomizedAssetName('Ray-Ban Portrait-3d.png'), 'Ray-Ban Portrait-3d.png')
+})
+
+test('Bria 3D Customize uses image 2 only as a 3D style reference and preserves transparent output', () => {
+  const instruction = buildBriaThreeDCustomizeInstruction(true)
+  assert.match(instruction, /image 1/i)
+  assert.match(instruction, /image 2 strictly as the visual 3D style reference/i)
+  assert.match(instruction, /Never replace the subject/i)
+  assert.match(instruction, /believable volume, depth/i)
+  assert.match(instruction, /same width, height, framing and aspect ratio/i)
+  assert.match(instruction, /genuine alpha transparency/i)
+  assert.match(instruction, /Do not add a floor, pedestal, environment/i)
+  assert.match(instruction, /Do not add text, captions, watermark/i)
+})
+
+test('Bria 3D Customize preserves a source background when alpha transparency is not present', () => {
+  const instruction = buildBriaThreeDCustomizeInstruction(false)
   assert.match(instruction, /Preserve the original background content and composition/i)
   assert.doesNotMatch(instruction, /genuine alpha transparency/i)
 })
