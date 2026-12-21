@@ -3627,7 +3627,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   <span className="text-[10px] font-semibold text-slate-200">Sketch</span>
                 </button>
                 <button type="button" onClick={() => setActivePanel('customize-drawing')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]">
-                  <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#f8f7f2] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><img src="/studio/customize/drawing/drawing-example.png" alt="Drawing style example" className="h-full w-full rounded-full object-cover" /></span>
+                  <span className="relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><WandSparkles className="absolute h-6 w-6 text-fuchsia-200" /><img src="/studio/customize/drawing/drawing-example.png" alt="Drawing style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
                   <span className="text-[10px] font-semibold text-slate-200">Drawing</span>
                 </button>
               </div>
@@ -3659,7 +3659,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </button>
             <button type="button" onClick={() => setActivePanel('customize-drawing')} className="group mt-2 w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
               <div className="flex items-center gap-3">
-                <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#f8f7f2]"><img src="/studio/customize/drawing/drawing-example.png" alt="Drawing style example" className="h-full w-full rounded-full object-cover" /></span>
+                <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><WandSparkles className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/drawing/drawing-example.png" alt="Drawing style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">Drawing</span><span className="mt-1 block text-[9px] text-slate-500">Hand-made drawing illustration</span></span>
                 <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
               </div>
