@@ -98,7 +98,7 @@ export async function POST(request: NextRequest) {
       pathParts.some(part => !part || part === '.' || part === '..' || part.includes('\\'))) {
     return fail('The selected Studio image does not belong to this project.', 403, 'invalid_asset')
   }
-  if (styleId && styleId !== 'sketch') return fail('This customization style is not available.', 400, 'invalid_style')
+  if (styleId && styleId !== 'sketch' && styleId !== 'drawing') return fail('This customization style is not available.', 400, 'invalid_style')
   if ((!styleId && prompt.length < 3) || (styleId === 'sketch' && prompt.length > 1200) || prompt.length > BRIA_AI_EDIT_MAX_PROMPT_LENGTH) {
     return fail(styleId === 'sketch' ? 'Customization details must be 1,200 characters or fewer.' : 'Enter an AI edit prompt between 3 and 10,000 characters.', 400, 'invalid_prompt')
   }
@@ -140,27 +140,47 @@ export async function POST(request: NextRequest) {
     const preserveTransparentBackground = !userRequestsOpaqueBackground &&
       (sourceHasTransparentBackground || userRequestsTransparentBackground)
 
-    // Sketch Customize sends the selected element as image 1 and the artist's
-    // sketch sample as image 2. Fibo 2 supports multi-reference editing.
+    // Style Customize sends the user's element as image 1 and the selected
+    // style's own uploaded sample as image 2. Fibo 2 supports 1–4 reference images.
     const inputImages = [toBase64(sourceBytes)]
     let instruction = buildBriaAiEditInstruction(prompt, preserveTransparentBackground)
-    if (styleId === 'sketch') {
-      const referenceResponse = await fetch(new URL('/studio/customize/sketch/sketch-example.png', request.url), { cache: 'no-store', signal: controller.signal })
-      if (!referenceResponse.ok) return fail('The Sketch example image is not uploaded yet. Add sketch-example.png to public/studio/customize/sketch/ and retry.', 503, 'style_reference_missing')
+    if (styleId === 'sketch' || styleId === 'drawing') {
+      const styleTitle = styleId === 'drawing' ? 'Drawing' : 'Sketch'
+      const referencePath = styleId === 'drawing'
+        ? '/studio/customize/drawing/drawing-example.png'
+        : '/studio/customize/sketch/sketch-example.png'
+      const referenceResponse = await fetch(new URL(referencePath, request.url), { cache: 'no-store', signal: controller.signal })
+      if (!referenceResponse.ok) {
+        const expectedFile = styleId === 'drawing' ? 'drawing-example.png' : 'sketch-example.png'
+        const expectedFolder = styleId === 'drawing' ? 'public/studio/customize/drawing/' : 'public/studio/customize/sketch/'
+        return fail('The ' + styleTitle + ' example image is not uploaded yet. Add ' + expectedFile + ' to ' + expectedFolder + ' and retry.', 503, 'style_reference_missing')
+      }
       const referenceBytes = new Uint8Array(await referenceResponse.arrayBuffer())
       if (!referenceBytes.length || referenceBytes.length > 10 * 1024 * 1024 || !detectObjectEraserImageType(referenceBytes)) {
-        return fail('The Sketch example must be a valid PNG, JPEG or WebP image up to 10 MB.', 415, 'invalid_style_reference')
+        return fail('The ' + styleTitle + ' example must be a valid PNG, JPEG or WebP image up to 10 MB.', 415, 'invalid_style_reference')
       }
       inputImages.push(toBase64(referenceBytes))
-      instruction = [
-        'Create a faithful hand-drawn pencil sketch version of image 1, using image 2 strictly as the visual style reference.',
-        'Image 1 is the subject and must remain the same object, character, product, silhouette, pose, proportions, orientation, camera view and composition. Do not substitute it with the cup shown in the reference.',
-        'Image 2 defines only the sketch treatment: match its pencil/ink line quality, outline character, shading, hatching, texture, contrast and illustration finish. Do not copy its subject, shape, objects or background.',
-        'Preserve all meaningful details and recognizable identity from image 1. Convert the entire visible subject consistently into the sketch style; do not leave photorealistic patches.',
-        'Keep the output canvas exactly the same width, height, framing and aspect ratio as image 1.',
-        preserveTransparentBackground ? 'Image 1 has a transparent background. Preserve genuine alpha transparency around the complete sketched subject. Do not add paper, white, black, checkerboard or any solid backdrop. Keep all sketch strokes and subject details visible over transparency.' : 'Preserve the original background content and composition; apply the sketch treatment consistently without adding a new background.',
-        prompt ? 'Additional user customization: ' + prompt : 'No additional changes beyond the sketch style transfer.',
-      ].join('\n\n')
+      if (styleId === 'sketch') {
+        instruction = [
+          'Create a faithful hand-drawn pencil sketch version of image 1, using image 2 strictly as the visual style reference.',
+          'Image 1 is the subject and must remain the same object, character, product, silhouette, pose, proportions, orientation, camera view and composition. Do not substitute it with the subject shown in the reference.',
+          'Image 2 defines only the sketch treatment: match its pencil/ink line quality, outline character, shading, hatching, texture, contrast and illustration finish. Do not copy its subject, shape, objects or background.',
+          'Preserve all meaningful details and recognizable identity from image 1. Convert the entire visible subject consistently into the sketch style; do not leave photorealistic patches.',
+          'Keep the output canvas exactly the same width, height, framing and aspect ratio as image 1.',
+          preserveTransparentBackground ? 'Image 1 has a transparent background. Preserve genuine alpha transparency around the complete sketched subject. Do not add paper, white, black, checkerboard or any solid backdrop. Keep all sketch strokes and subject details visible over transparency.' : 'Preserve the original background content and composition; apply the sketch treatment consistently without adding a new background.',
+          'No extra text, watermark, frame, border or additional object.',
+        ].join('\\n\\n')
+      } else {
+        instruction = [
+          'Transform image 1 into a polished hand-made drawing/illustration, using image 2 strictly as the visual Drawing style reference.',
+          'Image 1 is the only subject source. Keep the exact same object, character, product, person, silhouette, pose, proportions, orientation, camera view, crop and composition. Never replace the subject with anything shown in image 2.',
+          'Image 2 defines only the Drawing appearance. Closely follow its drawing medium and visual language: line character, contour weight, colour palette (if present), fill treatment, stroke texture, shading, highlights, detail density and finish. Interpret the reference as a drawing, not as a pencil-only sketch unless the sample itself is pencil drawing.',
+          'Redraw the whole visible subject consistently in the reference Drawing style. Preserve its identity and all important features, but do not leave photorealistic regions or apply a flat colour overlay.',
+          'Keep the output canvas exactly the same width, height, framing and aspect ratio as image 1.',
+          preserveTransparentBackground ? 'Image 1 has a transparent background. Preserve genuine alpha transparency around the complete drawn subject. Do not add paper, white, black, checkerboard, a canvas texture or any solid backdrop. Keep all drawing strokes, fills and subject details visible over transparency.' : 'Preserve the original background content and composition; apply the Drawing treatment without introducing a new scene or backdrop.',
+          'Do not add text, captions, watermark, frame, border, extra objects, characters or decorative elements unless they already exist in image 1.',
+        ].join('\\n\\n')
+      }
     }
     const upstream = await fetch(BRIA_AI_EDIT_BASE_URL + BRIA_AI_EDIT_PATH, {
       method: 'POST',
