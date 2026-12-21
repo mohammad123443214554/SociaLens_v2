@@ -13,6 +13,7 @@ import { BRIA_UPSCALE_EXACT_PATH, BRIA_UPSCALE_FACTOR, BRIA_UPSCALE_INPUT_SHARPN
 import { briaMaskToAlphaPixels } from '../lib/studio/ai-blur-mask.ts'
 import { applyFaceRetouchColor, applyFaceRetouchSkinBrightening } from '../lib/studio/face-retouch.ts'
 import { BRIA_BACKGROUND_REPLACE_MAX_PROMPT_LENGTH, BRIA_BACKGROUND_REPLACE_MODE, BRIA_BACKGROUND_REPLACE_PATH, buildBriaBackgroundReplacePrompt } from '../lib/studio/bria-background-replace.ts'
+import { createSketchCustomizedAssetName, isSketchCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 
 
 
@@ -306,4 +307,13 @@ test('Background Replace normalizes prompt whitespace and enforces safe prompt l
   assert.match(prompt, /Modern office with warm daylight/)
   assert.throws(() => buildBriaBackgroundReplacePrompt('  '), RangeError)
   assert.throws(() => buildBriaBackgroundReplacePrompt('x'.repeat(BRIA_BACKGROUND_REPLACE_MAX_PROMPT_LENGTH + 1)), RangeError)
+})
+
+test('Sketch Customize recognizes an already-applied result and does not add repeated suffixes', () => {
+  assert.equal(isSketchCustomizedAssetName('Ray-Ban Portrait-sketch.png'), true)
+  assert.equal(isSketchCustomizedAssetName('Ray-Ban Portrait-SKETCH.PNG'), true)
+  assert.equal(isSketchCustomizedAssetName('Ray-Ban Portrait.png'), false)
+  assert.equal(isSketchCustomizedAssetName('Ray-Ban Portrait-sketch-copy.png'), false)
+  assert.equal(createSketchCustomizedAssetName('Ray-Ban Portrait.png'), 'Ray-Ban Portrait-sketch.png')
+  assert.equal(createSketchCustomizedAssetName('Ray-Ban Portrait-sketch.png'), 'Ray-Ban Portrait-sketch.png')
 })
