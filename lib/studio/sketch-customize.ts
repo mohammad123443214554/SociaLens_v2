@@ -30,3 +30,14 @@ export function createThreeDCustomizedAssetName(name: string): string {
   const originalName = /-3d$/i.test(baseName) ? baseName : baseName + '-3d'
   return originalName + '.png'
 }
+
+export function isAnimeCustomizedAssetName(name: string): boolean {
+  const baseName = name.replace(/\.[^.]+$/, '')
+  return /-anime$/i.test(baseName)
+}
+
+export function createAnimeCustomizedAssetName(name: string): string {
+  const baseName = name.replace(/\.[^.]+$/, '') || 'studio-element'
+  const originalName = /-anime$/i.test(baseName) ? baseName : baseName + '-anime'
+  return originalName + '.png'
+}
