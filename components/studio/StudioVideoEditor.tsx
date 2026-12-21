@@ -3542,7 +3542,17 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 <button type="button" onClick={() => openFaceRetouch('edit')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><ScanFace className="h-6 w-6"/></span><span className="text-[10px] font-semibold text-slate-200">Face Retouch</span></button>
                 <button type="button" onClick={() => openBackgroundReplace('edit')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><ImagePlus className="h-6 w-6" /></span><span className="text-[10px] font-semibold text-slate-200">Background Replace</span></button>
                 <button type="button" onClick={() => { resetAiEdit(); setActivePanel('ai-edit') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><img src="/images/aperonix-logo.png" alt="" aria-hidden="true" className="h-9 w-9 object-contain" /></span><span className="text-[10px] font-semibold text-slate-200">Edit with AI</span></button>
-                <button type="button" onClick={() => { resetSketchCustomize(); setActivePanel('customize') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]"><span className="flex h-14 w-14 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><WandSparkles className="h-6 w-6" /></span><span className="text-[10px] font-semibold text-slate-200">Customize</span></button>
+
+              </div>
+            </section>
+
+            <section className="shrink-0">
+              <div className="mb-3 flex items-center justify-between"><h3 className="text-[11px] font-bold text-white">Customize</h3><button type="button" onClick={() => setActivePanel('customize')} className="text-[10px] font-semibold text-fuchsia-300">See more</button></div>
+              <div className="flex w-full flex-nowrap items-start gap-2 overflow-x-auto overflow-y-hidden pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <button type="button" onClick={() => { resetSketchCustomize(); setActivePanel('customize-sketch') }} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]">
+                  <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#f8f7f2] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><img src="/studio/customize/sketch/sketch-example.png" alt="Sketch style example" className="h-full w-full rounded-full object-cover" /></span>
+                  <span className="text-[10px] font-semibold text-slate-200">Sketch</span>
+                </button>
               </div>
             </section>
           </div>}
@@ -3563,10 +3573,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           {activePanel === 'customize' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
             <div className="flex items-center gap-2"><button type="button" onClick={() => setActivePanel('edit')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Edit"><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Customize</h3></div>
             <p className="text-[9px] leading-4 text-slate-500">Choose a visual style for your selected image element. More styles can be added here later.</p>
-            {selectedElement?.kind === 'image' ? <button type="button" onClick={() => { resetSketchCustomize(); setActivePanel('customize-sketch') }} className="group w-full overflow-hidden rounded-xl border border-fuchsia-300/30 bg-white/[0.035] p-2 text-left transition hover:border-fuchsia-300/70 hover:bg-fuchsia-500/[0.06]">
-              <div className="relative flex h-36 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#f8f7f2]"><div className="flex h-24 w-24 items-center justify-center rounded-full border-2 border-dashed border-slate-400/60 bg-white"><span className="text-5xl text-slate-700">☕</span><img src="/studio/customize/sketch/sketch-example.png" alt="Sketch style example" onError={event => { event.currentTarget.style.display = 'none' }} className="absolute h-24 w-24 rounded-full object-contain" /></div></div>
-              <div className="mt-2 flex items-center justify-between"><span className="text-[11px] font-bold text-white">Sketch</span><span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span></div>
-              <p className="mt-1 text-[9px] text-slate-500">Hand-drawn pencil illustration</p>
+            {selectedElement?.kind === 'image' ? <button type="button" onClick={() => { resetSketchCustomize(); setActivePanel('customize-sketch') }} className="group w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
+              <div className="flex items-center gap-3">
+                <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#f8f7f2]"><img src="/studio/customize/sketch/sketch-example.png" alt="Sketch style example" className="h-full w-full rounded-full object-cover" /></span>
+                <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">Sketch</span><span className="mt-1 block text-[9px] text-slate-500">Hand-drawn pencil illustration</span></span>
+                <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
+              </div>
             </button> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image element first. Video elements are not supported for image style customization.</div>}
           </div>}
           {activePanel === 'customize-sketch' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
