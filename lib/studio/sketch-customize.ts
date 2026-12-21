@@ -19,3 +19,14 @@ export function createDrawingCustomizedAssetName(name: string): string {
   const originalName = /-drawing$/i.test(baseName) ? baseName : baseName + '-drawing'
   return originalName + '.png'
 }
+
+export function isThreeDCustomizedAssetName(name: string): boolean {
+  const baseName = name.replace(/\.[^.]+$/, '')
+  return /-3d$/i.test(baseName)
+}
+
+export function createThreeDCustomizedAssetName(name: string): string {
+  const baseName = name.replace(/\.[^.]+$/, '') || 'studio-element'
+  const originalName = /-3d$/i.test(baseName) ? baseName : baseName + '-3d'
+  return originalName + '.png'
+}
