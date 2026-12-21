@@ -1819,7 +1819,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     if (!target || target.kind !== 'image' || !preview || sketchApplyBusy) return
     setSketchApplyBusy(true); setSketchError('')
     try {
-      const baseName = target.name.replace(/\\.[^.]+$/, '') || 'studio-element'
+      const baseName = target.name.replace(/\.[^.]+$/, '') || 'studio-element'
       const file = new File([preview], baseName + '-sketch.png', { type: 'image/png' })
       const storagePath = await uploadStudioAsset(projectId, file)
       const url = await createStudioAssetUrl(storagePath)
