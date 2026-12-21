@@ -10,5 +10,5 @@ export function buildBriaThreeDCustomizeInstruction(preserveTransparentBackgroun
       ? 'Image 1 has a transparent background. Preserve genuine alpha transparency around the complete 3D subject. Do not add a floor, pedestal, environment, horizon, paper, white/black/checkerboard background or solid backdrop. Lighting and shadows must remain attached to the subject and must not create an opaque background.'
       : 'Preserve the original background content and composition. Apply the 3D treatment to the subject without inventing a new scene or changing the original backdrop.',
     'Do not add text, captions, watermark, frame, border, logo or decorative elements unless they already exist in image 1.',
-  ].join('\\n\\n')
+  ].join('\n\n')
 }
