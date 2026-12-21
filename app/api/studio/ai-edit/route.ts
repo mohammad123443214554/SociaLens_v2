@@ -88,6 +88,7 @@ export async function POST(request: NextRequest) {
   const projectId = String(form.get('projectId') || '')
   const storagePath = String(form.get('storagePath') || '')
   const prompt = String(form.get('prompt') || '').trim()
+  const styleId = String(form.get('styleId') || '').trim()
   const imageWidth = Number(form.get('imageWidth'))
   const imageHeight = Number(form.get('imageHeight'))
 
@@ -97,6 +98,7 @@ export async function POST(request: NextRequest) {
       pathParts.some(part => !part || part === '.' || part === '..' || part.includes('\\'))) {
     return fail('The selected Studio image does not belong to this project.', 403, 'invalid_asset')
   }
+  if (styleId && styleId !== 'sketch') return fail('This customization style is not available.', 400, 'invalid_style')
   if (prompt.length < 3 || prompt.length > BRIA_AI_EDIT_MAX_PROMPT_LENGTH) {
     return fail('Enter an AI edit prompt between 3 and 10,000 characters.', 400, 'invalid_prompt')
   }
@@ -138,14 +140,34 @@ export async function POST(request: NextRequest) {
     const preserveTransparentBackground = !userRequestsOpaqueBackground &&
       (sourceHasTransparentBackground || userRequestsTransparentBackground)
 
-    // Prompt-only Fibo 2 editing: send the actual selected source image with no mask,
-    // so Bria interprets the requested change using its image understanding.
+    // Sketch Customize sends the selected element as image 1 and the artist's
+    // sketch sample as image 2. Fibo 2 supports multi-reference editing.
+    const inputImages = [toBase64(sourceBytes)]
+    let instruction = buildBriaAiEditInstruction(prompt, preserveTransparentBackground)
+    if (styleId === 'sketch') {
+      const referenceResponse = await fetch(new URL('/studio/customize/sketch/sketch-example.png', request.url), { cache: 'no-store', signal: controller.signal })
+      if (!referenceResponse.ok) return fail('The Sketch example image is not uploaded yet. Add sketch-example.png to public/studio/customize/sketch/ and retry.', 503, 'style_reference_missing')
+      const referenceBytes = new Uint8Array(await referenceResponse.arrayBuffer())
+      if (!referenceBytes.length || referenceBytes.length > 10 * 1024 * 1024 || !detectObjectEraserImageType(referenceBytes)) {
+        return fail('The Sketch example must be a valid PNG, JPEG or WebP image up to 10 MB.', 415, 'invalid_style_reference')
+      }
+      inputImages.push(toBase64(referenceBytes))
+      instruction = [
+        'Create a faithful hand-drawn pencil sketch version of image 1, using image 2 strictly as the visual style reference.',
+        'Image 1 is the subject and must remain the same object, character, product, silhouette, pose, proportions, orientation, camera view and composition. Do not substitute it with the cup shown in the reference.',
+        'Image 2 defines only the sketch treatment: match its pencil/ink line quality, outline character, shading, hatching, texture, contrast and illustration finish. Do not copy its subject, shape, objects or background.',
+        'Preserve all meaningful details and recognizable identity from image 1. Convert the entire visible subject consistently into the sketch style; do not leave photorealistic patches.',
+        'Keep the output canvas exactly the same width, height, framing and aspect ratio as image 1.',
+        preserveTransparentBackground ? 'Image 1 has a transparent background. Preserve genuine alpha transparency around the complete sketched subject. Do not add paper, white, black, checkerboard or any solid backdrop. Keep all sketch strokes and subject details visible over transparency.' : 'Preserve the original background content and composition; apply the sketch treatment consistently without adding a new background.',
+        prompt ? 'Additional user customization: ' + prompt : 'No additional changes beyond the sketch style transfer.',
+      ].join('\\n\\n')
+    }
     const upstream = await fetch(BRIA_AI_EDIT_BASE_URL + BRIA_AI_EDIT_PATH, {
       method: 'POST',
       headers: { api_token: apiToken, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
-        images: [toBase64(sourceBytes)],
-        instruction: buildBriaAiEditInstruction(prompt, preserveTransparentBackground),
+        images: inputImages,
+        instruction,
         sync: false,
       }),
       cache: 'no-store',
