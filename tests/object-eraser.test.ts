@@ -14,6 +14,7 @@ import { briaMaskToAlphaPixels } from '../lib/studio/ai-blur-mask.ts'
 import { applyFaceRetouchColor, applyFaceRetouchSkinBrightening } from '../lib/studio/face-retouch.ts'
 import { BRIA_BACKGROUND_REPLACE_MAX_PROMPT_LENGTH, BRIA_BACKGROUND_REPLACE_MODE, BRIA_BACKGROUND_REPLACE_PATH, buildBriaBackgroundReplacePrompt } from '../lib/studio/bria-background-replace.ts'
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
+import { buildBriaDrawingCustomizeInstruction } from '../lib/studio/drawing-customize.ts'
 
 
 
@@ -326,4 +327,22 @@ test('Drawing Customize recognizes an already-applied result and keeps its own s
   assert.equal(createDrawingCustomizedAssetName('Ray-Ban Portrait.png'), 'Ray-Ban Portrait-drawing.png')
   assert.equal(createDrawingCustomizedAssetName('Ray-Ban Portrait-drawing.png'), 'Ray-Ban Portrait-drawing.png')
   assert.equal(createSketchCustomizedAssetName('Ray-Ban Portrait.png'), 'Ray-Ban Portrait-sketch.png')
+})
+
+test('Bria Drawing Customize treats the uploaded image as a style-only reference and preserves transparent output', () => {
+  const instruction = buildBriaDrawingCustomizeInstruction(true)
+  assert.match(instruction, /image 1/i)
+  assert.match(instruction, /image 2 strictly as the visual Drawing style reference/i)
+  assert.match(instruction, /Never replace the subject/i)
+  assert.match(instruction, /colour palette/i)
+  assert.match(instruction, /genuine alpha transparency/i)
+  assert.match(instruction, /Do not add paper, white, black, checkerboard/i)
+  assert.match(instruction, /same width, height, framing and aspect ratio/i)
+  assert.doesNotMatch(instruction, /hand-drawn pencil sketch version/i)
+})
+
+test('Bria Drawing Customize keeps a non-transparent source background without inventing a new scene', () => {
+  const instruction = buildBriaDrawingCustomizeInstruction(false)
+  assert.match(instruction, /Preserve the original background content and composition/i)
+  assert.doesNotMatch(instruction, /genuine alpha transparency/i)
 })
