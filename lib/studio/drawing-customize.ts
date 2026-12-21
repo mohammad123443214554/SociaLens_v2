@@ -9,5 +9,5 @@ export function buildBriaDrawingCustomizeInstruction(preserveTransparentBackgrou
       ? 'Image 1 has a transparent background. Preserve genuine alpha transparency around the complete drawn subject. Do not add paper, white, black, checkerboard, a canvas texture or any solid backdrop. Keep all drawing strokes, fills and subject details visible over transparency.'
       : 'Preserve the original background content and composition; apply the Drawing treatment without introducing a new scene or backdrop.',
     'Do not add text, captions, watermark, frame, border, extra objects, characters or decorative elements unless they already exist in image 1.',
-  ].join('\\n\\n')
+  ].join('\n\n')
 }
