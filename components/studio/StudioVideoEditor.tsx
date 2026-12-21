@@ -7,7 +7,7 @@ import { StudioAnimationPanel } from './StudioAnimationPanel'
 import { StudioReplaceAssetBrowser } from './StudioReplaceAssetBrowser'
 import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { StudioAIParticleLoader } from './StudioAIParticleLoader'
-import { createSketchCustomizedAssetName, isSketchCustomizedAssetName } from '@/lib/studio/sketch-customize'
+import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName } from '@/lib/studio/sketch-customize'
 import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationDefinition, type TextAnimationSettings } from '@/lib/studio/animation-engine'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
 import { EXIT_ANIMATIONS } from '@/lib/studio/exit-animations'
@@ -663,7 +663,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [exporting, setExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [saveStatus, setSaveStatus] = useState('Loading project…')
-  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'customize' | 'customize-sketch' | 'enhance' | 'blur' | 'ai-blur' | 'face-retouch' | 'background-replace'>('media')
+  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'customize' | 'customize-sketch' | 'customize-drawing' | 'enhance' | 'blur' | 'ai-blur' | 'face-retouch' | 'background-replace'>('media')
   const [backgroundEraserReturnPanel, setBackgroundEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [objectEraserReturnPanel, setObjectEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [blurReturnPanel, setBlurReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
@@ -725,6 +725,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [sketchPreviewBlob, setSketchPreviewBlob] = useState<Blob | null>(null)
   const sketchPreviewUrlRef = useRef<string | null>(null)
   const sketchRequestRef = useRef(0)
+  const [drawingBusy, setDrawingBusy] = useState(false)
+  const [drawingApplyBusy, setDrawingApplyBusy] = useState(false)
+  const [drawingError, setDrawingError] = useState('')
+  const [drawingPreviewUrl, setDrawingPreviewUrl] = useState<string | null>(null)
+  const [drawingPreviewBlob, setDrawingPreviewBlob] = useState<Blob | null>(null)
+  const drawingPreviewUrlRef = useRef<string | null>(null)
+  const drawingRequestRef = useRef(0)
   const [backgroundReplaceReturnPanel, setBackgroundReplaceReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
   const [backgroundReplacePrompt, setBackgroundReplacePrompt] = useState('')
   const [backgroundReplaceBusy, setBackgroundReplaceBusy] = useState(false)
@@ -1218,6 +1225,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const resetBlurEdits=()=>{const baseline=blurBaselineRef.current;if(!baseline||!selectedElement){setBlurPoints([]);setBlurError('');return}setElements(items=>items.map(item=>item.id===baseline.id?{...baseline}:item));blurUndoRef.current=[];blurRedoRef.current=[];blurBaselineRef.current=null;setBlurPoints([]);setBlurError('');objectEraserSourceFileRef.current=null;setObjectEraserImageSize(null);setNotice('Blur changes reset to the image state from when Blur was first opened.')}
   const selectedElement = elements.find(item => item.id === selectedElementId) || null
   const selectedElementIsSketch = selectedElement?.kind === 'image' && isSketchCustomizedAssetName(selectedElement.name)
+  const selectedElementIsDrawing = selectedElement?.kind === 'image' && isDrawingCustomizedAssetName(selectedElement.name)
 
   const clearAiBlurPreview = () => {
     aiBlurRequestRef.current += 1
@@ -1835,6 +1843,71 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     sketchPreviewUrlRef.current = null; setSketchPreviewUrl(null); setSketchPreviewBlob(null); setSketchError(''); setSketchBusy(false)
   }, [selectedElement?.id, selectedElement?.url])
   useEffect(() => () => { if (sketchPreviewUrlRef.current) URL.revokeObjectURL(sketchPreviewUrlRef.current) }, [])
+
+  const clearDrawingCustomizePreview = () => {
+    drawingRequestRef.current += 1
+    if (drawingPreviewUrlRef.current) URL.revokeObjectURL(drawingPreviewUrlRef.current)
+    drawingPreviewUrlRef.current = null
+    setDrawingPreviewUrl(null)
+    setDrawingPreviewBlob(null)
+    setDrawingBusy(false)
+  }
+  const resetDrawingCustomize = () => { clearDrawingCustomizePreview(); setDrawingError('') }
+  const generateDrawingCustomize = async () => {
+    const target = selectedElement
+    if (!target || target.kind !== 'image') { setDrawingError('Select an image element on the canvas or timeline first.'); return }
+    if (!target.storagePath) { setDrawingError('This image is not saved in the Studio project yet. Re-import it and try again.'); return }
+    if (isDrawingCustomizedAssetName(target.name)) { setDrawingError('This element already has its saved Drawing version. Reopen it from the canvas; no new AI request is needed.'); return }
+    const requestId = ++drawingRequestRef.current
+    setDrawingBusy(true); setDrawingError('')
+    if (drawingPreviewUrlRef.current) URL.revokeObjectURL(drawingPreviewUrlRef.current)
+    drawingPreviewUrlRef.current = null; setDrawingPreviewUrl(null); setDrawingPreviewBlob(null)
+    try {
+      const sourceUrl = await createStudioAssetUrl(target.storagePath)
+      const sourceResponse = await fetch(sourceUrl, { cache: 'no-store', credentials: 'omit' })
+      if (!sourceResponse.ok) throw new Error('Could not load the selected element.')
+      const sourceBlob = await sourceResponse.blob()
+      if (!sourceBlob.size || sourceBlob.size > 10 * 1024 * 1024) throw new Error('Drawing Customize supports image files up to 10 MB.')
+      const dimensionUrl = URL.createObjectURL(sourceBlob)
+      let imageWidth = 0, imageHeight = 0
+      try { const sourceImage = await loadObjectEraserImageElement(dimensionUrl); imageWidth = sourceImage.naturalWidth; imageHeight = sourceImage.naturalHeight }
+      finally { URL.revokeObjectURL(dimensionUrl) }
+      if (imageWidth < 64 || imageHeight < 64 || imageWidth * imageHeight > 9_437_184) throw new Error('This image size is not supported. Use an image with at least 64 pixels per side and no more than 9.4 megapixels.')
+      const form = new FormData()
+      form.set('projectId', projectId); form.set('storagePath', target.storagePath); form.set('styleId', 'drawing')
+      form.set('prompt', ''); form.set('imageWidth', String(imageWidth)); form.set('imageHeight', String(imageHeight))
+      const response = await fetch('/api/studio/ai-edit', { method: 'POST', credentials: 'same-origin', cache: 'no-store', body: form })
+      if (!response.ok) { let payload: { error?: string } | null = null; try { payload = await response.json() as { error?: string } catch {}; throw new Error(payload?.error || 'Bria could not create the Drawing preview. Your original element is unchanged.') }
+      const generatedBlob = await response.blob()
+      if (generatedBlob.type !== 'image/png' || generatedBlob.size < 100) throw new Error('Bria returned an invalid Drawing preview.')
+      const previewBlob = await composeStudioAiEditResult(sourceBlob, generatedBlob)
+      const previewUrl = URL.createObjectURL(previewBlob)
+      if (requestId !== drawingRequestRef.current || selectedElementId !== target.id) { URL.revokeObjectURL(previewUrl); return }
+      if (drawingPreviewUrlRef.current) URL.revokeObjectURL(drawingPreviewUrlRef.current)
+      drawingPreviewUrlRef.current = previewUrl; setDrawingPreviewUrl(previewUrl); setDrawingPreviewBlob(previewBlob)
+    } catch (cause) { if (requestId === drawingRequestRef.current) setDrawingError(cause instanceof Error ? cause.message : 'Drawing Customize failed. Your original element is unchanged.') }
+    finally { if (requestId === drawingRequestRef.current) setDrawingBusy(false) }
+  }
+  const applyDrawingCustomizePreview = async () => {
+    const target = selectedElement, preview = drawingPreviewBlob
+    if (!target || target.kind !== 'image' || !preview || drawingApplyBusy) return
+    setDrawingApplyBusy(true); setDrawingError('')
+    try {
+      const file = new File([preview], createDrawingCustomizedAssetName(target.name), { type: 'image/png' })
+      const storagePath = await uploadStudioAsset(projectId, file)
+      const url = await createStudioAssetUrl(storagePath)
+      setElements(items => items.map(item => item.id === target.id ? { ...item, url, storagePath, name: file.name, fileSize: file.size } : item))
+      clearDrawingCustomizePreview(); setActivePanel('edit')
+      setNotice('Drawing style applied. Original dimensions, transparency and timeline placement are preserved.')
+    } catch (cause) { setDrawingError(cause instanceof Error ? cause.message : 'Could not apply the Drawing result.') }
+    finally { setDrawingApplyBusy(false) }
+  }
+  useEffect(() => {
+    drawingRequestRef.current += 1
+    if (drawingPreviewUrlRef.current) URL.revokeObjectURL(drawingPreviewUrlRef.current)
+    drawingPreviewUrlRef.current = null; setDrawingPreviewUrl(null); setDrawingPreviewBlob(null); setDrawingError(''); setDrawingBusy(false)
+  }, [selectedElement?.id, selectedElement?.url])
+  useEffect(() => () => { if (drawingPreviewUrlRef.current) URL.revokeObjectURL(drawingPreviewUrlRef.current) }, [])
 
   const clearBackgroundReplacePreview = () => {
     backgroundReplaceRequestRef.current += 1
@@ -3490,10 +3563,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           <div className="mt-auto flex flex-col items-center gap-1 pb-2"><span className="text-[8px] text-slate-600">SOCIALENS</span><span className="h-1 w-1 rounded-full bg-fuchsia-400" /></div>
         </nav>
 
-        <aside className={(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'customize' || activePanel === 'customize-sketch' || activePanel === 'enhance' || activePanel === 'blur' || activePanel === 'ai-blur' || activePanel === 'face-retouch' || activePanel === 'background-replace' ? 'fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] top-[calc(58px+env(safe-area-inset-top))] z-[90] flex w-auto overflow-hidden rounded-2xl border border-white/10 shadow-2xl lg:relative lg:inset-auto lg:z-20 lg:w-[260px] lg:rounded-none lg:border-0 lg:shadow-none' : 'hidden w-[260px] lg:flex') + ' shrink-0 flex-col border-r border-white/[0.08] bg-[#0d1020]'}>
+        <aside className={(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'customize' || activePanel === 'customize-sketch' || activePanel === 'customize-drawing' || activePanel === 'enhance' || activePanel === 'blur' || activePanel === 'ai-blur' || activePanel === 'face-retouch' || activePanel === 'background-replace' ? 'fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] top-[calc(58px+env(safe-area-inset-top))] z-[90] flex w-auto overflow-hidden rounded-2xl border border-white/10 shadow-2xl lg:relative lg:inset-auto lg:z-20 lg:w-[260px] lg:rounded-none lg:border-0 lg:shadow-none' : 'hidden w-[260px] lg:flex') + ' shrink-0 flex-col border-r border-white/[0.08] bg-[#0d1020]'}>
           <div className={(activePanel === 'replace' && replaceDedicatedView ? 'hidden ' : '') + 'border-b border-white/[0.07] px-4 py-4'}>
-            <div className="flex items-center justify-between"><h2 className="text-[12px] font-bold text-white">{activePanel === 'media' ? 'Project media' : activePanel === 'text' ? 'Text editor' : activePanel === 'audio' ? 'Audio library' : activePanel === 'effects' ? 'Text effects' : activePanel === 'position' ? 'Text position' : activePanel === 'element-color' ? 'Element colour' : activePanel === 'eraser' ? 'Eraser' : activePanel === 'object-eraser' ? 'Object Eraser' : activePanel === 'background-eraser' ? 'Background Eraser' : activePanel === 'blur' ? 'Blur' : activePanel === 'ai-blur' ? 'AI Blur' : activePanel === 'face-retouch' ? 'Face Retouch' : activePanel === 'replace' ? 'Replace element' : activePanel === 'edit' ? 'Edit element' : activePanel === 'edit-tools' ? 'Tools' : activePanel === 'adjust' ? 'Adjust' : activePanel === 'crop' ? 'Crop' : activePanel === 'ai-edit' ? 'Edit with AI' : activePanel === 'customize' ? 'Customize' : activePanel === 'customize-sketch' ? 'Customize your element in Sketch' : activePanel === 'background-replace' ? 'Background Replace' : activePanel === 'enhance' ? 'Enhance' : 'Text animations'}</h2>{activePanel !== 'animation' && activePanel !== 'element-color' && activePanel !== 'eraser' && activePanel !== 'object-eraser' && activePanel !== 'background-eraser' && activePanel !== 'replace' && activePanel !== 'adjust' && activePanel !== 'crop' && activePanel !== 'ai-edit' && activePanel !== 'enhance' && activePanel !== 'blur' && activePanel !== 'ai-blur' && activePanel !== 'face-retouch' && activePanel !== 'background-replace' && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[9px] text-slate-500">{activePanel === 'media' ? clips.length + ' clips' : activePanel === 'audio' ? (audio ? '1 track' : '0 tracks') : activePanel === 'effects' ? '40 effects' : activePanel === 'position' ? 'PX controls' : ''}</span>}{(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'customize' || activePanel === 'customize-sketch' || activePanel === 'enhance' || activePanel === 'face-retouch' || activePanel === 'background-replace') && <button type="button" onClick={() => setActivePanel('media')} aria-label="Close element panel" className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 lg:hidden"><X className="h-4 w-4" /></button>}</div>
-            <p className="mt-1 text-[9px] text-slate-500">{activePanel === 'media' ? 'Import and manage your video and photo clips.' : activePanel === 'text' ? 'Edit the text currently shown on your canvas.' : activePanel === 'audio' ? 'Add a music track and control its volume.' : activePanel === 'animation' ? 'Explore motion families for the selected text layer.' : activePanel === 'position' ? 'Set exact placement and align text to the canvas.' : activePanel === 'element-color' ? 'Choose a colour for the selected canvas element.' : activePanel === 'eraser' ? 'Choose an erasing tool for your selected image element.' : activePanel === 'object-eraser' ? 'Select objects to remove from your image.' : activePanel === 'background-eraser' ? 'Remove the background from your selected photo.' : activePanel === 'replace' ? 'Replace the selected canvas element with a photo or video from your device.' : activePanel === 'edit' ? 'Explore editing tools for your selected element.' : activePanel === 'edit-tools' ? 'Choose a tool to edit your element.' : activePanel === 'adjust' ? 'Fine-tune the appearance of your selected element.' : activePanel === 'crop' ? 'Crop, flip and rotate your image.' : activePanel === 'ai-edit' ? 'Describe an image edit and preview the result before applying it.' : activePanel === 'customize' ? 'Explore visual styles for your selected element.' : activePanel === 'customize-sketch' ? 'Transform your element into a hand-drawn sketch while preserving its shape.' : activePanel === 'ai-blur' ? 'Brush an area and let Bria AI blur only that selection.' : activePanel === 'face-retouch' ? 'Retouch eyes, skin, lips and hair naturally on your selected photo.' : activePanel === 'background-replace' ? 'Describe a new scene and let Bria replace only the background.' : 'Style the appearance of your selected text.'}</p>
+            <div className="flex items-center justify-between"><h2 className="text-[12px] font-bold text-white">{activePanel === 'media' ? 'Project media' : activePanel === 'text' ? 'Text editor' : activePanel === 'audio' ? 'Audio library' : activePanel === 'effects' ? 'Text effects' : activePanel === 'position' ? 'Text position' : activePanel === 'element-color' ? 'Element colour' : activePanel === 'eraser' ? 'Eraser' : activePanel === 'object-eraser' ? 'Object Eraser' : activePanel === 'background-eraser' ? 'Background Eraser' : activePanel === 'blur' ? 'Blur' : activePanel === 'ai-blur' ? 'AI Blur' : activePanel === 'face-retouch' ? 'Face Retouch' : activePanel === 'replace' ? 'Replace element' : activePanel === 'edit' ? 'Edit element' : activePanel === 'edit-tools' ? 'Tools' : activePanel === 'adjust' ? 'Adjust' : activePanel === 'crop' ? 'Crop' : activePanel === 'ai-edit' ? 'Edit with AI' : activePanel === 'customize' ? 'Customize' : activePanel === 'customize-sketch' ? 'Customize your element in Sketch' : activePanel === 'customize-drawing' ? 'Customize your element in Drawing' : activePanel === 'background-replace' ? 'Background Replace' : activePanel === 'enhance' ? 'Enhance' : 'Text animations'}</h2>{activePanel !== 'animation' && activePanel !== 'element-color' && activePanel !== 'eraser' && activePanel !== 'object-eraser' && activePanel !== 'background-eraser' && activePanel !== 'replace' && activePanel !== 'adjust' && activePanel !== 'crop' && activePanel !== 'ai-edit' && activePanel !== 'enhance' && activePanel !== 'blur' && activePanel !== 'ai-blur' && activePanel !== 'face-retouch' && activePanel !== 'background-replace' && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[9px] text-slate-500">{activePanel === 'media' ? clips.length + ' clips' : activePanel === 'audio' ? (audio ? '1 track' : '0 tracks') : activePanel === 'effects' ? '40 effects' : activePanel === 'position' ? 'PX controls' : ''}</span>}{(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'customize' || activePanel === 'customize-sketch' || activePanel === 'customize-drawing' || activePanel === 'enhance' || activePanel === 'face-retouch' || activePanel === 'background-replace') && <button type="button" onClick={() => setActivePanel('media')} aria-label="Close element panel" className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 lg:hidden"><X className="h-4 w-4" /></button>}</div>
+            <p className="mt-1 text-[9px] text-slate-500">{activePanel === 'media' ? 'Import and manage your video and photo clips.' : activePanel === 'text' ? 'Edit the text currently shown on your canvas.' : activePanel === 'audio' ? 'Add a music track and control its volume.' : activePanel === 'animation' ? 'Explore motion families for the selected text layer.' : activePanel === 'position' ? 'Set exact placement and align text to the canvas.' : activePanel === 'element-color' ? 'Choose a colour for the selected canvas element.' : activePanel === 'eraser' ? 'Choose an erasing tool for your selected image element.' : activePanel === 'object-eraser' ? 'Select objects to remove from your image.' : activePanel === 'background-eraser' ? 'Remove the background from your selected photo.' : activePanel === 'replace' ? 'Replace the selected canvas element with a photo or video from your device.' : activePanel === 'edit' ? 'Explore editing tools for your selected element.' : activePanel === 'edit-tools' ? 'Choose a tool to edit your element.' : activePanel === 'adjust' ? 'Fine-tune the appearance of your selected element.' : activePanel === 'crop' ? 'Crop, flip and rotate your image.' : activePanel === 'ai-edit' ? 'Describe an image edit and preview the result before applying it.' : activePanel === 'customize' ? 'Explore visual styles for your selected element.' : activePanel === 'customize-sketch' ? 'Transform your element into a hand-drawn sketch while preserving its shape.' : activePanel === 'customize-drawing' ? 'Transform your element into a hand-made drawing while preserving its shape.' : activePanel === 'ai-blur' ? 'Brush an area and let Bria AI blur only that selection.' : activePanel === 'face-retouch' ? 'Retouch eyes, skin, lips and hair naturally on your selected photo.' : activePanel === 'background-replace' ? 'Describe a new scene and let Bria replace only the background.' : 'Style the appearance of your selected text.'}</p>
           </div>
 
           {activePanel === 'element-color' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
@@ -3553,6 +3626,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#f8f7f2] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><img src="/studio/customize/sketch/sketch-example.png" alt="Sketch style example" className="h-full w-full rounded-full object-cover" /></span>
                   <span className="text-[10px] font-semibold text-slate-200">Sketch</span>
                 </button>
+                <button type="button" onClick={() => setActivePanel('customize-drawing')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]">
+                  <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#f8f7f2] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><img src="/studio/customize/drawing/drawing-example.png" alt="Drawing style example" className="h-full w-full rounded-full object-cover" /></span>
+                  <span className="text-[10px] font-semibold text-slate-200">Drawing</span>
+                </button>
               </div>
             </section>
           </div>}
@@ -3577,6 +3654,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               <div className="flex items-center gap-3">
                 <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#f8f7f2]"><img src="/studio/customize/sketch/sketch-example.png" alt="Sketch style example" className="h-full w-full rounded-full object-cover" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">Sketch</span><span className="mt-1 block text-[9px] text-slate-500">Hand-drawn pencil illustration</span></span>
+                <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
+              </div>
+            </button>
+            <button type="button" onClick={() => setActivePanel('customize-drawing')} className="group mt-2 w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
+              <div className="flex items-center gap-3">
+                <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#f8f7f2]"><img src="/studio/customize/drawing/drawing-example.png" alt="Drawing style example" className="h-full w-full rounded-full object-cover" /></span>
+                <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">Drawing</span><span className="mt-1 block text-[9px] text-slate-500">Hand-made drawing illustration</span></span>
                 <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
               </div>
             </button> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image element first. Video elements are not supported for image style customization.</div>}
@@ -3604,6 +3688,33 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 </div> : <div className="grid grid-cols-2 gap-2">
                   <button type="button" onClick={() => void generateSketchCustomize()} disabled={sketchBusy || sketchApplyBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{sketchBusy ? 'Aperonix is sketching…' : <><WandSparkles className="h-3.5 w-3.5" /> Customize</>}</button>
                   <button type="button" onClick={resetSketchCustomize} disabled={sketchBusy || sketchApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06] disabled:opacity-50">Reset</button>
+                </div>}
+              </div>
+            </> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image element first.</div>}
+          </div>}
+          {activePanel === 'customize-drawing' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
+            <div className="mb-3 flex shrink-0 items-center gap-2"><button type="button" onClick={() => setActivePanel('customize')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Customize"><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Customize your element in Drawing</h3></div>
+            {selectedElement?.kind === 'image' ? <>
+              <div className="mb-3 flex shrink-0 flex-col gap-2">
+                <span className="text-[10px] font-semibold text-slate-200">{drawingPreviewUrl ? 'Drawing preview' : 'Selected element'}</span>
+                <div className="relative flex h-64 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[linear-gradient(45deg,#171b2a_25%,transparent_25%),linear-gradient(-45deg,#171b2a_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#171b2a_75%),linear-gradient(-45deg,transparent_75%,#171b2a_75%)] bg-[length:18px_18px] bg-[position:0_0,0_9px,9px_-9px,-9px_0]">
+                  <img src={drawingPreviewUrl || selectedElement.url} alt={drawingPreviewUrl ? 'Drawing preview' : 'Selected image'} draggable={false} className="relative z-0 h-full max-h-full w-full max-w-full object-contain" />
+                  {drawingBusy && <StudioAIParticleLoader message="Aperonix is drawing your element…" />}
+                </div>
+                <p className="text-[8px] leading-4 text-slate-500">Your original canvas stays unchanged until you apply the preview.</p>
+              </div>
+              <div className="mt-auto flex min-h-0 flex-col gap-2">
+                {drawingError && <p role="alert" className="rounded-lg border border-rose-300/20 bg-rose-400/[0.06] p-2 text-[9px] leading-4 text-rose-200">{drawingError}</p>}
+                {selectedElementIsDrawing ? <div className="flex flex-col gap-2 rounded-xl border border-fuchsia-300/20 bg-fuchsia-500/[0.06] p-3">
+                  <p className="text-[10px] font-semibold text-fuchsia-100">Drawing style already applied</p>
+                  <p className="text-[9px] leading-4 text-slate-400">This saved element is already the Drawing version. It is being reused—Bria will not be called again.</p>
+                  <button type="button" onClick={() => setActivePanel('edit')} className="h-10 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white">Done</button>
+                </div> : drawingPreviewBlob ? <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => void applyDrawingCustomizePreview()} disabled={drawingApplyBusy || drawingBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{drawingApplyBusy ? 'Applying…' : <><Check className="h-3.5 w-3.5" /> Apply</>}</button>
+                  <button type="button" onClick={resetDrawingCustomize} disabled={drawingBusy || drawingApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06] disabled:opacity-50">Reset</button>
+                </div> : <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => void generateDrawingCustomize()} disabled={drawingBusy || drawingApplyBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{drawingBusy ? 'Aperonix is drawing…' : <><WandSparkles className="h-3.5 w-3.5" /> Customize</>}</button>
+                  <button type="button" onClick={resetDrawingCustomize} disabled={drawingBusy || drawingApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06] disabled:opacity-50">Reset</button>
                 </div>}
               </div>
             </> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image element first.</div>}
