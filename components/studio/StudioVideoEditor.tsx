@@ -1784,6 +1784,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     const target = selectedElement
     if (!target || target.kind !== 'image') { setSketchError('Select an image element on the canvas or timeline first.'); return }
     if (!target.storagePath) { setSketchError('This image is not saved in the Studio project yet. Re-import it and try again.'); return }
+    if (isSketchCustomizedAssetName(target.name)) { setSketchError('This element already has its saved Sketch version. Reopen it from the canvas; no new AI request is needed.'); return }
     const requestId = ++sketchRequestRef.current
     setSketchBusy(true); setSketchError('')
     if (sketchPreviewUrlRef.current) URL.revokeObjectURL(sketchPreviewUrlRef.current)
