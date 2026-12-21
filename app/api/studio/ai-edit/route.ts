@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { detectObjectEraserImageType } from '@/lib/studio/object-eraser'
 import { pngHasTransparentPixels } from '@/lib/studio/png-alpha'
 import { buildBriaDrawingCustomizeInstruction } from '@/lib/studio/drawing-customize'
+import { buildBriaThreeDCustomizeInstruction } from '@/lib/studio/three-d-customize'
 import { BRIA_BACKGROUND_MODEL, BRIA_BACKGROUND_REMOVE_PATH, BRIA_IMAGE_API_BASE_URL, BRIA_STATUS_PATH, getBriaBackgroundResultUrl, getBriaJobError, getBriaJobStatus, getBriaRequestId } from '@/lib/studio/bria-background-eraser'
 import {
   BRIA_AI_EDIT_BASE_URL,
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest) {
       pathParts.some(part => !part || part === '.' || part === '..' || part.includes('\\'))) {
     return fail('The selected Studio image does not belong to this project.', 403, 'invalid_asset')
   }
-  if (styleId && styleId !== 'sketch' && styleId !== 'drawing') return fail('This customization style is not available.', 400, 'invalid_style')
+  if (styleId && styleId !== 'sketch' && styleId !== 'drawing' && styleId !== '3d') return fail('This customization style is not available.', 400, 'invalid_style')
   if ((!styleId && prompt.length < 3) || (styleId === 'sketch' && prompt.length > 1200) || prompt.length > BRIA_AI_EDIT_MAX_PROMPT_LENGTH) {
     return fail(styleId === 'sketch' ? 'Customization details must be 1,200 characters or fewer.' : 'Enter an AI edit prompt between 3 and 10,000 characters.', 400, 'invalid_prompt')
   }
@@ -145,15 +146,17 @@ export async function POST(request: NextRequest) {
     // style's own uploaded sample as image 2. Fibo 2 supports 1–4 reference images.
     const inputImages = [toBase64(sourceBytes)]
     let instruction = buildBriaAiEditInstruction(prompt, preserveTransparentBackground)
-    if (styleId === 'sketch' || styleId === 'drawing') {
-      const styleTitle = styleId === 'drawing' ? 'Drawing' : 'Sketch'
-      const referencePath = styleId === 'drawing'
-        ? '/studio/customize/drawing/drawing-example.png'
-        : '/studio/customize/sketch/sketch-example.png'
+    if (styleId === 'sketch' || styleId === 'drawing' || styleId === '3d') {
+      const styleTitle = styleId === '3d' ? '3D' : styleId === 'drawing' ? 'Drawing' : 'Sketch'
+      const referencePath = styleId === '3d'
+        ? '/studio/customize/3d/3d-example.png'
+        : styleId === 'drawing'
+          ? '/studio/customize/drawing/drawing-example.png'
+          : '/studio/customize/sketch/sketch-example.png'
       const referenceResponse = await fetch(new URL(referencePath, request.url), { cache: 'no-store', signal: controller.signal })
       if (!referenceResponse.ok) {
-        const expectedFile = styleId === 'drawing' ? 'drawing-example.png' : 'sketch-example.png'
-        const expectedFolder = styleId === 'drawing' ? 'public/studio/customize/drawing/' : 'public/studio/customize/sketch/'
+        const expectedFile = styleId === '3d' ? '3d-example.png' : styleId === 'drawing' ? 'drawing-example.png' : 'sketch-example.png'
+        const expectedFolder = styleId === '3d' ? 'public/studio/customize/3d/' : styleId === 'drawing' ? 'public/studio/customize/drawing/' : 'public/studio/customize/sketch/'
         return fail('The ' + styleTitle + ' example image is not uploaded yet. Add ' + expectedFile + ' to ' + expectedFolder + ' and retry.', 503, 'style_reference_missing')
       }
       const referenceBytes = new Uint8Array(await referenceResponse.arrayBuffer())
@@ -170,11 +173,14 @@ export async function POST(request: NextRequest) {
           'Keep the output canvas exactly the same width, height, framing and aspect ratio as image 1.',
           preserveTransparentBackground ? 'Image 1 has a transparent background. Preserve genuine alpha transparency around the complete sketched subject. Do not add paper, white, black, checkerboard or any solid backdrop. Keep all sketch strokes and subject details visible over transparency.' : 'Preserve the original background content and composition; apply the sketch treatment consistently without adding a new background.',
           'No extra text, watermark, frame, border or additional object.',
-        ].join('\n\n')
-      } else {
+        ].join('\\n\\n')
+      } else if (styleId === 'drawing') {
         instruction = buildBriaDrawingCustomizeInstruction(preserveTransparentBackground)
+      } else {
+        instruction = buildBriaThreeDCustomizeInstruction(preserveTransparentBackground)
       }
     }
+
     const upstream = await fetch(BRIA_AI_EDIT_BASE_URL + BRIA_AI_EDIT_PATH, {
       method: 'POST',
       headers: { api_token: apiToken, 'Content-Type': 'application/json', Accept: 'application/json' },
