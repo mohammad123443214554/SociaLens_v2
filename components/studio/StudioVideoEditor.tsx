@@ -1877,7 +1877,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       form.set('projectId', projectId); form.set('storagePath', target.storagePath); form.set('styleId', 'drawing')
       form.set('prompt', ''); form.set('imageWidth', String(imageWidth)); form.set('imageHeight', String(imageHeight))
       const response = await fetch('/api/studio/ai-edit', { method: 'POST', credentials: 'same-origin', cache: 'no-store', body: form })
-      if (!response.ok) { let payload: { error?: string } | null = null; try { payload = await response.json() as { error?: string } catch {}; throw new Error(payload?.error || 'Bria could not create the Drawing preview. Your original element is unchanged.') }
+      if (!response.ok) { let payload: { error?: string } | null = null; try { payload = await response.json() as { error?: string } } catch {}; throw new Error(payload?.error || 'Bria could not create the Drawing preview. Your original element is unchanged.') }
       const generatedBlob = await response.blob()
       if (generatedBlob.type !== 'image/png' || generatedBlob.size < 100) throw new Error('Bria returned an invalid Drawing preview.')
       const previewBlob = await composeStudioAiEditResult(sourceBlob, generatedBlob)
