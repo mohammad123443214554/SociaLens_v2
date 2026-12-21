@@ -36,7 +36,7 @@ import {
   ArrowLeft, AudioLines, Check, Clapperboard, Undo2, Redo2, Download, SlidersHorizontal, Crop, Blend, FlipHorizontal, FlipVertical,
   Bold, CaseUpper, ChevronDown, Copy, FolderOpen, ImagePlus, Italic, List, ListOrdered, Music2,
   Eraser, ImageMinus, ScanSearch, Palette, Pause, Play, Plus, Search, Sparkles, Strikethrough, Trash2, Type, Underline, Video, Move,
-  Volume2, VolumeX, WandSparkles, ScanFace, X
+  Volume2, VolumeX, WandSparkles, ScanFace, Box, X
 } from 'lucide-react'
 
 function StudioEnhanceIcon({ className = 'h-6 w-6' }: { className?: string }) {
