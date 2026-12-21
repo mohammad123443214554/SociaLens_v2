@@ -13,7 +13,7 @@ import { BRIA_UPSCALE_EXACT_PATH, BRIA_UPSCALE_FACTOR, BRIA_UPSCALE_INPUT_SHARPN
 import { briaMaskToAlphaPixels } from '../lib/studio/ai-blur-mask.ts'
 import { applyFaceRetouchColor, applyFaceRetouchSkinBrightening } from '../lib/studio/face-retouch.ts'
 import { BRIA_BACKGROUND_REPLACE_MAX_PROMPT_LENGTH, BRIA_BACKGROUND_REPLACE_MODE, BRIA_BACKGROUND_REPLACE_PATH, buildBriaBackgroundReplacePrompt } from '../lib/studio/bria-background-replace.ts'
-import { createSketchCustomizedAssetName, isSketchCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
+import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 
 
 
@@ -316,4 +316,14 @@ test('Sketch Customize recognizes an already-applied result and does not add rep
   assert.equal(isSketchCustomizedAssetName('Ray-Ban Portrait-sketch-copy.png'), false)
   assert.equal(createSketchCustomizedAssetName('Ray-Ban Portrait.png'), 'Ray-Ban Portrait-sketch.png')
   assert.equal(createSketchCustomizedAssetName('Ray-Ban Portrait-sketch.png'), 'Ray-Ban Portrait-sketch.png')
+})
+
+test('Drawing Customize recognizes an already-applied result and keeps its own style suffix', () => {
+  assert.equal(isDrawingCustomizedAssetName('Ray-Ban Portrait-drawing.png'), true)
+  assert.equal(isDrawingCustomizedAssetName('Ray-Ban Portrait-DRAWING.PNG'), true)
+  assert.equal(isDrawingCustomizedAssetName('Ray-Ban Portrait-sketch.png'), false)
+  assert.equal(isDrawingCustomizedAssetName('Ray-Ban Portrait.png'), false)
+  assert.equal(createDrawingCustomizedAssetName('Ray-Ban Portrait.png'), 'Ray-Ban Portrait-drawing.png')
+  assert.equal(createDrawingCustomizedAssetName('Ray-Ban Portrait-drawing.png'), 'Ray-Ban Portrait-drawing.png')
+  assert.equal(createSketchCustomizedAssetName('Ray-Ban Portrait.png'), 'Ray-Ban Portrait-sketch.png')
 })
