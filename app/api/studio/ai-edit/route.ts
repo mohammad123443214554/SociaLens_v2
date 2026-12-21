@@ -99,8 +99,8 @@ export async function POST(request: NextRequest) {
     return fail('The selected Studio image does not belong to this project.', 403, 'invalid_asset')
   }
   if (styleId && styleId !== 'sketch') return fail('This customization style is not available.', 400, 'invalid_style')
-  if (prompt.length < 3 || prompt.length > BRIA_AI_EDIT_MAX_PROMPT_LENGTH) {
-    return fail('Enter an AI edit prompt between 3 and 10,000 characters.', 400, 'invalid_prompt')
+  if ((!styleId && prompt.length < 3) || (styleId === 'sketch' && prompt.length > 1200) || prompt.length > BRIA_AI_EDIT_MAX_PROMPT_LENGTH) {
+    return fail(styleId === 'sketch' ? 'Customization details must be 1,200 characters or fewer.' : 'Enter an AI edit prompt between 3 and 10,000 characters.', 400, 'invalid_prompt')
   }
   if (!Number.isSafeInteger(imageWidth) || !Number.isSafeInteger(imageHeight) ||
       imageWidth < 64 || imageHeight < 64 || imageWidth * imageHeight > BRIA_AI_EDIT_MAX_PIXELS ||
