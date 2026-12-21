@@ -160,7 +160,7 @@ export async function POST(request: NextRequest) {
         'Keep the output canvas exactly the same width, height, framing and aspect ratio as image 1.',
         preserveTransparentBackground ? 'Image 1 has a transparent background. Preserve genuine alpha transparency around the complete sketched subject. Do not add paper, white, black, checkerboard or any solid backdrop. Keep all sketch strokes and subject details visible over transparency.' : 'Preserve the original background content and composition; apply the sketch treatment consistently without adding a new background.',
         prompt ? 'Additional user customization: ' + prompt : 'No additional changes beyond the sketch style transfer.',
-      ].join('\\n\\n')
+      ].join('\n\n')
     }
     const upstream = await fetch(BRIA_AI_EDIT_BASE_URL + BRIA_AI_EDIT_PATH, {
       method: 'POST',
