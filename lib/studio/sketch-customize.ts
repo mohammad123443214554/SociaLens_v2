@@ -41,3 +41,14 @@ export function createAnimeCustomizedAssetName(name: string): string {
   const originalName = /-anime$/i.test(baseName) ? baseName : baseName + '-anime'
   return originalName + '.png'
 }
+
+export function isPixelArtCustomizedAssetName(name: string): boolean {
+  const baseName = name.replace(/\.[^.]+$/, '')
+  return /-pixel-art$/i.test(baseName)
+}
+
+export function createPixelArtCustomizedAssetName(name: string): string {
+  const baseName = name.replace(/\.[^.]+$/, '') || 'studio-element'
+  const originalName = /-pixel-art$/i.test(baseName) ? baseName : baseName + '-pixel-art'
+  return originalName + '.png'
+}

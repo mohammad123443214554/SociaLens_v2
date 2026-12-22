@@ -16,9 +16,11 @@ import { BRIA_BACKGROUND_REPLACE_MAX_PROMPT_LENGTH, BRIA_BACKGROUND_REPLACE_MODE
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { buildBriaDrawingCustomizeInstruction } from '../lib/studio/drawing-customize.ts'
 import { buildBriaAnimeCustomizeInstruction } from '../lib/studio/anime-customize.ts'
+import { buildBriaPixelArtCustomizeInstruction } from '../lib/studio/pixel-art-customize.ts'
 import { buildBriaThreeDCustomizeInstruction } from '../lib/studio/three-d-customize.ts'
 import { createThreeDCustomizedAssetName, isThreeDCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { createAnimeCustomizedAssetName, isAnimeCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
+import { createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 
 
 
@@ -405,6 +407,38 @@ test('Bria Anime Customize uses image 2 as a style-only Anime reference and pres
 
 test('Bria Anime Customize preserves a source background when alpha transparency is not present', () => {
   const instruction = buildBriaAnimeCustomizeInstruction(false)
+  assert.match(instruction, /Preserve the original background content and composition/i)
+  assert.doesNotMatch(instruction, /genuine alpha transparency/i)
+})
+
+test('Pixel Art Customize has an independent saved-result marker and does not collide with other styles', () => {
+  assert.equal(isPixelArtCustomizedAssetName('Portrait-pixel-art.png'), true)
+  assert.equal(isPixelArtCustomizedAssetName('Portrait-PIXEL-ART.PNG'), true)
+  assert.equal(isPixelArtCustomizedAssetName('Portrait-anime.png'), false)
+  assert.equal(isPixelArtCustomizedAssetName('Portrait-3d.png'), false)
+  assert.equal(isPixelArtCustomizedAssetName('Portrait-drawing.png'), false)
+  assert.equal(isPixelArtCustomizedAssetName('Portrait-sketch.png'), false)
+  assert.equal(isPixelArtCustomizedAssetName('Portrait.png'), false)
+  assert.equal(createPixelArtCustomizedAssetName('Portrait.png'), 'Portrait-pixel-art.png')
+  assert.equal(createPixelArtCustomizedAssetName('Portrait-pixel-art.png'), 'Portrait-pixel-art.png')
+})
+
+test('Bria Pixel Art Customize uses image 2 as a style-only pixel-art reference and preserves transparency', () => {
+  const instruction = buildBriaPixelArtCustomizeInstruction(true)
+  assert.match(instruction, /image 1/i)
+  assert.match(instruction, /image 2 strictly as the visual Pixel Art style reference/i)
+  assert.match(instruction, /Never replace the subject/i)
+  assert.match(instruction, /square pixel clusters/i)
+  assert.match(instruction, /hard-edged block construction/i)
+  assert.match(instruction, /Avoid anti-aliased or smoothed edges/i)
+  assert.match(instruction, /same width, height, framing and aspect ratio/i)
+  assert.match(instruction, /genuine alpha transparency/i)
+  assert.match(instruction, /Do not add a solid background/i)
+  assert.match(instruction, /Do not add text, captions, watermark/i)
+})
+
+test('Bria Pixel Art Customize preserves a source background when alpha transparency is not present', () => {
+  const instruction = buildBriaPixelArtCustomizeInstruction(false)
   assert.match(instruction, /Preserve the original background content and composition/i)
   assert.doesNotMatch(instruction, /genuine alpha transparency/i)
 })
