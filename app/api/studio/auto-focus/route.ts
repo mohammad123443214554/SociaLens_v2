@@ -59,25 +59,58 @@ export async function POST(request: NextRequest) {
   const { data: { user }, error: authError } = await supabase.auth.getUser()
   if (authError || !user) return fail('Please sign in to use Auto Focus.', 401, 'unauthorized')
 
-  if (Number(request.headers.get('content-length') || 0) > BRIA_AI_EDIT_MAX_IMAGE_BYTES + 256 * 1024) {
-    return fail('The selected image is too large for Auto Focus.', 413, 'image_too_large')
+  if (Number(request.headers.get('content-length') || 0) > 4 * 1024 * 1024 + 256 * 1024) {
+    return fail('This Auto Focus request is too large. Reopen the saved Studio image and try again.', 413, 'image_too_large')
   }
 
   let form: FormData
   try { form = await request.formData() } catch { return fail('Could not read the selected image.', 400, 'invalid_upload') }
   const image = form.get('image')
+  const projectId = String(form.get('projectId') || '')
+  const storagePath = String(form.get('storagePath') || '')
   const imageWidth = Number(form.get('imageWidth'))
   const imageHeight = Number(form.get('imageHeight'))
   const clientDetectedTransparency = form.get('transparentBackground') === 'true'
 
-  if (!(image instanceof File) || !image.size) return fail('Select an image element before using Auto Focus.', 400, 'missing_image')
-  if (image.size > BRIA_AI_EDIT_MAX_IMAGE_BYTES) return fail('Auto Focus supports photos up to 10 MB.', 413, 'image_too_large')
   if (!Number.isSafeInteger(imageWidth) || !Number.isSafeInteger(imageHeight) ||
       imageWidth < 64 || imageHeight < 64 || imageWidth * imageHeight > BRIA_AI_EDIT_MAX_PIXELS) {
     return fail('This photo size is not supported by Auto Focus.', 400, 'invalid_dimensions')
   }
 
-  const sourceBytes = new Uint8Array(await image.arrayBuffer())
+  let sourceBytes: Uint8Array
+  if (storagePath) {
+    const parts = storagePath.split('/')
+    if (!projectId || projectId.length > 100 || parts.length !== 3 ||
+        parts[0] !== user.id || parts[1] !== projectId ||
+        parts.some(part => !part || part === '.' || part === '..' || part.includes('\\'))) {
+      return fail('The selected image does not belong to this Studio project.', 403, 'invalid_asset')
+    }
+    const { data: signed, error: signedError } = await supabase.storage
+      .from('studio-projects').createSignedUrl(storagePath, 300)
+    if (signedError || !signed?.signedUrl) {
+      return fail('Could not securely load the selected Studio photo.', 400, 'asset_unavailable')
+    }
+    const storedResponse = await fetch(signed.signedUrl, { cache: 'no-store', redirect: 'error' })
+    if (!storedResponse.ok) return fail('Could not load the selected Studio photo.', 400, 'asset_unavailable')
+    sourceBytes = new Uint8Array(await storedResponse.arrayBuffer())
+  } else {
+    if (!(image instanceof File) || !image.size) {
+      return fail('Save this image in the Studio project before using Auto Focus.', 400, 'missing_asset')
+    }
+    // Keep direct multipart uploads comfortably below Vercel's request limit.
+    if (image.size > 3 * 1024 * 1024) {
+      return fail('Save this image in the Studio project before using Auto Focus.', 413, 'image_too_large')
+    }
+    sourceBytes = new Uint8Array(await image.arrayBuffer())
+  }
+  if (!sourceBytes.length || sourceBytes.length > BRIA_AI_EDIT_MAX_IMAGE_BYTES) {
+    return fail('Auto Focus supports photos up to 10 MB.', 413, 'image_too_large')
+  }
+  if (!Number.isSafeInteger(imageWidth) || !Number.isSafeInteger(imageHeight) ||
+      imageWidth < 64 || imageHeight < 64 || imageWidth * imageHeight > BRIA_AI_EDIT_MAX_PIXELS) {
+    return fail('This photo size is not supported by Auto Focus.', 400, 'invalid_dimensions')
+  }
+
   const mimeType = detectObjectEraserImageType(sourceBytes)
   if (!mimeType || (image.type && image.type !== mimeType)) {
     return fail('Auto Focus accepts valid JPEG, PNG or WebP photos.', 415, 'invalid_image')
