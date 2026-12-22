@@ -112,7 +112,7 @@ export async function POST(request: NextRequest) {
   }
 
   const mimeType = detectObjectEraserImageType(sourceBytes)
-  if (!mimeType || (image.type && image.type !== mimeType)) {
+  if (!mimeType || (image instanceof File && image.type && image.type !== mimeType)) {
     return fail('Auto Focus accepts valid JPEG, PNG or WebP photos.', 415, 'invalid_image')
   }
   if (mimeType === 'image/png') {
