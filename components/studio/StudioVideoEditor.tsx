@@ -2631,12 +2631,24 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         return
       }
 
-      const sourceFile = new File([sourceBlob], target.name || 'studio-image', { type: sourceType })
       const form = new FormData()
-      form.append('image', sourceFile, sourceFile.name)
       form.append('imageWidth', String(imageWidth))
       form.append('imageHeight', String(imageHeight))
       form.append('transparentBackground', 'false')
+      if (target.storagePath) {
+        // Let the authenticated server fetch the saved asset from Supabase.
+        // This avoids sending multi-megabyte image bodies through Vercel.
+        form.append('projectId', projectId)
+        form.append('storagePath', target.storagePath)
+      } else {
+        // Fallback for temporary, unsaved images only; stay below the Vercel
+        // request body limit and ask larger assets to be saved to the project.
+        if (sourceBlob.size > 3 * 1024 * 1024) {
+          throw new Error('Save this photo to the Studio project before using Auto Focus.')
+        }
+        const sourceFile = new File([sourceBlob], target.name || 'studio-image', { type: sourceType })
+        form.append('image', sourceFile, sourceFile.name)
+      }
 
       const response = await fetch('/api/studio/auto-focus', {
         method: 'POST',
