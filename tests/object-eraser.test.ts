@@ -18,11 +18,13 @@ import { buildBriaDrawingCustomizeInstruction } from '../lib/studio/drawing-cust
 import { buildBriaAnimeCustomizeInstruction } from '../lib/studio/anime-customize.ts'
 import { buildBriaPixelArtCustomizeInstruction } from '../lib/studio/pixel-art-customize.ts'
 import { buildBriaTextArtCustomizeInstruction } from '../lib/studio/text-art-customize.ts'
+import { buildBriaOneLineCustomizeInstruction } from '../lib/studio/one-line-customize.ts'
 import { buildBriaThreeDCustomizeInstruction } from '../lib/studio/three-d-customize.ts'
 import { createThreeDCustomizedAssetName, isThreeDCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { createAnimeCustomizedAssetName, isAnimeCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { createTextArtCustomizedAssetName, isTextArtCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
+import { createOneLineCustomizedAssetName, isOneLineCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 
 
 
@@ -473,6 +475,39 @@ test('Bria Text Art Customize uses image 2 as a typography-only style reference 
 
 test('Bria Text Art Customize preserves a source background when alpha transparency is not present', () => {
   const instruction = buildBriaTextArtCustomizeInstruction(false)
+  assert.match(instruction, /Preserve the original background content and composition/i)
+  assert.doesNotMatch(instruction, /genuine alpha transparency/i)
+})
+
+test('One Line Customize has its own saved-result marker and does not collide with other styles', () => {
+  assert.equal(isOneLineCustomizedAssetName('Portrait-one-line.png'), true)
+  assert.equal(isOneLineCustomizedAssetName('Portrait-ONE-LINE.PNG'), true)
+  assert.equal(isOneLineCustomizedAssetName('Portrait-text-art.png'), false)
+  assert.equal(isOneLineCustomizedAssetName('Portrait-pixel-art.png'), false)
+  assert.equal(isOneLineCustomizedAssetName('Portrait-anime.png'), false)
+  assert.equal(isOneLineCustomizedAssetName('Portrait-3d.png'), false)
+  assert.equal(isOneLineCustomizedAssetName('Portrait-drawing.png'), false)
+  assert.equal(isOneLineCustomizedAssetName('Portrait-sketch.png'), false)
+  assert.equal(isOneLineCustomizedAssetName('Portrait.png'), false)
+  assert.equal(createOneLineCustomizedAssetName('Portrait.png'), 'Portrait-one-line.png')
+  assert.equal(createOneLineCustomizedAssetName('Portrait-one-line.png'), 'Portrait-one-line.png')
+})
+
+test('Bria One Line Customize uses image 2 as a style-only continuous-line reference and preserves transparency', () => {
+  const instruction = buildBriaOneLineCustomizeInstruction(true)
+  assert.match(instruction, /image 1/i)
+  assert.match(instruction, /image 2 strictly as the visual One Line style reference/i)
+  assert.match(instruction, /continuous flowing line/i)
+  assert.match(instruction, /one unbroken path/i)
+  assert.match(instruction, /small number of intentional connected strokes/i)
+  assert.match(instruction, /Do not copy the reference subject/i)
+  assert.match(instruction, /same width, height, framing and aspect ratio/i)
+  assert.match(instruction, /genuine alpha transparency/i)
+  assert.match(instruction, /Do not add a black or white background/i)
+})
+
+test('Bria One Line Customize preserves a source background when alpha transparency is not present', () => {
+  const instruction = buildBriaOneLineCustomizeInstruction(false)
   assert.match(instruction, /Preserve the original background content and composition/i)
   assert.doesNotMatch(instruction, /genuine alpha transparency/i)
 })

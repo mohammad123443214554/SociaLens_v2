@@ -63,3 +63,14 @@ export function createTextArtCustomizedAssetName(name: string): string {
   const originalName = /-text-art$/i.test(baseName) ? baseName : baseName + '-text-art'
   return originalName + '.png'
 }
+
+export function isOneLineCustomizedAssetName(name: string): boolean {
+  const baseName = name.replace(/\.[^.]+$/, '')
+  return /-one-line$/i.test(baseName)
+}
+
+export function createOneLineCustomizedAssetName(name: string): string {
+  const baseName = name.replace(/\.[^.]+$/, '') || 'studio-element'
+  const originalName = /-one-line$/i.test(baseName) ? baseName : baseName + '-one-line'
+  return originalName + '.png'
+}

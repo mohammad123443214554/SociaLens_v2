@@ -7,7 +7,7 @@ import { StudioAnimationPanel } from './StudioAnimationPanel'
 import { StudioReplaceAssetBrowser } from './StudioReplaceAssetBrowser'
 import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { StudioAIParticleLoader } from './StudioAIParticleLoader'
-import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName, createThreeDCustomizedAssetName, isThreeDCustomizedAssetName, createAnimeCustomizedAssetName, isAnimeCustomizedAssetName, createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName, createTextArtCustomizedAssetName, isTextArtCustomizedAssetName } from '@/lib/studio/sketch-customize'
+import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName, createThreeDCustomizedAssetName, isThreeDCustomizedAssetName, createAnimeCustomizedAssetName, isAnimeCustomizedAssetName, createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName, createTextArtCustomizedAssetName, isTextArtCustomizedAssetName, createOneLineCustomizedAssetName, isOneLineCustomizedAssetName } from '@/lib/studio/sketch-customize'
 import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationDefinition, type TextAnimationSettings } from '@/lib/studio/animation-engine'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
 import { EXIT_ANIMATIONS } from '@/lib/studio/exit-animations'
@@ -36,7 +36,7 @@ import {
   ArrowLeft, AudioLines, Check, Clapperboard, Undo2, Redo2, Download, SlidersHorizontal, Crop, Blend, FlipHorizontal, FlipVertical,
   Bold, CaseUpper, ChevronDown, Copy, FolderOpen, ImagePlus, Italic, List, ListOrdered, Music2,
   Eraser, ImageMinus, ScanSearch, Palette, Pause, Play, Plus, Search, Sparkles, Strikethrough, Trash2, Type, Underline, Video, Move,
-  Volume2, VolumeX, WandSparkles, ScanFace, Box, Grid3X3, X
+  Volume2, VolumeX, WandSparkles, ScanFace, Box, Grid3X3, PenLine, X
 } from 'lucide-react'
 
 function StudioEnhanceIcon({ className = 'h-6 w-6' }: { className?: string }) {
@@ -663,7 +663,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [exporting, setExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [saveStatus, setSaveStatus] = useState('Loading project…')
-  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'customize' | 'customize-sketch' | 'customize-drawing' | 'customize-3d' | 'customize-anime' | 'customize-pixel-art' | 'customize-text-art' | 'enhance' | 'blur' | 'ai-blur' | 'face-retouch' | 'background-replace'>('media')
+  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'customize' | 'customize-sketch' | 'customize-drawing' | 'customize-3d' | 'customize-anime' | 'customize-pixel-art' | 'customize-text-art' | 'customize-one-line' | 'enhance' | 'blur' | 'ai-blur' | 'face-retouch' | 'background-replace'>('media')
   const [backgroundEraserReturnPanel, setBackgroundEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [objectEraserReturnPanel, setObjectEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [blurReturnPanel, setBlurReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
@@ -753,6 +753,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [textArtPreviewBlob, setTextArtPreviewBlob] = useState<Blob | null>(null)
   const textArtPreviewUrlRef = useRef<string | null>(null)
   const textArtRequestRef = useRef(0)
+  const [oneLineBusy, setOneLineBusy] = useState(false)
+  const [oneLineApplyBusy, setOneLineApplyBusy] = useState(false)
+  const [oneLineError, setOneLineError] = useState('')
+  const [oneLinePreviewUrl, setOneLinePreviewUrl] = useState<string | null>(null)
+  const [oneLinePreviewBlob, setOneLinePreviewBlob] = useState<Blob | null>(null)
+  const oneLinePreviewUrlRef = useRef<string | null>(null)
+  const oneLineRequestRef = useRef(0)
   const [threeDBusy, setThreeDBusy] = useState(false)
   const [threeDApplyBusy, setThreeDApplyBusy] = useState(false)
   const [threeDError, setThreeDError] = useState('')
@@ -1257,6 +1264,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const selectedElementIsAnime = selectedElement?.kind === 'image' && isAnimeCustomizedAssetName(selectedElement.name)
   const selectedElementIsPixelArt = selectedElement?.kind === 'image' && isPixelArtCustomizedAssetName(selectedElement.name)
   const selectedElementIsTextArt = selectedElement?.kind === 'image' && isTextArtCustomizedAssetName(selectedElement.name)
+  const selectedElementIsOneLine = selectedElement?.kind === 'image' && isOneLineCustomizedAssetName(selectedElement.name)
   const selectedElementIs3D = selectedElement?.kind === 'image' && isThreeDCustomizedAssetName(selectedElement.name)
 
   const clearAiBlurPreview = () => {
@@ -2200,6 +2208,71 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     textArtPreviewUrlRef.current = null; setTextArtPreviewUrl(null); setTextArtPreviewBlob(null); setTextArtError(''); setTextArtBusy(false)
   }, [selectedElement?.id, selectedElement?.url])
   useEffect(() => () => { if (textArtPreviewUrlRef.current) URL.revokeObjectURL(textArtPreviewUrlRef.current) }, [])
+
+  const clearOneLineCustomizePreview = () => {
+    oneLineRequestRef.current += 1
+    if (oneLinePreviewUrlRef.current) URL.revokeObjectURL(oneLinePreviewUrlRef.current)
+    oneLinePreviewUrlRef.current = null
+    setOneArtPreviewUrl(null)
+    setOneArtPreviewBlob(null)
+    setOneArtBusy(false)
+  }
+  const resetOneLineCustomize = () => { clearOneLineCustomizePreview(); setOneArtError('') }
+  const generateOneLineCustomize = async () => {
+    const target = selectedElement
+    if (!target || target.kind !== 'image') { setOneArtError('Select an image element on the canvas or timeline first.'); return }
+    if (!target.storagePath) { setOneArtError('This image is not saved in the Studio project yet. Re-import it and try again.'); return }
+    if (isOneLineCustomizedAssetName(target.name)) { setOneArtError('This element already has its saved One Line version. Reopen it from the canvas; no new AI request is needed.'); return }
+    const requestId = ++oneLineRequestRef.current
+    setOneArtBusy(true); setOneArtError('')
+    if (oneLinePreviewUrlRef.current) URL.revokeObjectURL(oneLinePreviewUrlRef.current)
+    oneLinePreviewUrlRef.current = null; setOneArtPreviewUrl(null); setOneArtPreviewBlob(null)
+    try {
+      const sourceUrl = await createStudioAssetUrl(target.storagePath)
+      const sourceResponse = await fetch(sourceUrl, { cache: 'no-store', credentials: 'omit' })
+      if (!sourceResponse.ok) throw new Error('Could not load the selected element.')
+      const sourceBlob = await sourceResponse.blob()
+      if (!sourceBlob.size || sourceBlob.size > 10 * 1024 * 1024) throw new Error('One Line Customize supports image files up to 10 MB.')
+      const dimensionUrl = URL.createObjectURL(sourceBlob)
+      let imageWidth = 0, imageHeight = 0
+      try { const sourceImage = await loadObjectEraserImageElement(dimensionUrl); imageWidth = sourceImage.naturalWidth; imageHeight = sourceImage.naturalHeight }
+      finally { URL.revokeObjectURL(dimensionUrl) }
+      if (imageWidth < 64 || imageHeight < 64 || imageWidth * imageHeight > 9_437_184) throw new Error('This image size is not supported. Use an image with at least 64 pixels per side and no more than 9.4 megapixels.')
+      const form = new FormData()
+      form.set('projectId', projectId); form.set('storagePath', target.storagePath); form.set('styleId', 'one-line')
+      form.set('prompt', ''); form.set('imageWidth', String(imageWidth)); form.set('imageHeight', String(imageHeight))
+      const response = await fetch('/api/studio/ai-edit', { method: 'POST', credentials: 'same-origin', cache: 'no-store', body: form })
+      if (!response.ok) { let payload: { error?: string } | null = null; try { payload = await response.json() as { error?: string } } catch {}; throw new Error(payload?.error || 'Bria could not create the One Line preview. Your original element is unchanged.') }
+      const generatedBlob = await response.blob()
+      if (generatedBlob.type !== 'image/png' || generatedBlob.size < 100) throw new Error('Bria returned an invalid One Line preview.')
+      const previewBlob = await composeStudioAiEditResult(sourceBlob, generatedBlob)
+      const previewUrl = URL.createObjectURL(previewBlob)
+      if (requestId !== oneLineRequestRef.current || selectedElementId !== target.id) { URL.revokeObjectURL(previewUrl); return }
+      if (oneLinePreviewUrlRef.current) URL.revokeObjectURL(oneLinePreviewUrlRef.current)
+      oneLinePreviewUrlRef.current = previewUrl; setOneArtPreviewUrl(previewUrl); setOneArtPreviewBlob(previewBlob)
+    } catch (cause) { if (requestId === oneLineRequestRef.current) setOneArtError(cause instanceof Error ? cause.message : 'One Line Customize failed. Your original element is unchanged.') }
+    finally { if (requestId === oneLineRequestRef.current) setOneArtBusy(false) }
+  }
+  const applyOneLineCustomizePreview = async () => {
+    const target = selectedElement, preview = oneLinePreviewBlob
+    if (!target || target.kind !== 'image' || !preview || oneLineApplyBusy) return
+    setOneArtApplyBusy(true); setOneArtError('')
+    try {
+      const file = new File([preview], createOneLineCustomizedAssetName(target.name), { type: 'image/png' })
+      const storagePath = await uploadStudioAsset(projectId, file)
+      const url = await createStudioAssetUrl(storagePath)
+      setElements(items => items.map(item => item.id === target.id ? { ...item, url, storagePath, name: file.name, fileSize: file.size } : item))
+      clearOneLineCustomizePreview(); setActivePanel('edit')
+      setNotice('One Line style applied. Original dimensions, transparency and timeline placement are preserved.')
+    } catch (cause) { setOneArtError(cause instanceof Error ? cause.message : 'Could not apply the One Line result.') }
+    finally { setOneArtApplyBusy(false) }
+  }
+  useEffect(() => {
+    oneLineRequestRef.current += 1
+    if (oneLinePreviewUrlRef.current) URL.revokeObjectURL(oneLinePreviewUrlRef.current)
+    oneLinePreviewUrlRef.current = null; setOneArtPreviewUrl(null); setOneArtPreviewBlob(null); setOneArtError(''); setOneArtBusy(false)
+  }, [selectedElement?.id, selectedElement?.url])
+  useEffect(() => () => { if (oneLinePreviewUrlRef.current) URL.revokeObjectURL(oneLinePreviewUrlRef.current) }, [])
 
   const clearBackgroundReplacePreview = () => {
     backgroundReplaceRequestRef.current += 1
@@ -3855,10 +3928,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           <div className="mt-auto flex flex-col items-center gap-1 pb-2"><span className="text-[8px] text-slate-600">SOCIALENS</span><span className="h-1 w-1 rounded-full bg-fuchsia-400" /></div>
         </nav>
 
-        <aside className={(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'customize' || activePanel === 'customize-sketch' || activePanel === 'customize-drawing' || activePanel === 'customize-3d' || activePanel === 'customize-anime' || activePanel === 'customize-pixel-art' || activePanel === 'customize-text-art' || activePanel === 'enhance' || activePanel === 'blur' || activePanel === 'ai-blur' || activePanel === 'face-retouch' || activePanel === 'background-replace' ? 'fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] top-[calc(58px+env(safe-area-inset-top))] z-[90] flex w-auto overflow-hidden rounded-2xl border border-white/10 shadow-2xl lg:relative lg:inset-auto lg:z-20 lg:w-[260px] lg:rounded-none lg:border-0 lg:shadow-none' : 'hidden w-[260px] lg:flex') + ' shrink-0 flex-col border-r border-white/[0.08] bg-[#0d1020]'}>
+        <aside className={(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'customize' || activePanel === 'customize-sketch' || activePanel === 'customize-drawing' || activePanel === 'customize-3d' || activePanel === 'customize-anime' || activePanel === 'customize-pixel-art' || activePanel === 'customize-text-art' || activePanel === 'customize-one-line' || activePanel === 'enhance' || activePanel === 'blur' || activePanel === 'ai-blur' || activePanel === 'face-retouch' || activePanel === 'background-replace' ? 'fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] top-[calc(58px+env(safe-area-inset-top))] z-[90] flex w-auto overflow-hidden rounded-2xl border border-white/10 shadow-2xl lg:relative lg:inset-auto lg:z-20 lg:w-[260px] lg:rounded-none lg:border-0 lg:shadow-none' : 'hidden w-[260px] lg:flex') + ' shrink-0 flex-col border-r border-white/[0.08] bg-[#0d1020]'}>
           <div className={(activePanel === 'replace' && replaceDedicatedView ? 'hidden ' : '') + 'border-b border-white/[0.07] px-4 py-4'}>
-            <div className="flex items-center justify-between"><h2 className="text-[12px] font-bold text-white">{activePanel === 'media' ? 'Project media' : activePanel === 'text' ? 'Text editor' : activePanel === 'audio' ? 'Audio library' : activePanel === 'effects' ? 'Text effects' : activePanel === 'position' ? 'Text position' : activePanel === 'element-color' ? 'Element colour' : activePanel === 'eraser' ? 'Eraser' : activePanel === 'object-eraser' ? 'Object Eraser' : activePanel === 'background-eraser' ? 'Background Eraser' : activePanel === 'blur' ? 'Blur' : activePanel === 'ai-blur' ? 'AI Blur' : activePanel === 'face-retouch' ? 'Face Retouch' : activePanel === 'replace' ? 'Replace element' : activePanel === 'edit' ? 'Edit element' : activePanel === 'edit-tools' ? 'Tools' : activePanel === 'adjust' ? 'Adjust' : activePanel === 'crop' ? 'Crop' : activePanel === 'ai-edit' ? 'Edit with AI' : activePanel === 'customize' ? 'Customize' : activePanel === 'customize-sketch' ? 'Customize your element in Sketch' : activePanel === 'customize-drawing' ? 'Customize your element in Drawing' : activePanel === 'customize-3d' ? 'Customize your element in 3D' : activePanel === 'customize-anime' ? 'Customize your element in Anime' : activePanel === 'customize-pixel-art' ? 'Customize your element in Pixel Art' : activePanel === 'customize-text-art' ? 'Customize your element in Text Art' : activePanel === 'background-replace' ? 'Background Replace' : activePanel === 'enhance' ? 'Enhance' : 'Text animations'}</h2>{activePanel !== 'animation' && activePanel !== 'element-color' && activePanel !== 'eraser' && activePanel !== 'object-eraser' && activePanel !== 'background-eraser' && activePanel !== 'replace' && activePanel !== 'adjust' && activePanel !== 'crop' && activePanel !== 'ai-edit' && activePanel !== 'enhance' && activePanel !== 'blur' && activePanel !== 'ai-blur' && activePanel !== 'face-retouch' && activePanel !== 'background-replace' && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[9px] text-slate-500">{activePanel === 'media' ? clips.length + ' clips' : activePanel === 'audio' ? (audio ? '1 track' : '0 tracks') : activePanel === 'effects' ? '40 effects' : activePanel === 'position' ? 'PX controls' : ''}</span>}{(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'customize' || activePanel === 'customize-sketch' || activePanel === 'customize-drawing' || activePanel === 'customize-3d' || activePanel === 'customize-anime' || activePanel === 'customize-pixel-art' || activePanel === 'customize-text-art' || activePanel === 'enhance' || activePanel === 'face-retouch' || activePanel === 'background-replace') && <button type="button" onClick={() => setActivePanel('media')} aria-label="Close element panel" className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 lg:hidden"><X className="h-4 w-4" /></button>}</div>
-            <p className="mt-1 text-[9px] text-slate-500">{activePanel === 'media' ? 'Import and manage your video and photo clips.' : activePanel === 'text' ? 'Edit the text currently shown on your canvas.' : activePanel === 'audio' ? 'Add a music track and control its volume.' : activePanel === 'animation' ? 'Explore motion families for the selected text layer.' : activePanel === 'position' ? 'Set exact placement and align text to the canvas.' : activePanel === 'element-color' ? 'Choose a colour for the selected canvas element.' : activePanel === 'eraser' ? 'Choose an erasing tool for your selected image element.' : activePanel === 'object-eraser' ? 'Select objects to remove from your image.' : activePanel === 'background-eraser' ? 'Remove the background from your selected photo.' : activePanel === 'replace' ? 'Replace the selected canvas element with a photo or video from your device.' : activePanel === 'edit' ? 'Explore editing tools for your selected element.' : activePanel === 'edit-tools' ? 'Choose a tool to edit your element.' : activePanel === 'adjust' ? 'Fine-tune the appearance of your selected element.' : activePanel === 'crop' ? 'Crop, flip and rotate your image.' : activePanel === 'ai-edit' ? 'Describe an image edit and preview the result before applying it.' : activePanel === 'customize' ? 'Explore visual styles for your selected element.' : activePanel === 'customize-sketch' ? 'Transform your element into a hand-drawn sketch while preserving its shape.' : activePanel === 'customize-drawing' ? 'Transform your element into a hand-made drawing while preserving its shape.' : activePanel === 'customize-3d' ? 'Transform your element into a dimensional 3D render while preserving its shape.' : activePanel === 'customize-anime' ? 'Transform your element into a polished Anime illustration while preserving its identity.' : activePanel === 'customize-pixel-art' ? 'Transform your element into crisp, grid-based Pixel Art while preserving its identity.' : activePanel === 'customize-text-art' ? 'Transform your element into expressive typographic artwork while preserving its identity.' : activePanel === 'ai-blur' ? 'Brush an area and let Bria AI blur only that selection.' : activePanel === 'face-retouch' ? 'Retouch eyes, skin, lips and hair naturally on your selected photo.' : activePanel === 'background-replace' ? 'Describe a new scene and let Bria replace only the background.' : 'Style the appearance of your selected text.'}</p>
+            <div className="flex items-center justify-between"><h2 className="text-[12px] font-bold text-white">{activePanel === 'media' ? 'Project media' : activePanel === 'text' ? 'Text editor' : activePanel === 'audio' ? 'Audio library' : activePanel === 'effects' ? 'Text effects' : activePanel === 'position' ? 'Text position' : activePanel === 'element-color' ? 'Element colour' : activePanel === 'eraser' ? 'Eraser' : activePanel === 'object-eraser' ? 'Object Eraser' : activePanel === 'background-eraser' ? 'Background Eraser' : activePanel === 'blur' ? 'Blur' : activePanel === 'ai-blur' ? 'AI Blur' : activePanel === 'face-retouch' ? 'Face Retouch' : activePanel === 'replace' ? 'Replace element' : activePanel === 'edit' ? 'Edit element' : activePanel === 'edit-tools' ? 'Tools' : activePanel === 'adjust' ? 'Adjust' : activePanel === 'crop' ? 'Crop' : activePanel === 'ai-edit' ? 'Edit with AI' : activePanel === 'customize' ? 'Customize' : activePanel === 'customize-sketch' ? 'Customize your element in Sketch' : activePanel === 'customize-drawing' ? 'Customize your element in Drawing' : activePanel === 'customize-3d' ? 'Customize your element in 3D' : activePanel === 'customize-anime' ? 'Customize your element in Anime' : activePanel === 'customize-pixel-art' ? 'Customize your element in Pixel Art' : activePanel === 'customize-text-art' ? 'Customize your element in Text Art' : activePanel === 'customize-one-line' ? 'Customize your element in One Line' : activePanel === 'background-replace' ? 'Background Replace' : activePanel === 'enhance' ? 'Enhance' : 'Text animations'}</h2>{activePanel !== 'animation' && activePanel !== 'element-color' && activePanel !== 'eraser' && activePanel !== 'object-eraser' && activePanel !== 'background-eraser' && activePanel !== 'replace' && activePanel !== 'adjust' && activePanel !== 'crop' && activePanel !== 'ai-edit' && activePanel !== 'enhance' && activePanel !== 'blur' && activePanel !== 'ai-blur' && activePanel !== 'face-retouch' && activePanel !== 'background-replace' && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[9px] text-slate-500">{activePanel === 'media' ? clips.length + ' clips' : activePanel === 'audio' ? (audio ? '1 track' : '0 tracks') : activePanel === 'effects' ? '40 effects' : activePanel === 'position' ? 'PX controls' : ''}</span>}{(activePanel === 'position' || activePanel === 'element-color' || activePanel === 'eraser' || activePanel === 'object-eraser' || activePanel === 'background-eraser' || activePanel === 'replace' || activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' || activePanel === 'crop' || activePanel === 'ai-edit' || activePanel === 'customize' || activePanel === 'customize-sketch' || activePanel === 'customize-drawing' || activePanel === 'customize-3d' || activePanel === 'customize-anime' || activePanel === 'customize-pixel-art' || activePanel === 'customize-text-art' || activePanel === 'customize-one-line' || activePanel === 'enhance' || activePanel === 'face-retouch' || activePanel === 'background-replace') && <button type="button" onClick={() => setActivePanel('media')} aria-label="Close element panel" className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 lg:hidden"><X className="h-4 w-4" /></button>}</div>
+            <p className="mt-1 text-[9px] text-slate-500">{activePanel === 'media' ? 'Import and manage your video and photo clips.' : activePanel === 'text' ? 'Edit the text currently shown on your canvas.' : activePanel === 'audio' ? 'Add a music track and control its volume.' : activePanel === 'animation' ? 'Explore motion families for the selected text layer.' : activePanel === 'position' ? 'Set exact placement and align text to the canvas.' : activePanel === 'element-color' ? 'Choose a colour for the selected canvas element.' : activePanel === 'eraser' ? 'Choose an erasing tool for your selected image element.' : activePanel === 'object-eraser' ? 'Select objects to remove from your image.' : activePanel === 'background-eraser' ? 'Remove the background from your selected photo.' : activePanel === 'replace' ? 'Replace the selected canvas element with a photo or video from your device.' : activePanel === 'edit' ? 'Explore editing tools for your selected element.' : activePanel === 'edit-tools' ? 'Choose a tool to edit your element.' : activePanel === 'adjust' ? 'Fine-tune the appearance of your selected element.' : activePanel === 'crop' ? 'Crop, flip and rotate your image.' : activePanel === 'ai-edit' ? 'Describe an image edit and preview the result before applying it.' : activePanel === 'customize' ? 'Explore visual styles for your selected element.' : activePanel === 'customize-sketch' ? 'Transform your element into a hand-drawn sketch while preserving its shape.' : activePanel === 'customize-drawing' ? 'Transform your element into a hand-made drawing while preserving its shape.' : activePanel === 'customize-3d' ? 'Transform your element into a dimensional 3D render while preserving its shape.' : activePanel === 'customize-anime' ? 'Transform your element into a polished Anime illustration while preserving its identity.' : activePanel === 'customize-pixel-art' ? 'Transform your element into crisp, grid-based Pixel Art while preserving its identity.' : activePanel === 'customize-text-art' ? 'Transform your element into expressive typographic artwork while preserving its identity.' : activePanel === 'customize-one-line' ? 'Transform your element into a clean continuous-line illustration while preserving its identity.' : activePanel === 'ai-blur' ? 'Brush an area and let Bria AI blur only that selection.' : activePanel === 'face-retouch' ? 'Retouch eyes, skin, lips and hair naturally on your selected photo.' : activePanel === 'background-replace' ? 'Describe a new scene and let Bria replace only the background.' : 'Style the appearance of your selected text.'}</p>
           </div>
 
           {activePanel === 'element-color' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
@@ -3938,6 +4011,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   <span className="relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><Type className="absolute h-6 w-6 text-fuchsia-200" /><img src="/studio/customize/text-art/text-art-example.png" alt="Text Art style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
                   <span className="text-[10px] font-semibold text-slate-200">Text Art</span>
                 </button>
+                <button type="button" onClick={() => setActivePanel('customize-one-line')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]">
+                  <span className="relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><PenLine className="absolute h-6 w-6 text-fuchsia-200" /><img src="/studio/customize/one-line/one-line-example.webp" alt="One Line style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
+                  <span className="text-[10px] font-semibold text-slate-200">One Line</span>
+                </button>
               </div>
             </section>
           </div>}
@@ -3997,6 +4074,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               <div className="flex items-center gap-3">
                 <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><Type className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/text-art/text-art-example.png" alt="Text Art style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">Text Art</span><span className="mt-1 block text-[9px] text-slate-500">Expressive typographic illustration</span></span>
+                <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
+              </div>
+            </button>
+            <button type="button" onClick={() => setActivePanel('customize-one-line')} className="group mt-2 w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
+              <div className="flex items-center gap-3">
+                <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><PenLine className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/one-line/one-line-example.webp" alt="One Line style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
+                <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">One Line</span><span className="mt-1 block text-[9px] text-slate-500">Continuous-line illustration</span></span>
                 <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
               </div>
             </button></div> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image element first. Video elements are not supported for image style customization.</div>}
@@ -4186,6 +4270,60 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 </div> : <div className="grid grid-cols-2 gap-2">
                   <button type="button" onClick={() => void generateTextArtCustomize()} disabled={textArtBusy || textArtApplyBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{textArtBusy ? 'Aperonix is creating Text Art…' : <><WandSparkles className="h-3.5 w-3.5" /> Customize</>}</button>
                   <button type="button" onClick={resetTextArtCustomize} disabled={textArtBusy || textArtApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06] disabled:opacity-50">Reset</button>
+                </div>}
+              </div>
+            </> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image element first.</div>}
+          </div>}
+          {activePanel === 'customize-3d' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
+            <div className="mb-3 flex shrink-0 items-center gap-2"><button type="button" onClick={() => setActivePanel('customize')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Customize"><ArrowLeft className="h-4 w-4" /></button><h3 className="whitespace-nowrap text-[10px] font-bold tracking-tight text-white">Customize your element in 3D</h3></div>
+            {selectedElement?.kind === 'image' ? <>
+              <div className="mb-3 flex shrink-0 flex-col gap-2">
+                <span className="text-[10px] font-semibold text-slate-200">{threeDPreviewUrl ? '3D preview' : 'Selected element'}</span>
+                <div className="relative flex h-64 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[linear-gradient(45deg,#171b2a_25%,transparent_25%),linear-gradient(-45deg,#171b2a_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#171b2a_75%),linear-gradient(-45deg,transparent_75%,#171b2a_75%)] bg-[length:18px_18px] bg-[position:0_0,0_9px,9px_-9px,-9px_0]">
+                  <img src={threeDPreviewUrl || selectedElement.url} alt={threeDPreviewUrl ? '3D preview' : 'Selected image'} draggable={false} className="relative z-0 h-full max-h-full w-full max-w-full object-contain" />
+                  {threeDBusy && <StudioAIParticleLoader message="Aperonix is creating your 3D element…" />}
+                </div>
+                <p className="text-[8px] leading-4 text-slate-500">Your original canvas stays unchanged until you apply the preview.</p>
+              </div>
+              <div className="mt-auto flex min-h-0 flex-col gap-2">
+                {threeDError && <p role="alert" className="rounded-lg border border-rose-300/20 bg-rose-400/[0.06] p-2 text-[9px] leading-4 text-rose-200">{threeDError}</p>}
+                {selectedElementIs3D ? <div className="flex flex-col gap-2 rounded-xl border border-fuchsia-300/20 bg-fuchsia-500/[0.06] p-3">
+                  <p className="text-[10px] font-semibold text-fuchsia-100">3D style already applied</p>
+                  <p className="text-[9px] leading-4 text-slate-400">This saved element is already the 3D version. It is being reused—Bria will not be called again.</p>
+                  <button type="button" onClick={() => setActivePanel('edit')} className="h-10 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white">Done</button>
+                </div> : threeDPreviewBlob ? <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => void applyThreeDCustomizePreview()} disabled={threeDApplyBusy || threeDBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{threeDApplyBusy ? 'Applying…' : <><Check className="h-3.5 w-3.5" /> Apply</>}</button>
+                  <button type="button" onClick={resetThreeDCustomize} disabled={threeDBusy || threeDApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06] disabled:opacity-50">Reset</button>
+                </div> : <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => void generateThreeDCustomize()} disabled={threeDBusy || threeDApplyBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{threeDBusy ? 'Aperonix is creating 3D…' : <><WandSparkles className="h-3.5 w-3.5" /> Customize</>}</button>
+                  <button type="button" onClick={resetThreeDCustomize} disabled={threeDBusy || threeDApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06] disabled:opacity-50">Reset</button>
+                </div>}
+              </div>
+            </> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image element first.</div>}
+          </div>}
+          {activePanel === 'customize-one-line' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
+            <div className="mb-3 flex shrink-0 items-center gap-2"><button type="button" onClick={() => setActivePanel('customize')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Customize"><ArrowLeft className="h-4 w-4" /></button><h3 className="whitespace-nowrap text-[10px] font-bold tracking-tight text-white">Customize your element in One Line</h3></div>
+            {selectedElement?.kind === 'image' ? <>
+              <div className="mb-3 flex shrink-0 flex-col gap-2">
+                <span className="text-[10px] font-semibold text-slate-200">{oneLinePreviewUrl ? 'One Line preview' : 'Selected element'}</span>
+                <div className="relative flex h-64 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[linear-gradient(45deg,#171b2a_25%,transparent_25%),linear-gradient(-45deg,#171b2a_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#171b2a_75%),linear-gradient(-45deg,transparent_75%,#171b2a_75%)] bg-[length:18px_18px] bg-[position:0_0,0_9px,9px_-9px,-9px_0]">
+                  <img src={oneLinePreviewUrl || selectedElement.url} alt={oneLinePreviewUrl ? 'One Line preview' : 'Selected image'} draggable={false} className="relative z-0 h-full max-h-full w-full max-w-full object-contain" />
+                  {oneLineBusy && <StudioAIParticleLoader message="Aperonix is creating your One Line element…" />}
+                </div>
+                <p className="text-[8px] leading-4 text-slate-500">Your original canvas stays unchanged until you apply the preview.</p>
+              </div>
+              <div className="mt-auto flex min-h-0 flex-col gap-2">
+                {oneLineError && <p role="alert" className="rounded-lg border border-rose-300/20 bg-rose-400/[0.06] p-2 text-[9px] leading-4 text-rose-200">{oneLineError}</p>}
+                {selectedElementIsOneLine ? <div className="flex flex-col gap-2 rounded-xl border border-fuchsia-300/20 bg-fuchsia-500/[0.06] p-3">
+                  <p className="text-[10px] font-semibold text-fuchsia-100">One Line style already applied</p>
+                  <p className="text-[9px] leading-4 text-slate-400">This saved element is already the One Line version. It is being reused—Bria will not be called again.</p>
+                  <button type="button" onClick={() => setActivePanel('edit')} className="h-10 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white">Done</button>
+                </div> : oneLinePreviewBlob ? <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => void applyOneLineCustomizePreview()} disabled={oneLineApplyBusy || oneLineBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{oneLineApplyBusy ? 'Applying…' : <><Check className="h-3.5 w-3.5" /> Apply</>}</button>
+                  <button type="button" onClick={resetOneLineCustomize} disabled={oneLineBusy || oneLineApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06] disabled:opacity-50">Reset</button>
+                </div> : <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => void generateOneLineCustomize()} disabled={oneLineBusy || oneLineApplyBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{oneLineBusy ? 'Aperonix is creating One Line…' : <><WandSparkles className="h-3.5 w-3.5" /> Customize</>}</button>
+                  <button type="button" onClick={resetOneLineCustomize} disabled={oneLineBusy || oneLineApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06] disabled:opacity-50">Reset</button>
                 </div>}
               </div>
             </> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image element first.</div>}
