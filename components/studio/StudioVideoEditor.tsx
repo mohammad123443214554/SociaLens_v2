@@ -551,47 +551,181 @@ async function composeStudioAiEditResult(originalBlob: Blob, generatedBlob: Blob
   }
 }
 
-async function readAutoFocusSample(blob: Blob): Promise<Uint8ClampedArray> {
-  const objectUrl = URL.createObjectURL(blob)
+type AutoFocusMaskCandidate = { id: number; area: number; confidence: number; pngBase64: string }
+
+async function loadAutoFocusImage(url: string): Promise<HTMLImageElement> {
+  const image = new Image()
+  image.decoding = 'async'
+  image.src = url
+  await new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve()
+    image.onerror = () => reject(new Error('Could not prepare the selected photo or subject mask.'))
+  })
+  if (!image.naturalWidth || !image.naturalHeight) throw new Error('The selected photo or subject mask has invalid dimensions.')
+  return image
+}
+
+/**
+ * Select Bria's primary foreground mask, then compose a real depth-of-field
+ * preview locally: blur the background and restore the AI-segmented subject
+ * sharply on top. Full-frame/background masks are screened out by geometry.
+ */
+async function createAutoFocusPreview(sourceBlob: Blob, candidates: AutoFocusMaskCandidate[]): Promise<Blob> {
+  if (!candidates.length) throw new Error('No clear main subject was detected in this photo.')
+  const sourceUrl = URL.createObjectURL(sourceBlob)
+  let bestMaskBlob: Blob | null = null
+  let bestScore = Number.NEGATIVE_INFINITY
   try {
-    const image = new Image()
-    image.decoding = 'async'
-    image.src = objectUrl
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve()
-      image.onerror = () => reject(new Error('Could not compare the Auto Focus result with the original photo.'))
-    })
-    if (!image.naturalWidth || !image.naturalHeight) throw new Error('The Auto Focus result has invalid dimensions.')
-    const canvas = document.createElement('canvas')
-    canvas.width = 160
-    canvas.height = 160
-    const context = canvas.getContext('2d', { willReadFrequently: true })
-    if (!context) throw new Error('Could not validate the Auto Focus result.')
-    context.drawImage(image, 0, 0, canvas.width, canvas.height)
-    return context.getImageData(0, 0, canvas.width, canvas.height).data
+    const sourceImage = await loadAutoFocusImage(sourceUrl)
+    const width = sourceImage.naturalWidth
+    const height = sourceImage.naturalHeight
+    if (width < 64 || height < 64 || width * height > 9_437_184) {
+      throw new Error('This photo size is not supported by Auto Focus.')
+    }
+
+    const sampleSize = 96
+    for (const candidate of candidates.slice(0, 128)) {
+      if (!candidate.pngBase64) continue
+      let maskUrl: string | null = null
+      try {
+        const binary = atob(candidate.pngBase64)
+        const bytes = new Uint8Array(binary.length)
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+        const maskBlob = new Blob([bytes], { type: 'image/png' })
+        maskUrl = URL.createObjectURL(maskBlob)
+        const maskImage = await loadAutoFocusImage(maskUrl)
+        if (maskImage.naturalWidth !== width || maskImage.naturalHeight !== height) continue
+
+        const sample = document.createElement('canvas')
+        sample.width = sampleSize
+        sample.height = sampleSize
+        const sampleContext = sample.getContext('2d', { willReadFrequently: true })
+        if (!sampleContext) throw new Error('Could not analyse the detected subject mask.')
+        sampleContext.drawImage(maskImage, 0, 0, sampleSize, sampleSize)
+        const pixels = sampleContext.getImageData(0, 0, sampleSize, sampleSize).data
+        let whiteCount = 0
+        let sumX = 0
+        let sumY = 0
+        let minX = sampleSize
+        let minY = sampleSize
+        let maxX = -1
+        let maxY = -1
+        let borderWhite = 0
+        let borderCount = 0
+        let centerWhite = 0
+        let centerCount = 0
+        for (let y = 0; y < sampleSize; y += 1) {
+          for (let x = 0; x < sampleSize; x += 1) {
+            const pixel = (y * sampleSize + x) * 4
+            const isWhite = (pixels[pixel] + pixels[pixel + 1] + pixels[pixel + 2]) / 3 > 127 && pixels[pixel + 3] > 127
+            const onBorder = x < 6 || y < 6 || x >= sampleSize - 6 || y >= sampleSize - 6
+            const inCenter = x >= 19 && x < 77 && y >= 12 && y < 84
+            if (onBorder) { borderCount += 1; if (isWhite) borderWhite += 1 }
+            if (inCenter) { centerCount += 1; if (isWhite) centerWhite += 1 }
+            if (!isWhite) continue
+            whiteCount += 1
+            sumX += x
+            sumY += y
+            minX = Math.min(minX, x)
+            minY = Math.min(minY, y)
+            maxX = Math.max(maxX, x)
+            maxY = Math.max(maxY, y)
+          }
+        }
+        const areaRatio = whiteCount / (sampleSize * sampleSize)
+        if (areaRatio < 0.012 || areaRatio > 0.94 || maxX < 0 || maxY < 0) continue
+        const bboxWidth = (maxX - minX + 1) / sampleSize
+        const bboxHeight = (maxY - minY + 1) / sampleSize
+        if (bboxWidth > 0.97 && bboxHeight > 0.97) continue
+
+        const centerX = sumX / whiteCount / sampleSize
+        const centerY = sumY / whiteCount / sampleSize
+        const centerDistance = Math.hypot(centerX - 0.5, centerY - 0.5) / Math.SQRT1_2
+        const centrality = Math.max(0, 1 - centerDistance)
+        const centerCoverage = centerWhite / Math.max(1, centerCount)
+        const borderCoverage = borderWhite / Math.max(1, borderCount)
+        const sizeScore = Math.max(0, 1 - Math.abs(Math.log(areaRatio / 0.28)) / 2.2)
+        const confidence = Math.max(0, Math.min(1, candidate.confidence || 0))
+        const score = sizeScore * 0.31 + centrality * 0.28 + centerCoverage * 0.27 +
+          confidence * 0.14 - Math.max(0, borderCoverage - 0.14) * 0.42
+        if (score > bestScore) {
+          bestScore = score
+          bestMaskBlob = maskBlob
+        }
+      } catch {
+        // Ignore malformed or expired candidates and continue with the remaining masks.
+      } finally {
+        if (maskUrl) URL.revokeObjectURL(maskUrl)
+      }
+    }
+
+    if (!bestMaskBlob || bestScore < 0.24) {
+      throw new Error('The main subject could not be separated clearly. Try a photo where the subject is more visible against its background.')
+    }
+
+    const bestMaskUrl = URL.createObjectURL(bestMaskBlob)
+    try {
+      const maskImage = await loadAutoFocusImage(bestMaskUrl)
+      const maskCanvas = document.createElement('canvas')
+      maskCanvas.width = width
+      maskCanvas.height = height
+      const maskContext = maskCanvas.getContext('2d', { willReadFrequently: true })
+      if (!maskContext) throw new Error('Could not prepare the subject mask.')
+      maskContext.drawImage(maskImage, 0, 0, width, height)
+      const maskPixels = maskContext.getImageData(0, 0, width, height)
+      maskPixels.data.set(briaMaskToAlphaPixels(maskPixels.data))
+      maskContext.putImageData(maskPixels, 0, 0)
+
+      const featherCanvas = document.createElement('canvas')
+      featherCanvas.width = width
+      featherCanvas.height = height
+      const featherContext = featherCanvas.getContext('2d')
+      if (!featherContext) throw new Error('Could not soften the subject boundary.')
+      featherContext.filter = 'blur(1.25px)'
+      featherContext.drawImage(maskCanvas, 0, 0)
+
+      const blurRadius = Math.max(16, Math.min(42, Math.round(Math.max(width, height) * 0.026)))
+      const padding = blurRadius * 2
+      const blurredCanvas = document.createElement('canvas')
+      blurredCanvas.width = width + padding * 2
+      blurredCanvas.height = height + padding * 2
+      const blurredContext = blurredCanvas.getContext('2d')
+      if (!blurredContext) throw new Error('Could not render the background blur.')
+      blurredContext.filter = 'blur(' + blurRadius + 'px)'
+      blurredContext.drawImage(sourceImage, padding, padding, width, height)
+      blurredContext.filter = 'none'
+
+      const resultCanvas = document.createElement('canvas')
+      resultCanvas.width = width
+      resultCanvas.height = height
+      const resultContext = resultCanvas.getContext('2d')
+      if (!resultContext) throw new Error('Could not compose the Auto Focus result.')
+      resultContext.drawImage(blurredCanvas, padding, padding, width, height, 0, 0, width, height)
+
+      const subjectCanvas = document.createElement('canvas')
+      subjectCanvas.width = width
+      subjectCanvas.height = height
+      const subjectContext = subjectCanvas.getContext('2d')
+      if (!subjectContext) throw new Error('Could not restore the sharp main subject.')
+      subjectContext.drawImage(sourceImage, 0, 0, width, height)
+      subjectContext.globalCompositeOperation = 'destination-in'
+      subjectContext.drawImage(featherCanvas, 0, 0, width, height)
+      subjectContext.globalCompositeOperation = 'source-over'
+      resultContext.drawImage(subjectCanvas, 0, 0)
+
+      const result = await new Promise<Blob>((resolve, reject) => {
+        resultCanvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not encode the Auto Focus preview.')), 'image/png')
+      })
+      if (result.size < 100) throw new Error('The Auto Focus preview is empty.')
+      return result
+    } finally {
+      URL.revokeObjectURL(bestMaskUrl)
+    }
   } finally {
-    URL.revokeObjectURL(objectUrl)
+    URL.revokeObjectURL(sourceUrl)
   }
 }
 
-/** Reject a provider response that is visually indistinguishable from its source. */
-async function hasVisibleAutoFocusEffect(original: Blob, processed: Blob): Promise<boolean> {
-  const [before, after] = await Promise.all([readAutoFocusSample(original), readAutoFocusSample(processed)])
-  if (before.length !== after.length || !before.length) return false
-  let totalDifference = 0
-  let changedPixels = 0
-  const pixelCount = before.length / 4
-  for (let i = 0; i < before.length; i += 4) {
-    const red = Math.abs(before[i] - after[i])
-    const green = Math.abs(before[i + 1] - after[i + 1])
-    const blue = Math.abs(before[i + 2] - after[i + 2])
-    totalDifference += red + green + blue
-    if (Math.max(red, green, blue) >= 14) changedPixels += 1
-  }
-  const meanDifference = totalDifference / (pixelCount * 3)
-  const changedRatio = changedPixels / pixelCount
-  return meanDifference >= 2.25 && changedRatio >= 0.03
-}
 
 function readMediaDuration(file: File, url: string, kind: ClipKind): Promise<number> {
   return new Promise(resolve => {
@@ -2571,9 +2705,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     setAutoFocusError('')
     clearAutoFocusPreview()
     try {
-      // Fetch the exact currently selected URL for every run. Do not reuse
-      // Object Eraser's cached File because Replace may change the image URL
-      // without changing the element ID.
+      // Always fetch the current element URL so Replace can never reuse an old image.
       const sourceResponse = await fetch(target.url, { method: 'GET', cache: 'no-store', credentials: 'same-origin' })
       if (!sourceResponse.ok) throw new Error('Could not load the currently selected photo. Please try again.')
       const sourceBlob = await sourceResponse.blob()
@@ -2582,22 +2714,19 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(sourceType) || sourceBlob.size < 100) {
         throw new Error('The selected element is not a supported JPEG, PNG or WebP photo.')
       }
-      if (sourceBlob.size > 4 * 1024 * 1024) throw new Error('Auto Focus supports photos up to 4 MB. Please use a smaller image.')
+      if (sourceBlob.size > 10 * 1024 * 1024) throw new Error('Auto Focus supports photos up to 10 MB. Please use a smaller image.')
       const sourceFile = new File([sourceBlob], target.name || 'studio-image', { type: sourceType })
       const form = new FormData()
       form.append('image', sourceFile, sourceFile.name)
       const response = await fetch('/api/studio/auto-focus', { method: 'POST', body: form, credentials: 'same-origin', cache: 'no-store' })
-      if (!response.ok) {
-        let payload: any = null
-        try { payload = await response.json() } catch { /* use fallback */ }
-        throw new Error(typeof payload?.error === 'string' ? payload.error : 'Auto Focus could not process this photo. Your original image is unchanged.')
+      let payload: any = null
+      try { payload = await response.json() } catch { /* use fallback below */ }
+      if (!response.ok || !payload?.ok || !Array.isArray(payload?.masks)) {
+        throw new Error(typeof payload?.error === 'string' ? payload.error : 'Auto Focus could not identify the main subject. Your original image is unchanged.')
       }
-      const blob = await response.blob()
-      if (!blob.type.startsWith('image/') || blob.size < 100) throw new Error('The Auto Focus result is not a valid image.')
       if (requestId !== autoFocusRequestRef.current) return
-      const visibleChange = await hasVisibleAutoFocusEffect(sourceBlob, blob)
+      const blob = await createAutoFocusPreview(sourceBlob, payload.masks as AutoFocusMaskCandidate[])
       if (requestId !== autoFocusRequestRef.current) return
-      if (!visibleChange) throw new Error('The background did not change enough to create a visible focus effect. Try again with a clear subject and a visible background.')
       const url = URL.createObjectURL(blob)
       autoFocusPreviewUrlRef.current = url
       autoFocusPreviewTargetRef.current = { id: target.id, url: target.url }
@@ -2609,6 +2738,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       if (requestId === autoFocusRequestRef.current) setAutoFocusBusy(false)
     }
   }
+
   const applyAutoFocusPreview = async () => {
     const target = selectedElement, preview = autoFocusPreviewBlob, previewTarget = autoFocusPreviewTargetRef.current
     if (!target || target.kind !== 'image' || !preview || !previewTarget || previewTarget.id !== target.id || previewTarget.url !== target.url || autoFocusApplyBusy) {
