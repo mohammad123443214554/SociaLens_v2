@@ -663,7 +663,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [exporting, setExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [saveStatus, setSaveStatus] = useState('Loading project…')
-  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'customize' | 'customize-sketch' | 'customize-drawing' | 'customize-3d' | 'customize-anime' | 'customize-pixel-art' | 'customize-text-art' | 'customize-one-line' | 'customize-realistic' | 'enhance' | 'blur' | 'ai-blur' | 'face-retouch' | 'background-replace'>('media')
+  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-color' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'customize' | 'customize-sketch' | 'customize-drawing' | 'customize-3d' | 'customize-anime' | 'customize-pixel-art' | 'customize-text-art' | 'customize-one-line' | 'customize-realistic' | 'enhance' | 'blur' | 'ai-blur' | 'auto-focus' | 'face-retouch' | 'background-replace'>('media')
   const [backgroundEraserReturnPanel, setBackgroundEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [objectEraserReturnPanel, setObjectEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [blurReturnPanel, setBlurReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
