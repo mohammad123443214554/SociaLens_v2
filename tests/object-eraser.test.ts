@@ -17,10 +17,12 @@ import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDra
 import { buildBriaDrawingCustomizeInstruction } from '../lib/studio/drawing-customize.ts'
 import { buildBriaAnimeCustomizeInstruction } from '../lib/studio/anime-customize.ts'
 import { buildBriaPixelArtCustomizeInstruction } from '../lib/studio/pixel-art-customize.ts'
+import { buildBriaTextArtCustomizeInstruction } from '../lib/studio/text-art-customize.ts'
 import { buildBriaThreeDCustomizeInstruction } from '../lib/studio/three-d-customize.ts'
 import { createThreeDCustomizedAssetName, isThreeDCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { createAnimeCustomizedAssetName, isAnimeCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
+import { createTextArtCustomizedAssetName, isTextArtCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 
 
 
@@ -439,6 +441,38 @@ test('Bria Pixel Art Customize uses image 2 as a style-only pixel-art reference 
 
 test('Bria Pixel Art Customize preserves a source background when alpha transparency is not present', () => {
   const instruction = buildBriaPixelArtCustomizeInstruction(false)
+  assert.match(instruction, /Preserve the original background content and composition/i)
+  assert.doesNotMatch(instruction, /genuine alpha transparency/i)
+})
+
+test('Text Art Customize has an independent saved-result marker and does not collide with other styles', () => {
+  assert.equal(isTextArtCustomizedAssetName('Portrait-text-art.png'), true)
+  assert.equal(isTextArtCustomizedAssetName('Portrait-TEXT-ART.PNG'), true)
+  assert.equal(isTextArtCustomizedAssetName('Portrait-pixel-art.png'), false)
+  assert.equal(isTextArtCustomizedAssetName('Portrait-anime.png'), false)
+  assert.equal(isTextArtCustomizedAssetName('Portrait-3d.png'), false)
+  assert.equal(isTextArtCustomizedAssetName('Portrait-drawing.png'), false)
+  assert.equal(isTextArtCustomizedAssetName('Portrait-sketch.png'), false)
+  assert.equal(isTextArtCustomizedAssetName('Portrait.png'), false)
+  assert.equal(createTextArtCustomizedAssetName('Portrait.png'), 'Portrait-text-art.png')
+  assert.equal(createTextArtCustomizedAssetName('Portrait-text-art.png'), 'Portrait-text-art.png')
+})
+
+test('Bria Text Art Customize uses image 2 as a typography-only style reference and preserves transparency', () => {
+  const instruction = buildBriaTextArtCustomizeInstruction(true)
+  assert.match(instruction, /image 1/i)
+  assert.match(instruction, /image 2 strictly as the visual Text Art style reference/i)
+  assert.match(instruction, /typographic illustration/i)
+  assert.match(instruction, /letterforms, words/i)
+  assert.match(instruction, /not a caption placed over a photograph/i)
+  assert.match(instruction, /same width, height, framing and aspect ratio/i)
+  assert.match(instruction, /genuine alpha transparency/i)
+  assert.match(instruction, /Do not add a solid background/i)
+  assert.match(instruction, /Do not add text outside the artwork/i)
+})
+
+test('Bria Text Art Customize preserves a source background when alpha transparency is not present', () => {
+  const instruction = buildBriaTextArtCustomizeInstruction(false)
   assert.match(instruction, /Preserve the original background content and composition/i)
   assert.doesNotMatch(instruction, /genuine alpha transparency/i)
 })

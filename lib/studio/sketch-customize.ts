@@ -52,3 +52,14 @@ export function createPixelArtCustomizedAssetName(name: string): string {
   const originalName = /-pixel-art$/i.test(baseName) ? baseName : baseName + '-pixel-art'
   return originalName + '.png'
 }
+
+export function isTextArtCustomizedAssetName(name: string): boolean {
+  const baseName = name.replace(/\.[^.]+$/, '')
+  return /-text-art$/i.test(baseName)
+}
+
+export function createTextArtCustomizedAssetName(name: string): string {
+  const baseName = name.replace(/\.[^.]+$/, '') || 'studio-element'
+  const originalName = /-text-art$/i.test(baseName) ? baseName : baseName + '-text-art'
+  return originalName + '.png'
+}
