@@ -2213,20 +2213,20 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     oneLineRequestRef.current += 1
     if (oneLinePreviewUrlRef.current) URL.revokeObjectURL(oneLinePreviewUrlRef.current)
     oneLinePreviewUrlRef.current = null
-    setOneArtPreviewUrl(null)
-    setOneArtPreviewBlob(null)
-    setOneArtBusy(false)
+    setOneLinePreviewUrl(null)
+    setOneLinePreviewBlob(null)
+    setOneLineBusy(false)
   }
-  const resetOneLineCustomize = () => { clearOneLineCustomizePreview(); setOneArtError('') }
+  const resetOneLineCustomize = () => { clearOneLineCustomizePreview(); setOneLineError('') }
   const generateOneLineCustomize = async () => {
     const target = selectedElement
-    if (!target || target.kind !== 'image') { setOneArtError('Select an image element on the canvas or timeline first.'); return }
-    if (!target.storagePath) { setOneArtError('This image is not saved in the Studio project yet. Re-import it and try again.'); return }
-    if (isOneLineCustomizedAssetName(target.name)) { setOneArtError('This element already has its saved One Line version. Reopen it from the canvas; no new AI request is needed.'); return }
+    if (!target || target.kind !== 'image') { setOneLineError('Select an image element on the canvas or timeline first.'); return }
+    if (!target.storagePath) { setOneLineError('This image is not saved in the Studio project yet. Re-import it and try again.'); return }
+    if (isOneLineCustomizedAssetName(target.name)) { setOneLineError('This element already has its saved One Line version. Reopen it from the canvas; no new AI request is needed.'); return }
     const requestId = ++oneLineRequestRef.current
-    setOneArtBusy(true); setOneArtError('')
+    setOneLineBusy(true); setOneLineError('')
     if (oneLinePreviewUrlRef.current) URL.revokeObjectURL(oneLinePreviewUrlRef.current)
-    oneLinePreviewUrlRef.current = null; setOneArtPreviewUrl(null); setOneArtPreviewBlob(null)
+    oneLinePreviewUrlRef.current = null; setOneLinePreviewUrl(null); setOneLinePreviewBlob(null)
     try {
       const sourceUrl = await createStudioAssetUrl(target.storagePath)
       const sourceResponse = await fetch(sourceUrl, { cache: 'no-store', credentials: 'omit' })
@@ -2249,14 +2249,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       const previewUrl = URL.createObjectURL(previewBlob)
       if (requestId !== oneLineRequestRef.current || selectedElementId !== target.id) { URL.revokeObjectURL(previewUrl); return }
       if (oneLinePreviewUrlRef.current) URL.revokeObjectURL(oneLinePreviewUrlRef.current)
-      oneLinePreviewUrlRef.current = previewUrl; setOneArtPreviewUrl(previewUrl); setOneArtPreviewBlob(previewBlob)
-    } catch (cause) { if (requestId === oneLineRequestRef.current) setOneArtError(cause instanceof Error ? cause.message : 'One Line Customize failed. Your original element is unchanged.') }
-    finally { if (requestId === oneLineRequestRef.current) setOneArtBusy(false) }
+      oneLinePreviewUrlRef.current = previewUrl; setOneLinePreviewUrl(previewUrl); setOneLinePreviewBlob(previewBlob)
+    } catch (cause) { if (requestId === oneLineRequestRef.current) setOneLineError(cause instanceof Error ? cause.message : 'One Line Customize failed. Your original element is unchanged.') }
+    finally { if (requestId === oneLineRequestRef.current) setOneLineBusy(false) }
   }
   const applyOneLineCustomizePreview = async () => {
     const target = selectedElement, preview = oneLinePreviewBlob
     if (!target || target.kind !== 'image' || !preview || oneLineApplyBusy) return
-    setOneArtApplyBusy(true); setOneArtError('')
+    setOneLineApplyBusy(true); setOneLineError('')
     try {
       const file = new File([preview], createOneLineCustomizedAssetName(target.name), { type: 'image/png' })
       const storagePath = await uploadStudioAsset(projectId, file)
@@ -2264,13 +2264,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       setElements(items => items.map(item => item.id === target.id ? { ...item, url, storagePath, name: file.name, fileSize: file.size } : item))
       clearOneLineCustomizePreview(); setActivePanel('edit')
       setNotice('One Line style applied. Original dimensions, transparency and timeline placement are preserved.')
-    } catch (cause) { setOneArtError(cause instanceof Error ? cause.message : 'Could not apply the One Line result.') }
-    finally { setOneArtApplyBusy(false) }
+    } catch (cause) { setOneLineError(cause instanceof Error ? cause.message : 'Could not apply the One Line result.') }
+    finally { setOneLineApplyBusy(false) }
   }
   useEffect(() => {
     oneLineRequestRef.current += 1
     if (oneLinePreviewUrlRef.current) URL.revokeObjectURL(oneLinePreviewUrlRef.current)
-    oneLinePreviewUrlRef.current = null; setOneArtPreviewUrl(null); setOneArtPreviewBlob(null); setOneArtError(''); setOneArtBusy(false)
+    oneLinePreviewUrlRef.current = null; setOneLinePreviewUrl(null); setOneLinePreviewBlob(null); setOneLineError(''); setOneLineBusy(false)
   }, [selectedElement?.id, selectedElement?.url])
   useEffect(() => () => { if (oneLinePreviewUrlRef.current) URL.revokeObjectURL(oneLinePreviewUrlRef.current) }, [])
 
