@@ -3,17 +3,18 @@ import { createClient } from '@/lib/supabase/server'
 import { detectObjectEraserImageType } from '@/lib/studio/object-eraser'
 import { pngHasTransparentPixels } from '@/lib/studio/png-alpha'
 import {
-  BRIA_AI_EDIT_BASE_URL,
+  BRIA_IMAGE_API_BASE_URL,
+  BRIA_STATUS_PATH,
+  getBriaBackgroundResultUrl,
+  getBriaJobError,
+  getBriaJobStatus,
+  getBriaRequestId,
+  mapBriaBackgroundError,
+} from '@/lib/studio/bria-background-eraser'
+import {
   BRIA_AI_EDIT_MAX_IMAGE_BYTES,
   BRIA_AI_EDIT_MAX_OUTPUT_BYTES,
   BRIA_AI_EDIT_MAX_PIXELS,
-  BRIA_AI_EDIT_PATH,
-  BRIA_AI_EDIT_STATUS_PATH,
-  getBriaAiEditJobError,
-  getBriaAiEditRequestId,
-  getBriaAiEditResultUrl,
-  getBriaAiEditStatus,
-  mapBriaAiEditError,
   readBriaAiEditPngDimensions,
 } from '@/lib/studio/bria-ai-edit'
 
@@ -21,15 +22,8 @@ export const runtime = 'nodejs'
 export const maxDuration = 60
 
 const NO_STORE = { 'Cache-Control': 'no-store, max-age=0' }
-const AUTO_FOCUS_INSTRUCTION = [
-  'Carefully inspect the entire supplied photograph and identify the ONE primary main subject: the dominant person, animal, product or object that is the clear visual focus of the image. If there are several objects, choose the most prominent foreground subject, not the background or scenery.',
-  'Create a DRAMATIC, HIGH-STRENGTH professional portrait depth-of-field effect. The chosen main subject must remain crisp, detailed and completely in focus. EVERYTHING EXCEPT THAT ONE MAIN SUBJECT MUST BE STRONGLY AND CLEARLY OUT OF FOCUS: the entire background, walls, scenery, furniture, plants, buildings, lights, secondary people, secondary objects and all distracting details. Do not leave any background region sharp. Do not use a subtle, light or barely visible blur.',
-  'Use the unmistakable look of a premium 85mm portrait lens at approximately f/1.2: very shallow depth of field, heavy optical background defocus, large soft creamy bokeh, strongly softened shapes and no readable background details. Make the blur intensity substantially stronger than a normal portrait blur so the background looks obviously and dramatically blurred at a glance. Keep the selected subject as the ONLY sharply focused content in the photograph.',
-  'Preserve the selected main subject faithfully and sharply: its identity, face, expression, eyes, hair, body, pose, clothing, accessories, shape, proportions, position, silhouette, texture, colors, logos, lettering and every recognizable detail. Do not blur, beautify, restyle, redraw, replace, regenerate or otherwise alter the main subject.',
-  'Create a clean, natural depth transition around the subject. Carefully preserve fine hair, glasses, fabric, transparent edges and the full subject silhouette. Avoid halos, cutout outlines, masking artifacts, double edges, smeared subject details or sharp background fragments. Blur secondary foreground objects as well; only the selected main subject stays sharp.',
-  'This is a focus-only edit. Do not add, remove, invent, duplicate or move anything. Do not change the scene, lighting, color grading, exposure, perspective, camera angle, crop, framing or composition. Do not zoom or reframe. Do not return the source image unchanged. Do not reduce the blur to a subtle effect.',
-  'Return the same photograph with the original composition, aspect ratio and pixel dimensions. The required visible result is unambiguous: ONE main subject tack-sharp; EVERYTHING ELSE heavily, smoothly and unmistakably blurred.',
-].join('\n\n')
+const BLUR_BACKGROUND_PATH = '/v2/image/edit/blur_background'
+const BACKGROUND_BLUR_SCALE = 5
 
 const fail = (message: string, status: number, code: string, retryable = false) =>
   NextResponse.json({ ok: false, error: message, code, retryable }, { status, headers: NO_STORE })
@@ -66,6 +60,7 @@ export async function POST(request: NextRequest) {
 
   let form: FormData
   try { form = await request.formData() } catch { return fail('Could not read the selected image.', 400, 'invalid_upload') }
+
   const image = form.get('image')
   const projectId = String(form.get('projectId') || '')
   const storagePath = String(form.get('storagePath') || '')
@@ -86,11 +81,14 @@ export async function POST(request: NextRequest) {
         parts.some(part => !part || part === '.' || part === '..' || part.includes('\\'))) {
       return fail('The selected image does not belong to this Studio project.', 403, 'invalid_asset')
     }
+
     const { data: signed, error: signedError } = await supabase.storage
-      .from('studio-projects').createSignedUrl(storagePath, 300)
+      .from('studio-projects')
+      .createSignedUrl(storagePath, 300)
     if (signedError || !signed?.signedUrl) {
       return fail('Could not securely load the selected Studio photo.', 400, 'asset_unavailable')
     }
+
     const storedResponse = await fetch(signed.signedUrl, { cache: 'no-store', redirect: 'error' })
     if (!storedResponse.ok) return fail('Could not load the selected Studio photo.', 400, 'asset_unavailable')
     sourceBytes = new Uint8Array(await storedResponse.arrayBuffer())
@@ -104,18 +102,16 @@ export async function POST(request: NextRequest) {
     }
     sourceBytes = new Uint8Array(await image.arrayBuffer())
   }
+
   if (!sourceBytes.length || sourceBytes.length > BRIA_AI_EDIT_MAX_IMAGE_BYTES) {
     return fail('Auto Focus supports photos up to 10 MB.', 413, 'image_too_large')
-  }
-  if (!Number.isSafeInteger(imageWidth) || !Number.isSafeInteger(imageHeight) ||
-      imageWidth < 64 || imageHeight < 64 || imageWidth * imageHeight > BRIA_AI_EDIT_MAX_PIXELS) {
-    return fail('This photo size is not supported by Auto Focus.', 400, 'invalid_dimensions')
   }
 
   const mimeType = detectObjectEraserImageType(sourceBytes)
   if (!mimeType || (image instanceof File && image.type && image.type !== mimeType)) {
     return fail('Auto Focus accepts valid JPEG, PNG or WebP photos.', 415, 'invalid_image')
   }
+
   if (mimeType === 'image/png') {
     const dimensions = readBriaAiEditPngDimensions(sourceBytes)
     if (!dimensions || dimensions.width !== imageWidth || dimensions.height !== imageHeight) {
@@ -123,12 +119,10 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // Transparent assets are already cut out. Return their exact bytes without
-  // sending the image to any AI service; the editor treats this as a normal,
-  // Apply-ready pass-through preview.
-  const sourceHasTransparency = clientDetectedTransparency ||
-    (mimeType === 'image/png' && pngHasTransparentPixels(sourceBytes) === true)
-  if (sourceHasTransparency) {
+  // A transparent cutout has no photographic background to blur. Return the
+  // original bytes unchanged and keep the editor's Apply-ready pass-through.
+  const sourceHasTransparency = (mimeType === 'image/png' && pngHasTransparentPixels(sourceBytes) === true)
+  if (sourceHasTransparency || clientDetectedTransparency) {
     const output = sourceBytes.buffer.slice(sourceBytes.byteOffset, sourceBytes.byteOffset + sourceBytes.byteLength) as ArrayBuffer
     return new NextResponse(output, { status: 200, headers: {
       ...NO_STORE,
@@ -143,17 +137,22 @@ export async function POST(request: NextRequest) {
 
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 55_000)
+
   try {
-    // Image 1 is the exact selected Studio element. The natural-language
-    // instruction asks the image editor to preserve the main subject and blur
-    // all other content as one photographic depth-of-field edit.
-    const upstream = await fetch(BRIA_AI_EDIT_BASE_URL + BRIA_AI_EDIT_PATH, {
+    // Use the dedicated background-focus endpoint rather than a general
+    // instruction editor. This model detects the foreground automatically
+    // and applies a true background-only blur; scale 5 is the strongest level.
+    const upstream = await fetch(BRIA_IMAGE_API_BASE_URL + BLUR_BACKGROUND_PATH, {
       method: 'POST',
-      headers: { api_token: apiToken, 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        api_token: apiToken,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
       body: JSON.stringify({
-        images: [toBase64(sourceBytes)],
-        instruction: AUTO_FOCUS_INSTRUCTION,
-        output_type: 'png',
+        image: toBase64(sourceBytes),
+        scale: BACKGROUND_BLUR_SCALE,
+        preserve_alpha: true,
         sync: false,
       }),
       cache: 'no-store',
@@ -162,40 +161,60 @@ export async function POST(request: NextRequest) {
 
     const submission = await readJson(upstream)
     if (!upstream.ok) {
-      const mapped = mapBriaAiEditError(upstream.status)
-      return fail('Auto Focus could not edit this photo: ' + safeProviderMessage(submission, mapped.message), mapped.status, mapped.code, mapped.retryable)
+      const mapped = mapBriaBackgroundError(upstream.status)
+      return fail(
+        'Auto Focus could not process this photo: ' + safeProviderMessage(submission, mapped.message),
+        mapped.status,
+        mapped.code,
+        mapped.retryable,
+      )
     }
 
-    let resultUrl = getBriaAiEditResultUrl(submission)
+    // The API supports immediate (200) result URLs and queued (202) jobs.
+    let resultUrl = getBriaBackgroundResultUrl(submission)
     if (!resultUrl) {
-      const requestId = getBriaAiEditRequestId(submission)
+      const requestId = getBriaRequestId(submission)
       if ((upstream.status !== 200 && upstream.status !== 202) || !requestId) {
-        return fail('The image editor returned an invalid Auto Focus job response. Your original image is unchanged.', 502, 'invalid_provider_response', true)
+        return fail('The image service returned an invalid Auto Focus response. Your original image is unchanged.', 502, 'invalid_provider_response', true)
       }
 
       const deadline = Date.now() + 48_000
       while (Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 1_500))
-        const statusResponse = await fetch(BRIA_AI_EDIT_BASE_URL + BRIA_AI_EDIT_STATUS_PATH + '/' + encodeURIComponent(requestId), {
-          method: 'GET',
-          headers: { api_token: apiToken, Accept: 'application/json' },
-          cache: 'no-store',
-          signal: controller.signal,
-        })
+        const statusResponse = await fetch(
+          BRIA_IMAGE_API_BASE_URL + BRIA_STATUS_PATH + '/' + encodeURIComponent(requestId),
+          {
+            method: 'GET',
+            headers: { api_token: apiToken, Accept: 'application/json' },
+            cache: 'no-store',
+            signal: controller.signal,
+          },
+        )
         const statusPayload = await readJson(statusResponse)
+
         if (!statusResponse.ok) {
-          const mapped = mapBriaAiEditError(statusResponse.status)
-          return fail('Could not check Auto Focus progress: ' + safeProviderMessage(statusPayload, mapped.message), mapped.status, mapped.code, mapped.retryable)
+          const mapped = mapBriaBackgroundError(statusResponse.status)
+          return fail(
+            'Could not check Auto Focus progress: ' + safeProviderMessage(statusPayload, mapped.message),
+            mapped.status,
+            mapped.code,
+            mapped.retryable,
+          )
         }
-        const status = getBriaAiEditStatus(statusPayload)
+
+        const status = getBriaJobStatus(statusPayload)
         if (status === 'COMPLETED') {
-          resultUrl = getBriaAiEditResultUrl(statusPayload)
+          resultUrl = getBriaBackgroundResultUrl(statusPayload)
           if (!resultUrl) return fail('Auto Focus completed without a valid result image. Your original image is unchanged.', 502, 'invalid_provider_response', true)
           break
         }
         if (status === 'ERROR') {
-          const detail = getBriaAiEditJobError(statusPayload)
-          return fail('Auto Focus could not complete this photo: ' + safeProviderMessage({ message: detail || 'The image editor could not process this photo.' }, 'The image editor could not process this photo.'), 422, 'job_failed')
+          const detail = getBriaJobError(statusPayload)
+          return fail(
+            'Auto Focus could not blur this photo: ' + safeProviderMessage({ message: detail || 'The background could not be separated.' }, 'The background could not be separated.'),
+            422,
+            'job_failed',
+          )
         }
         if (status === 'UNKNOWN' || !status) {
           return fail('The Auto Focus job could not be found. Please try again.', 502, 'job_unknown', true)
@@ -211,7 +230,7 @@ export async function POST(request: NextRequest) {
     const outputBytes = new Uint8Array(await outputResponse.arrayBuffer())
     const outputMime = detectObjectEraserImageType(outputBytes)
     if (!outputBytes.length || outputBytes.length > BRIA_AI_EDIT_MAX_OUTPUT_BYTES || !outputMime) {
-      return fail('The image editor returned an invalid Auto Focus image. Your original image is unchanged.', 502, 'invalid_provider_response')
+      return fail('The image service returned an invalid Auto Focus image. Your original image is unchanged.', 502, 'invalid_provider_response')
     }
 
     const output = outputBytes.buffer.slice(outputBytes.byteOffset, outputBytes.byteOffset + outputBytes.byteLength) as ArrayBuffer
@@ -220,6 +239,7 @@ export async function POST(request: NextRequest) {
       'Content-Type': outputMime,
       'Content-Length': String(outputBytes.length),
       'X-Studio-Auto-Focus-Processed': 'true',
+      'X-Studio-Auto-Focus-Scale': String(BACKGROUND_BLUR_SCALE),
     } })
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
