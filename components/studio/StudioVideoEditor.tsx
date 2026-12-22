@@ -551,6 +551,47 @@ async function composeStudioAiEditResult(originalBlob: Blob, generatedBlob: Blob
   }
 }
 
+async function readAutoFocusSample(blob: Blob): Promise<Uint8ClampedArray> {
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    const image = new Image()
+    image.decoding = 'async'
+    image.src = objectUrl
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve()
+      image.onerror = () => reject(new Error('Could not compare the Auto Focus result with the original photo.'))
+    })
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error('The Auto Focus result has invalid dimensions.')
+    const canvas = document.createElement('canvas')
+    canvas.width = 160
+    canvas.height = 160
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    if (!context) throw new Error('Could not validate the Auto Focus result.')
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    return context.getImageData(0, 0, canvas.width, canvas.height).data
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
+/** Reject a provider response that is visually indistinguishable from its source. */
+async function hasVisibleAutoFocusEffect(original: Blob, processed: Blob): Promise<boolean> {
+  const [before, after] = await Promise.all([readAutoFocusSample(original), readAutoFocusSample(processed)])
+  if (before.length !== after.length || !before.length) return false
+  let totalDifference = 0
+  let changedPixels = 0
+  const pixelCount = before.length / 4
+  for (let i = 0; i < before.length; i += 4) {
+    const red = Math.abs(before[i] - after[i])
+    const green = Math.abs(before[i + 1] - after[i + 1])
+    const blue = Math.abs(before[i + 2] - after[i + 2])
+    totalDifference += red + green + blue
+    if (Math.max(red, green, blue) >= 14) changedPixels += 1
+  }
+  const meanDifference = totalDifference / (pixelCount * 3)
+  const changedRatio = changedPixels / pixelCount
+  return meanDifference >= 2.25 && changedRatio >= 0.03
+}
 
 function readMediaDuration(file: File, url: string, kind: ClipKind): Promise<number> {
   return new Promise(resolve => {
@@ -2554,6 +2595,9 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       const blob = await response.blob()
       if (!blob.type.startsWith('image/') || blob.size < 100) throw new Error('The Auto Focus result is not a valid image.')
       if (requestId !== autoFocusRequestRef.current) return
+      const visibleChange = await hasVisibleAutoFocusEffect(sourceBlob, blob)
+      if (requestId !== autoFocusRequestRef.current) return
+      if (!visibleChange) throw new Error('The background did not change enough to create a visible focus effect. Try again with a clear subject and a visible background.')
       const url = URL.createObjectURL(blob)
       autoFocusPreviewUrlRef.current = url
       autoFocusPreviewTargetRef.current = { id: target.id, url: target.url }
@@ -4860,7 +4904,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               <div className="mb-3 rounded-lg border border-white/10 bg-[#080b16] p-2"><p className="mb-2 text-[8px] font-semibold text-slate-400">{autoFocusPreviewUrl ? 'Auto Focus preview' : 'Selected element'}</p><div className="relative flex min-h-36 max-h-56 items-center justify-center overflow-hidden rounded-md"><img src={autoFocusPreviewUrl || selectedElement.url} alt="Selected image or Auto Focus preview" draggable={false} className="max-h-56 max-w-full object-contain"/>{autoFocusBusy && <StudioAIParticleLoader message="Finding the main subject…" detail="Keeping the foreground sharp and softly blurring the background."/>}</div></div>
               <p className="text-[8px] leading-4 text-slate-500">The main subject is identified automatically. The main subject stays sharp while the background receives natural depth-of-field blur. Your canvas stays unchanged until you apply the preview.</p>
               {autoFocusError && <p role="alert" className="mt-2 rounded-lg border border-amber-300/15 bg-amber-300/[0.06] p-2 text-[9px] leading-4 text-amber-100">{autoFocusError}</p>}
-              {autoFocusPreviewBlob ? <div className="mt-3 grid grid-cols-2 gap-2"><button type="button" onClick={() => void applyAutoFocusPreview()} disabled={autoFocusApplyBusy || autoFocusBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{autoFocusApplyBusy ? 'Applying…' : <><Check className="h-3.5 w-3.5"/>Apply Auto Focus</>}</button><button type="button" onClick={resetAutoFocusPreview} disabled={autoFocusBusy || autoFocusApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300">Try again</button></div> : <button type="button" onClick={() => void generateAutoFocus()} disabled={autoFocusBusy || autoFocusApplyBusy} className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white shadow-lg disabled:cursor-not-allowed disabled:opacity-50">{autoFocusBusy ? <><span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white"/>Finding subject & blurring…</> : <><Focus className="h-4 w-4"/>Auto Focus</>}</button>}
+              {autoFocusPreviewBlob ? <div className="mt-3 grid grid-cols-2 gap-2"><button type="button" onClick={() => void applyAutoFocusPreview()} disabled={autoFocusApplyBusy || autoFocusBusy} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 text-[9px] font-bold text-white disabled:opacity-50">{autoFocusApplyBusy ? 'Applying…' : <><span>Apply</span><Check className="h-3.5 w-3.5"/></>}</button><button type="button" onClick={resetAutoFocusPreview} disabled={autoFocusBusy || autoFocusApplyBusy} className="h-10 rounded-lg border border-white/10 px-2 text-[9px] font-semibold text-slate-300">Try again</button></div> : <button type="button" onClick={() => void generateAutoFocus()} disabled={autoFocusBusy || autoFocusApplyBusy} className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white shadow-lg disabled:cursor-not-allowed disabled:opacity-50">{autoFocusBusy ? <><span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white"/>Finding subject & blurring…</> : <><Focus className="h-4 w-4"/>Auto Focus</>}</button>}
             </section> : selectedElement?.kind === 'video' ? <div className="rounded-xl border border-dashed border-white/10 p-4 text-center"><Video className="mx-auto h-6 w-6 text-slate-500"/><p className="mt-2 text-[10px] font-semibold text-slate-200">Image element required</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Auto Focus currently supports photo and image overlay elements.</p></div> : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select a photo element to use Auto Focus.</div>}
           </div>}
 
