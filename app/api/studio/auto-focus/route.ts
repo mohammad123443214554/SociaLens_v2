@@ -32,7 +32,8 @@ function safeMessage(payload: unknown, fallback: string) {
     typeof err?.message === 'string' ? err.message :
     typeof record.message === 'string' ? record.message : fallback
   return value.replace(/https?:\/\/\S+/g, '[provider URL]')
-    .replace(/(?:api[_-]?token|api[_-]?key|authorization)[=: ]+[^&\s,]+/gi, '[redacted]').slice(0, 400)
+    .replace(/(?:api[_-]?token|api[_-]?key|authorization)[=: ]+[^&\s,]+/gi, '[redacted]')
+    .replace(/\\bBria\\b/gi, 'image service').slice(0, 400)
 }
 
 export async function POST(request: NextRequest) {
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest) {
   if (authError || !user) return fail('Please sign in to use Auto Focus.', 401, 'unauthorized')
 
   const token = process.env.BRIA_API_TOKEN?.trim()
-  if (!token) return fail('Bria is not configured. Add BRIA_API_TOKEN in Vercel.', 503, 'not_configured')
+  if (!token) return fail('Auto Focus is not configured yet. Please check the server image-service settings.', 503, 'not_configured')
 
   if (Number(request.headers.get('content-length') || 0) > OBJECT_ERASER_MAX_IMAGE_BYTES + 256 * 1024) {
     return fail('The selected image is too large for Auto Focus.', 413, 'image_too_large')
@@ -60,12 +61,12 @@ export async function POST(request: NextRequest) {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 55_000)
   try {
-    // Bria's dedicated blur_background model automatically identifies the
-    // foreground subject and applies depth-of-field blur only to the background.
+    // The dedicated background-blur model identifies the foreground subject
+    // and applies depth-of-field blur only to the background.
     const upstream = await fetch(BRIA_IMAGE_API_BASE_URL + BLUR_PATH, {
       method: 'POST',
       headers: { api_token: token, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ image: toBase64(bytes), scale: 3, sync: false }),
+      body: JSON.stringify({ image: toBase64(bytes), scale: 3, preserve_alpha: true, sync: false }),
       cache: 'no-store',
       signal: controller.signal,
     })
@@ -76,7 +77,7 @@ export async function POST(request: NextRequest) {
     }
     const requestId = getBriaRequestId(submission)
     if (upstream.status !== 202 || !requestId) {
-      return fail('Bria returned an invalid Auto Focus job response. Your original image is unchanged.', 502, 'invalid_provider_response', true)
+      return fail('The image service returned an invalid Auto Focus job response. Your original image is unchanged.', 502, 'invalid_provider_response', true)
     }
 
     let resultUrl: string | null = null
@@ -99,28 +100,28 @@ export async function POST(request: NextRequest) {
         if (!resultUrl) return fail('Bria completed Auto Focus without a valid result image. Your original is unchanged.', 502, 'invalid_provider_response', true)
         break
       }
-      if (status === 'ERROR') { jobError = getBriaJobError(statusPayload) || 'Bria could not identify the foreground subject.'; break }
+      if (status === 'ERROR') { jobError = getBriaJobError(statusPayload) || 'The main subject could not be identified.'; break }
       if (status === 'UNKNOWN' || !status) return fail('Bria could not find the Auto Focus job. Please try again.', 502, 'job_unknown', true)
     }
     if (jobError) return fail('Auto Focus failed: ' + jobError, 422, 'job_failed')
-    if (!resultUrl) return fail('Bria is still processing this image. Your original is unchanged; please try again.', 504, 'request_timeout', true)
+    if (!resultUrl) return fail('Auto Focus is still processing this image. Your original is unchanged; please try again.', 504, 'request_timeout', true)
 
     const output = await fetch(resultUrl, { cache: 'no-store', redirect: 'error', signal: controller.signal })
-    if (!output.ok) return fail('Bria finished Auto Focus but the result could not be downloaded.', 502, 'result_download_failed', true)
+    if (!output.ok) return fail('Auto Focus finished but the result could not be downloaded.', 502, 'result_download_failed', true)
     const outputBytes = new Uint8Array(await output.arrayBuffer())
     const outputType = (output.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
     if (!outputBytes.length || outputBytes.length > 20 * 1024 * 1024 ||
       !['image/png', 'image/jpeg', 'image/webp'].includes(outputType) ||
       !detectObjectEraserImageType(outputBytes)) {
-      return fail('Bria returned an invalid Auto Focus image. Your original is unchanged.', 502, 'invalid_provider_response')
+      return fail('The image service returned an invalid Auto Focus result. Your original is unchanged.', 502, 'invalid_provider_response')
     }
     const buffer = outputBytes.buffer.slice(outputBytes.byteOffset, outputBytes.byteOffset + outputBytes.byteLength) as ArrayBuffer
     return new NextResponse(buffer, { status: 200, headers: {
       ...NO_STORE, 'Content-Type': outputType, 'Content-Length': String(outputBytes.length),
-      'X-Studio-AI-Provider': 'bria', 'X-Studio-AI-Feature': 'auto-focus',
+      'X-Studio-AI-Feature': 'auto-focus',
     } })
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') return fail('Auto Focus took too long. Your original image is unchanged; please try again.', 504, 'request_timeout', true)
-    return fail('Could not process the selected image with Bria. Your original is unchanged.', 500, 'processing_failed')
+    return fail('Could not process the selected image. Your original is unchanged.', 500, 'processing_failed')
   } finally { clearTimeout(timeout) }
 }
