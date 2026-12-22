@@ -150,7 +150,7 @@ export async function POST(request: NextRequest) {
     // style's own uploaded sample as image 2. Fibo 2 supports 1–4 reference images.
     const inputImages = [toBase64(sourceBytes)]
     let instruction = buildBriaAiEditInstruction(prompt, preserveTransparentBackground)
-    if (styleId === 'sketch' || styleId === 'drawing' || styleId === '3d' || styleId === 'anime' || styleId === 'pixel-art' || styleId === 'text-art') {
+    if (styleId === 'sketch' || styleId === 'drawing' || styleId === '3d' || styleId === 'anime' || styleId === 'pixel-art' || styleId === 'text-art' || styleId === 'one-line') {
       const styleTitle = styleId === 'one-line' ? 'One Line' : styleId === 'text-art' ? 'Text Art' : styleId === 'pixel-art' ? 'Pixel Art' : styleId === 'anime' ? 'Anime' : styleId === '3d' ? '3D' : styleId === 'drawing' ? 'Drawing' : 'Sketch'
       const referencePath = styleId === 'one-line' ? '/studio/customize/one-line/one-line-example.webp' : styleId === 'text-art' ? '/studio/customize/text-art/text-art-example.png' : styleId === 'pixel-art'
         ? '/studio/customize/pixel-art/pixel-art-example.png'
