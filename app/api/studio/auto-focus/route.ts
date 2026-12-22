@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
         if (!resultUrl) return fail('Auto Focus completed without a valid result image. Your original is unchanged.', 502, 'invalid_provider_response', true)
         break
       }
-      if (status === 'ERROR') { jobError = (getBriaJobError(statusPayload) || 'The main subject could not be identified.').replace(/\\bBria\\b/gi, 'image service'); break }
+      if (status === 'ERROR') { jobError = (getBriaJobError(statusPayload) || 'The main subject could not be identified.').replace(/\bBria\b/gi, 'image service'); break }
       if (status === 'UNKNOWN' || !status) return fail('Could not find the Auto Focus job. Please try again.', 502, 'job_unknown', true)
     }
     if (jobError) return fail('Auto Focus failed: ' + jobError, 422, 'job_failed')
