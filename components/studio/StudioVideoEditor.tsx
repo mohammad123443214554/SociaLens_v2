@@ -591,7 +591,8 @@ async function createAutoFocusPreview(sourceBlob: Blob, candidates: AutoFocusMas
         const binary = atob(candidate.pngBase64)
         const bytes = new Uint8Array(binary.length)
         for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-        const maskBlob = new Blob([bytes], { type: 'image/png' })
+        const maskBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+        const maskBlob = new Blob([maskBuffer], { type: 'image/png' })
         maskUrl = URL.createObjectURL(maskBlob)
         const maskImage = await loadAutoFocusImage(maskUrl)
         if (maskImage.naturalWidth !== width || maskImage.naturalHeight !== height) continue
@@ -2715,9 +2716,20 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         throw new Error('The selected element is not a supported JPEG, PNG or WebP photo.')
       }
       if (sourceBlob.size > 10 * 1024 * 1024) throw new Error('Auto Focus supports photos up to 10 MB. Please use a smaller image.')
+      const sizeUrl = URL.createObjectURL(sourceBlob)
+      let imageWidth = 0
+      let imageHeight = 0
+      try {
+        const decodedSource = await loadAutoFocusImage(sizeUrl)
+        imageWidth = decodedSource.naturalWidth
+        imageHeight = decodedSource.naturalHeight
+      } finally { URL.revokeObjectURL(sizeUrl) }
+      if (imageWidth * imageHeight > 9_437_184) throw new Error('This photo size is not supported by Auto Focus.')
       const sourceFile = new File([sourceBlob], target.name || 'studio-image', { type: sourceType })
       const form = new FormData()
       form.append('image', sourceFile, sourceFile.name)
+      form.append('imageWidth', String(imageWidth))
+      form.append('imageHeight', String(imageHeight))
       const response = await fetch('/api/studio/auto-focus', { method: 'POST', body: form, credentials: 'same-origin', cache: 'no-store' })
       let payload: any = null
       try { payload = await response.json() } catch { /* use fallback below */ }
