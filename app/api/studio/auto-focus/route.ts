@@ -47,7 +47,7 @@ function getMasks(payload: unknown): Array<{ id: number; image_url: string; area
   const record = payload as Record<string, any>
   const result = record.result && typeof record.result === 'object' ? record.result : null
   const masks = Array.isArray(result?.masks) ? result.masks : Array.isArray(record.masks) ? record.masks : []
-  return masks.slice(0, MAX_MASKS).map((item: any, index: number) => ({
+  return masks.slice(0, 128).map((item: any, index: number) => ({
     id: Number(item?.id) || index + 1,
     image_url: typeof item?.image_url === 'string' ? item.image_url : '',
     area: Number(item?.area) || 0,
