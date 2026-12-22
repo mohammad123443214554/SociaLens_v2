@@ -8,7 +8,6 @@ import {
   BRIA_AI_EDIT_STATUS_PATH,
   getBriaAiEditRequestId,
   getBriaAiEditStatus,
-  getBriaAiEditJobError,
   readBriaAiEditPngDimensions,
 } from '@/lib/studio/bria-ai-edit'
 
@@ -16,9 +15,9 @@ export const runtime = 'nodejs'
 export const maxDuration = 60
 
 const NO_STORE = { 'Cache-Control': 'no-store, max-age=0' }
-const MAX_MASKS = 128
-const MAX_TOTAL_MASK_BYTES = 10 * 1024 * 1024
-const MAX_SINGLE_MASK_BYTES = 4 * 1024 * 1024
+const MAX_MASKS = 32
+const MAX_TOTAL_MASK_BYTES = 2_500 * 1024
+const MAX_SINGLE_MASK_BYTES = 2 * 1024 * 1024
 
 const fail = (message: string, status: number, code: string, retryable = false) =>
   NextResponse.json({ ok: false, error: message, code, retryable }, { status, headers: NO_STORE })
@@ -80,6 +79,12 @@ export async function POST(request: NextRequest) {
   let form: FormData
   try { form = await request.formData() } catch { return fail('Could not read the selected image.', 400, 'invalid_upload') }
   const image = form.get('image')
+  const imageWidth = Number(form.get('imageWidth'))
+  const imageHeight = Number(form.get('imageHeight'))
+  if (!Number.isSafeInteger(imageWidth) || !Number.isSafeInteger(imageHeight) ||
+    imageWidth < 64 || imageHeight < 64 || imageWidth * imageHeight > BRIA_AI_EDIT_MAX_PIXELS) {
+    return fail('This photo size is not supported by Auto Focus.', 400, 'invalid_dimensions')
+  }
   if (!(image instanceof File) || !image.size) return fail('Select an image element before using Auto Focus.', 400, 'missing_image')
   if (image.size > BRIA_AI_EDIT_MAX_IMAGE_BYTES) return fail('Auto Focus supports photos up to 10 MB.', 413, 'image_too_large')
 
@@ -143,7 +148,21 @@ export async function POST(request: NextRequest) {
 
     if (!completedPayload) return fail('Auto Focus is still analysing this photo. Please try again in a moment.', 504, 'request_timeout', true)
 
+    const totalPixels = imageWidth * imageHeight
     const masks = getMasks(completedPayload)
+      .filter(mask => {
+        const ratio = mask.area / totalPixels
+        return Number.isFinite(ratio) && ratio >= 0.012 && ratio <= 0.94
+      })
+      .sort((a, b) => {
+        const score = (mask: typeof a) => {
+          const ratio = mask.area / totalPixels
+          const sizeFit = Math.max(0, 1 - Math.abs(Math.log(ratio / 0.28)) / 2.2)
+          return sizeFit * 0.82 + Math.max(0, Math.min(1, mask.confidence)) * 0.18
+        }
+        return score(b) - score(a)
+      })
+      .slice(0, MAX_MASKS)
     if (!masks.length) return fail('No clear subject was detected. Try a photo with a more visible main subject.', 422, 'no_subject')
 
     const downloaded: Array<{ id: number; area: number; confidence: number; pngBase64: string }> = []
@@ -160,7 +179,7 @@ export async function POST(request: NextRequest) {
           const bytes = new Uint8Array(await maskResponse.arrayBuffer())
           if (!bytes.length || bytes.length > MAX_SINGLE_MASK_BYTES) continue
           const dimensions = readBriaAiEditPngDimensions(bytes)
-          if (!dimensions || dimensions.width * dimensions.height > BRIA_AI_EDIT_MAX_PIXELS) continue
+          if (!dimensions || dimensions.width !== imageWidth || dimensions.height !== imageHeight || dimensions.width * dimensions.height > BRIA_AI_EDIT_MAX_PIXELS) continue
           totalBytes += bytes.length
           if (totalBytes > MAX_TOTAL_MASK_BYTES) { totalBytes -= bytes.length; continue }
           downloaded.push({
@@ -181,6 +200,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      width: imageWidth,
+      height: imageHeight,
       masks: downloaded,
       maskCount: downloaded.length,
     }, { status: 200, headers: { ...NO_STORE, 'Content-Type': 'application/json' } })
