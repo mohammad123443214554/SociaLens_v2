@@ -4114,35 +4114,35 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             <p className="text-[9px] leading-4 text-slate-500">Choose a visual style for your selected image element. More styles can be added here later.</p>
             {selectedElement?.kind === 'image' ? <div className="flex flex-col gap-2"><button type="button" onClick={() => setActivePanel('customize-sketch')} className="group w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
               <div className="flex items-center gap-3">
-                <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#f8f7f2]"><img src="/studio/customize/sketch/sketch-example.png" alt="Sketch style example" className="h-full w-full rounded-full object-cover" /></span>
+                <span className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#f8f7f2]"><img src="/studio/customize/sketch/sketch-example.png" alt="Sketch style example" className="h-full w-full rounded-full object-cover" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">Sketch</span><span className="mt-1 block text-[9px] text-slate-500">Hand-drawn pencil illustration</span></span>
                 <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
               </div>
             </button>
             <button type="button" onClick={() => setActivePanel('customize-drawing')} className="group mt-2 w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
               <div className="flex items-center gap-3">
-                <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><WandSparkles className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/drawing/drawing-example.png" alt="Drawing style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
+                <span className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><WandSparkles className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/drawing/drawing-example.png" alt="Drawing style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">Drawing</span><span className="mt-1 block text-[9px] text-slate-500">Hand-made drawing illustration</span></span>
                 <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
               </div>
             </button>
             <button type="button" onClick={() => setActivePanel('customize-3d')} className="group mt-2 w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
               <div className="flex items-center gap-3">
-                <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><Box className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/3d/3d-example.png" alt="3D style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
+                <span className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><Box className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/3d/3d-example.png" alt="3D style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">3D</span><span className="mt-1 block text-[9px] text-slate-500">Dimensional 3D render</span></span>
                 <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
               </div>
             </button>
             <button type="button" onClick={() => setActivePanel('customize-anime')} className="group mt-2 w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
               <div className="flex items-center gap-3">
-                <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><WandSparkles className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/anime/anime-example.png" alt="Anime style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
+                <span className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><WandSparkles className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/anime/anime-example.png" alt="Anime style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">Anime</span><span className="mt-1 block text-[9px] text-slate-500">Polished Anime illustration</span></span>
                 <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
               </div>
             </button>
             <button type="button" onClick={() => setActivePanel('customize-pixel-art')} className="group mt-2 w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
               <div className="flex items-center gap-3">
-                <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><Grid3X3 className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/pixel-art/pixel-art-example.png" alt="Pixel Art style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
+                <span className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><Grid3X3 className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/pixel-art/pixel-art-example.png" alt="Pixel Art style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">Pixel Art</span><span className="mt-1 block text-[9px] text-slate-500">Crisp pixel-grid illustration</span></span>
                 <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
               </div>
@@ -4163,7 +4163,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </button>
             <button type="button" onClick={() => setActivePanel('customize-realistic')} className="group mt-2 w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
               <div className="flex items-center gap-3">
-                <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><Camera className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/realistic/realistic-example.png" alt="Realistic style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
+                <span className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><Camera className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/realistic/realistic-example.png" alt="Realistic style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">Realistic</span><span className="mt-1 block text-[9px] text-slate-500">Photorealistic real-human portrait</span></span>
                 <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
               </div>
