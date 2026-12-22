@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
     const upstream = await fetch(BRIA_IMAGE_API_BASE_URL + BLUR_PATH, {
       method: 'POST',
       headers: { api_token: token, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ image: toBase64(bytes), scale: 3, preserve_alpha: true, sync: false }),
+      body: JSON.stringify({ image: toBase64(bytes), scale: 5, preserve_alpha: true, sync: false }),
       cache: 'no-store',
       signal: controller.signal,
     })
