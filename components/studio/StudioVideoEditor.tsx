@@ -2067,20 +2067,20 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     pixelArtRequestRef.current += 1
     if (pixelArtPreviewUrlRef.current) URL.revokeObjectURL(pixelArtPreviewUrlRef.current)
     pixelArtPreviewUrlRef.current = null
-    setPixel ArtPreviewUrl(null)
-    setPixel ArtPreviewBlob(null)
-    setPixel ArtBusy(false)
+    setPixelArtPreviewUrl(null)
+    setPixelArtPreviewBlob(null)
+    setPixelArtBusy(false)
   }
-  const resetPixelArtCustomize = () => { clearPixelArtCustomizePreview(); setPixel ArtError('') }
+  const resetPixelArtCustomize = () => { clearPixelArtCustomizePreview(); setPixelArtError('') }
   const generatePixelArtCustomize = async () => {
     const target = selectedElement
-    if (!target || target.kind !== 'image') { setPixel ArtError('Select an image element on the canvas or timeline first.'); return }
-    if (!target.storagePath) { setPixel ArtError('This image is not saved in the Studio project yet. Re-import it and try again.'); return }
-    if (isPixelArtCustomizedAssetName(target.name)) { setPixel ArtError('This element already has its saved Pixel Art version. Reopen it from the canvas; no new AI request is needed.'); return }
+    if (!target || target.kind !== 'image') { setPixelArtError('Select an image element on the canvas or timeline first.'); return }
+    if (!target.storagePath) { setPixelArtError('This image is not saved in the Studio project yet. Re-import it and try again.'); return }
+    if (isPixelArtCustomizedAssetName(target.name)) { setPixelArtError('This element already has its saved Pixel Art version. Reopen it from the canvas; no new AI request is needed.'); return }
     const requestId = ++pixelArtRequestRef.current
-    setPixel ArtBusy(true); setPixel ArtError('')
+    setPixelArtBusy(true); setPixelArtError('')
     if (pixelArtPreviewUrlRef.current) URL.revokeObjectURL(pixelArtPreviewUrlRef.current)
-    pixelArtPreviewUrlRef.current = null; setPixel ArtPreviewUrl(null); setPixel ArtPreviewBlob(null)
+    pixelArtPreviewUrlRef.current = null; setPixelArtPreviewUrl(null); setPixelArtPreviewBlob(null)
     try {
       const sourceUrl = await createStudioAssetUrl(target.storagePath)
       const sourceResponse = await fetch(sourceUrl, { cache: 'no-store', credentials: 'omit' })
@@ -2103,14 +2103,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       const previewUrl = URL.createObjectURL(previewBlob)
       if (requestId !== pixelArtRequestRef.current || selectedElementId !== target.id) { URL.revokeObjectURL(previewUrl); return }
       if (pixelArtPreviewUrlRef.current) URL.revokeObjectURL(pixelArtPreviewUrlRef.current)
-      pixelArtPreviewUrlRef.current = previewUrl; setPixel ArtPreviewUrl(previewUrl); setPixel ArtPreviewBlob(previewBlob)
-    } catch (cause) { if (requestId === pixelArtRequestRef.current) setPixel ArtError(cause instanceof Error ? cause.message : 'Pixel Art Customize failed. Your original element is unchanged.') }
-    finally { if (requestId === pixelArtRequestRef.current) setPixel ArtBusy(false) }
+      pixelArtPreviewUrlRef.current = previewUrl; setPixelArtPreviewUrl(previewUrl); setPixelArtPreviewBlob(previewBlob)
+    } catch (cause) { if (requestId === pixelArtRequestRef.current) setPixelArtError(cause instanceof Error ? cause.message : 'Pixel Art Customize failed. Your original element is unchanged.') }
+    finally { if (requestId === pixelArtRequestRef.current) setPixelArtBusy(false) }
   }
   const applyPixelArtCustomizePreview = async () => {
     const target = selectedElement, preview = pixelArtPreviewBlob
     if (!target || target.kind !== 'image' || !preview || pixelArtApplyBusy) return
-    setPixel ArtApplyBusy(true); setPixel ArtError('')
+    setPixelArtApplyBusy(true); setPixelArtError('')
     try {
       const file = new File([preview], createPixelArtCustomizedAssetName(target.name), { type: 'image/png' })
       const storagePath = await uploadStudioAsset(projectId, file)
@@ -2118,13 +2118,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       setElements(items => items.map(item => item.id === target.id ? { ...item, url, storagePath, name: file.name, fileSize: file.size } : item))
       clearPixelArtCustomizePreview(); setActivePanel('edit')
       setNotice('Pixel Art style applied. Original dimensions, transparency and timeline placement are preserved.')
-    } catch (cause) { setPixel ArtError(cause instanceof Error ? cause.message : 'Could not apply the Pixel Art result.') }
-    finally { setPixel ArtApplyBusy(false) }
+    } catch (cause) { setPixelArtError(cause instanceof Error ? cause.message : 'Could not apply the Pixel Art result.') }
+    finally { setPixelArtApplyBusy(false) }
   }
   useEffect(() => {
     pixelArtRequestRef.current += 1
     if (pixelArtPreviewUrlRef.current) URL.revokeObjectURL(pixelArtPreviewUrlRef.current)
-    pixelArtPreviewUrlRef.current = null; setPixel ArtPreviewUrl(null); setPixel ArtPreviewBlob(null); setPixel ArtError(''); setPixel ArtBusy(false)
+    pixelArtPreviewUrlRef.current = null; setPixelArtPreviewUrl(null); setPixelArtPreviewBlob(null); setPixelArtError(''); setPixelArtBusy(false)
   }, [selectedElement?.id, selectedElement?.url])
   useEffect(() => () => { if (pixelArtPreviewUrlRef.current) URL.revokeObjectURL(pixelArtPreviewUrlRef.current) }, [])
 
