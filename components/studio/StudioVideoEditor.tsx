@@ -4081,11 +4081,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   <span className="text-[10px] font-semibold text-slate-200">Pixel Art</span>
                 </button>
                 <button type="button" onClick={() => setActivePanel('customize-text-art')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]">
-                  <span className="relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><Type className="absolute h-6 w-6 text-fuchsia-200" /><img src="/studio/customize/text-art/text-art-example.png" alt="Text Art style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
+                  <span className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><img src="/studio/customize/text-art/text-art-example.png" alt="Text Art style example" onError={event => { event.currentTarget.style.display = "none" }} className="h-full w-full rounded-full object-cover" /></span>
                   <span className="text-[10px] font-semibold text-slate-200">Text Art</span>
                 </button>
                 <button type="button" onClick={() => setActivePanel('customize-one-line')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]">
-                  <span className="relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><PenLine className="absolute h-6 w-6 text-fuchsia-200" /><img src="/studio/customize/one-line/one-line-example.webp" alt="One Line style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
+                  <span className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><img src="/studio/customize/one-line/one-line-example.webp" alt="One Line style example" onError={event => { event.currentTarget.style.display = "none" }} className="h-full w-full rounded-full object-cover" /></span>
                   <span className="text-[10px] font-semibold text-slate-200">One Line</span>
                 </button>
                 <button type="button" onClick={() => setActivePanel('customize-realistic')} className="flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-xl p-2 text-center transition hover:bg-white/[0.06]">
@@ -4149,14 +4149,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </button>
             <button type="button" onClick={() => setActivePanel('customize-text-art')} className="group mt-2 w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
               <div className="flex items-center gap-3">
-                <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><Type className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/text-art/text-art-example.png" alt="Text Art style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
+                <span className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><img src="/studio/customize/text-art/text-art-example.png" alt="Text Art style example" onError={event => { event.currentTarget.style.display = "none" }} className="h-full w-full rounded-full object-cover" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">Text Art</span><span className="mt-1 block text-[9px] text-slate-500">Expressive typographic illustration</span></span>
                 <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
               </div>
             </button>
             <button type="button" onClick={() => setActivePanel('customize-one-line')} className="group mt-2 w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-300/50 hover:bg-fuchsia-500/[0.06]">
               <div className="flex items-center gap-3">
-                <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e]"><PenLine className="absolute h-7 w-7 text-fuchsia-200" /><img src="/studio/customize/one-line/one-line-example.webp" alt="One Line style example" onError={event => { event.currentTarget.style.display = "none" }} className="relative z-10 h-full w-full rounded-full object-cover" /></span>
+                <span className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-fuchsia-300/40 bg-[#30244e] shadow-[0_0_18px_rgba(217,70,239,0.12)]"><img src="/studio/customize/one-line/one-line-example.webp" alt="One Line style example" onError={event => { event.currentTarget.style.display = "none" }} className="h-full w-full rounded-full object-cover" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-[11px] font-bold text-white">One Line</span><span className="mt-1 block text-[9px] text-slate-500">Continuous-line illustration</span></span>
                 <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[8px] font-semibold text-fuchsia-200">AI style</span>
               </div>
