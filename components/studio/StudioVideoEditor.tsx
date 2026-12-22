@@ -2286,20 +2286,20 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     realisticRequestRef.current += 1
     if (realisticPreviewUrlRef.current) URL.revokeObjectURL(realisticPreviewUrlRef.current)
     realisticPreviewUrlRef.current = null
-    setOneLinePreviewUrl(null)
-    setOneLinePreviewBlob(null)
-    setOneLineBusy(false)
+    setRealisticPreviewUrl(null)
+    setRealisticPreviewBlob(null)
+    setRealisticBusy(false)
   }
-  const resetRealisticCustomize = () => { clearRealisticCustomizePreview(); setOneLineError('') }
+  const resetRealisticCustomize = () => { clearRealisticCustomizePreview(); setRealisticError('') }
   const generateRealisticCustomize = async () => {
     const target = selectedElement
-    if (!target || target.kind !== 'image') { setOneLineError('Select an image element on the canvas or timeline first.'); return }
-    if (!target.storagePath) { setOneLineError('This image is not saved in the Studio project yet. Re-import it and try again.'); return }
-    if (isRealisticCustomizedAssetName(target.name)) { setOneLineError('This element already has its saved Realistic version. Reopen it from the canvas; no new AI request is needed.'); return }
+    if (!target || target.kind !== 'image') { setRealisticError('Select an image element on the canvas or timeline first.'); return }
+    if (!target.storagePath) { setRealisticError('This image is not saved in the Studio project yet. Re-import it and try again.'); return }
+    if (isRealisticCustomizedAssetName(target.name)) { setRealisticError('This element already has its saved Realistic version. Reopen it from the canvas; no new AI request is needed.'); return }
     const requestId = ++realisticRequestRef.current
-    setOneLineBusy(true); setOneLineError('')
+    setRealisticBusy(true); setRealisticError('')
     if (realisticPreviewUrlRef.current) URL.revokeObjectURL(realisticPreviewUrlRef.current)
-    realisticPreviewUrlRef.current = null; setOneLinePreviewUrl(null); setOneLinePreviewBlob(null)
+    realisticPreviewUrlRef.current = null; setRealisticPreviewUrl(null); setRealisticPreviewBlob(null)
     try {
       const sourceUrl = await createStudioAssetUrl(target.storagePath)
       const sourceResponse = await fetch(sourceUrl, { cache: 'no-store', credentials: 'omit' })
@@ -2322,14 +2322,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       const previewUrl = URL.createObjectURL(previewBlob)
       if (requestId !== realisticRequestRef.current || selectedElementId !== target.id) { URL.revokeObjectURL(previewUrl); return }
       if (realisticPreviewUrlRef.current) URL.revokeObjectURL(realisticPreviewUrlRef.current)
-      realisticPreviewUrlRef.current = previewUrl; setOneLinePreviewUrl(previewUrl); setOneLinePreviewBlob(previewBlob)
-    } catch (cause) { if (requestId === realisticRequestRef.current) setOneLineError(cause instanceof Error ? cause.message : 'Realistic Customize failed. Your original element is unchanged.') }
-    finally { if (requestId === realisticRequestRef.current) setOneLineBusy(false) }
+      realisticPreviewUrlRef.current = previewUrl; setRealisticPreviewUrl(previewUrl); setRealisticPreviewBlob(previewBlob)
+    } catch (cause) { if (requestId === realisticRequestRef.current) setRealisticError(cause instanceof Error ? cause.message : 'Realistic Customize failed. Your original element is unchanged.') }
+    finally { if (requestId === realisticRequestRef.current) setRealisticBusy(false) }
   }
   const applyRealisticCustomizePreview = async () => {
     const target = selectedElement, preview = realisticPreviewBlob
     if (!target || target.kind !== 'image' || !preview || realisticApplyBusy) return
-    setOneLineApplyBusy(true); setOneLineError('')
+    setRealisticApplyBusy(true); setRealisticError('')
     try {
       const file = new File([preview], createRealisticCustomizedAssetName(target.name), { type: 'image/png' })
       const storagePath = await uploadStudioAsset(projectId, file)
@@ -2337,13 +2337,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       setElements(items => items.map(item => item.id === target.id ? { ...item, url, storagePath, name: file.name, fileSize: file.size } : item))
       clearRealisticCustomizePreview(); setActivePanel('edit')
       setNotice('Realistic style applied. Original dimensions, transparency and timeline placement are preserved.')
-    } catch (cause) { setOneLineError(cause instanceof Error ? cause.message : 'Could not apply the Realistic result.') }
-    finally { setOneLineApplyBusy(false) }
+    } catch (cause) { setRealisticError(cause instanceof Error ? cause.message : 'Could not apply the Realistic result.') }
+    finally { setRealisticApplyBusy(false) }
   }
   useEffect(() => {
     realisticRequestRef.current += 1
     if (realisticPreviewUrlRef.current) URL.revokeObjectURL(realisticPreviewUrlRef.current)
-    realisticPreviewUrlRef.current = null; setOneLinePreviewUrl(null); setOneLinePreviewBlob(null); setOneLineError(''); setOneLineBusy(false)
+    realisticPreviewUrlRef.current = null; setRealisticPreviewUrl(null); setRealisticPreviewBlob(null); setRealisticError(''); setRealisticBusy(false)
   }, [selectedElement?.id, selectedElement?.url])
   useEffect(() => () => { if (realisticPreviewUrlRef.current) URL.revokeObjectURL(realisticPreviewUrlRef.current) }, [])
 
