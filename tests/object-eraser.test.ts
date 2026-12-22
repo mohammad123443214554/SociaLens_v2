@@ -19,12 +19,14 @@ import { buildBriaAnimeCustomizeInstruction } from '../lib/studio/anime-customiz
 import { buildBriaPixelArtCustomizeInstruction } from '../lib/studio/pixel-art-customize.ts'
 import { buildBriaTextArtCustomizeInstruction } from '../lib/studio/text-art-customize.ts'
 import { buildBriaOneLineCustomizeInstruction } from '../lib/studio/one-line-customize.ts'
+import { buildBriaRealisticCustomizeInstruction } from '../lib/studio/realistic-customize.ts'
 import { buildBriaThreeDCustomizeInstruction } from '../lib/studio/three-d-customize.ts'
 import { createThreeDCustomizedAssetName, isThreeDCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { createAnimeCustomizedAssetName, isAnimeCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { createTextArtCustomizedAssetName, isTextArtCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 import { createOneLineCustomizedAssetName, isOneLineCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
+import { createRealisticCustomizedAssetName, isRealisticCustomizedAssetName } from '../lib/studio/sketch-customize.ts'
 
 
 
@@ -509,5 +511,40 @@ test('Bria One Line Customize uses image 2 as a style-only continuous-line refer
 test('Bria One Line Customize preserves a source background when alpha transparency is not present', () => {
   const instruction = buildBriaOneLineCustomizeInstruction(false)
   assert.match(instruction, /Preserve the original background content and composition/i)
+  assert.doesNotMatch(instruction, /genuine alpha transparency/i)
+})
+
+test('Realistic Customize has its own saved-result marker and does not collide with other styles', () => {
+  assert.equal(isRealisticCustomizedAssetName('Portrait-realistic.png'), true)
+  assert.equal(isRealisticCustomizedAssetName('Portrait-REALISTIC.PNG'), true)
+  assert.equal(isRealisticCustomizedAssetName('Portrait-one-line.png'), false)
+  assert.equal(isRealisticCustomizedAssetName('Portrait-text-art.png'), false)
+  assert.equal(isRealisticCustomizedAssetName('Portrait-pixel-art.png'), false)
+  assert.equal(isRealisticCustomizedAssetName('Portrait-anime.png'), false)
+  assert.equal(isRealisticCustomizedAssetName('Portrait-3d.png'), false)
+  assert.equal(isRealisticCustomizedAssetName('Portrait-drawing.png'), false)
+  assert.equal(isRealisticCustomizedAssetName('Portrait-sketch.png'), false)
+  assert.equal(isRealisticCustomizedAssetName('Portrait.png'), false)
+  assert.equal(createRealisticCustomizedAssetName('Portrait.png'), 'Portrait-realistic.png')
+  assert.equal(createRealisticCustomizedAssetName('Portrait-realistic.png'), 'Portrait-realistic.png')
+})
+
+test('Bria Realistic Customize converts arbitrary source styles into a real-human photograph using image 2 only as a photo reference', () => {
+  const instruction = buildBriaRealisticCustomizeInstruction(true)
+  assert.match(instruction, /real-human photograph inspired by image 1/i)
+  assert.match(instruction, /cartoon, anime drawing, sketch, painting, 3D render/i)
+  assert.match(instruction, /final main subject must be a real human person/i)
+  assert.match(instruction, /image 2 is strictly a photographic realism and finish reference/i)
+  assert.match(instruction, /natural pores, fine texture/i)
+  assert.match(instruction, /not an AI beauty filter/i)
+  assert.match(instruction, /same width, height, aspect ratio, crop and framing/i)
+  assert.match(instruction, /genuine alpha transparency/i)
+  assert.match(instruction, /Do not add a studio backdrop/i)
+})
+
+test('Bria Realistic Customize preserves an existing background when the source is opaque', () => {
+  const instruction = buildBriaRealisticCustomizeInstruction(false)
+  assert.match(instruction, /Image 1 has an opaque background/i)
+  assert.match(instruction, /Preserve its overall scene layout and composition/i)
   assert.doesNotMatch(instruction, /genuine alpha transparency/i)
 })

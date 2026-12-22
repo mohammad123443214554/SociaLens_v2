@@ -8,6 +8,7 @@ import { buildBriaAnimeCustomizeInstruction } from '@/lib/studio/anime-customize
 import { buildBriaPixelArtCustomizeInstruction } from '@/lib/studio/pixel-art-customize'
 import { buildBriaTextArtCustomizeInstruction } from '@/lib/studio/text-art-customize'
 import { buildBriaOneLineCustomizeInstruction } from '@/lib/studio/one-line-customize'
+import { buildBriaRealisticCustomizeInstruction } from '@/lib/studio/realistic-customize'
 import { BRIA_BACKGROUND_MODEL, BRIA_BACKGROUND_REMOVE_PATH, BRIA_IMAGE_API_BASE_URL, BRIA_STATUS_PATH, getBriaBackgroundResultUrl, getBriaJobError, getBriaJobStatus, getBriaRequestId } from '@/lib/studio/bria-background-eraser'
 import {
   BRIA_AI_EDIT_BASE_URL,
@@ -104,7 +105,7 @@ export async function POST(request: NextRequest) {
       pathParts.some(part => !part || part === '.' || part === '..' || part.includes('\\'))) {
     return fail('The selected Studio image does not belong to this project.', 403, 'invalid_asset')
   }
-  if (styleId && styleId !== 'sketch' && styleId !== 'drawing' && styleId !== '3d' && styleId !== 'anime' && styleId !== 'pixel-art' && styleId !== 'text-art' && styleId !== 'one-line') return fail('This customization style is not available.', 400, 'invalid_style')
+  if (styleId && styleId !== 'sketch' && styleId !== 'drawing' && styleId !== '3d' && styleId !== 'anime' && styleId !== 'pixel-art' && styleId !== 'text-art' && styleId !== 'one-line' && styleId !== 'realistic') return fail('This customization style is not available.', 400, 'invalid_style')
   if ((!styleId && prompt.length < 3) || (styleId === 'sketch' && prompt.length > 1200) || prompt.length > BRIA_AI_EDIT_MAX_PROMPT_LENGTH) {
     return fail(styleId === 'sketch' ? 'Customization details must be 1,200 characters or fewer.' : 'Enter an AI edit prompt between 3 and 10,000 characters.', 400, 'invalid_prompt')
   }
@@ -150,9 +151,9 @@ export async function POST(request: NextRequest) {
     // style's own uploaded sample as image 2. Fibo 2 supports 1–4 reference images.
     const inputImages = [toBase64(sourceBytes)]
     let instruction = buildBriaAiEditInstruction(prompt, preserveTransparentBackground)
-    if (styleId === 'sketch' || styleId === 'drawing' || styleId === '3d' || styleId === 'anime' || styleId === 'pixel-art' || styleId === 'text-art' || styleId === 'one-line') {
-      const styleTitle = styleId === 'one-line' ? 'One Line' : styleId === 'text-art' ? 'Text Art' : styleId === 'pixel-art' ? 'Pixel Art' : styleId === 'anime' ? 'Anime' : styleId === '3d' ? '3D' : styleId === 'drawing' ? 'Drawing' : 'Sketch'
-      const referencePath = styleId === 'one-line' ? '/studio/customize/one-line/one-line-example.webp' : styleId === 'text-art' ? '/studio/customize/text-art/text-art-example.png' : styleId === 'pixel-art'
+    if (styleId === 'sketch' || styleId === 'drawing' || styleId === '3d' || styleId === 'anime' || styleId === 'pixel-art' || styleId === 'text-art' || styleId === 'one-line' || styleId === 'realistic') {
+      const styleTitle = styleId === 'realistic' ? 'Realistic' : styleId === 'one-line' ? 'One Line' : styleId === 'text-art' ? 'Text Art' : styleId === 'pixel-art' ? 'Pixel Art' : styleId === 'anime' ? 'Anime' : styleId === '3d' ? '3D' : styleId === 'drawing' ? 'Drawing' : 'Sketch'
+      const referencePath = styleId === 'realistic' ? '/studio/customize/realistic/realistic-example.png' : styleId === 'one-line' ? '/studio/customize/one-line/one-line-example.webp' : styleId === 'text-art' ? '/studio/customize/text-art/text-art-example.png' : styleId === 'pixel-art'
         ? '/studio/customize/pixel-art/pixel-art-example.png'
         : styleId === 'anime'
           ? '/studio/customize/anime/anime-example.png'
@@ -163,8 +164,8 @@ export async function POST(request: NextRequest) {
               : '/studio/customize/sketch/sketch-example.png'
       const referenceResponse = await fetch(new URL(referencePath, request.url), { cache: 'no-store', signal: controller.signal })
       if (!referenceResponse.ok) {
-        const expectedFile = styleId === 'one-line' ? 'one-line-example.webp' : styleId === 'text-art' ? 'text-art-example.png' : styleId === 'pixel-art' ? 'pixel-art-example.png' : styleId === 'anime' ? 'anime-example.png' : styleId === '3d' ? '3d-example.png' : styleId === 'drawing' ? 'drawing-example.png' : 'sketch-example.png'
-        const expectedFolder = styleId === 'one-line' ? 'public/studio/customize/one-line/' : styleId === 'text-art' ? 'public/studio/customize/text-art/' : styleId === 'pixel-art' ? 'public/studio/customize/pixel-art/' : styleId === 'anime' ? 'public/studio/customize/anime/' : styleId === '3d' ? 'public/studio/customize/3d/' : styleId === 'drawing' ? 'public/studio/customize/drawing/' : 'public/studio/customize/sketch/'
+        const expectedFile = styleId === 'realistic' ? 'realistic-example.png' : styleId === 'one-line' ? 'one-line-example.webp' : styleId === 'text-art' ? 'text-art-example.png' : styleId === 'pixel-art' ? 'pixel-art-example.png' : styleId === 'anime' ? 'anime-example.png' : styleId === '3d' ? '3d-example.png' : styleId === 'drawing' ? 'drawing-example.png' : 'sketch-example.png'
+        const expectedFolder = styleId === 'realistic' ? 'public/studio/customize/realistic/' : styleId === 'one-line' ? 'public/studio/customize/one-line/' : styleId === 'text-art' ? 'public/studio/customize/text-art/' : styleId === 'pixel-art' ? 'public/studio/customize/pixel-art/' : styleId === 'anime' ? 'public/studio/customize/anime/' : styleId === '3d' ? 'public/studio/customize/3d/' : styleId === 'drawing' ? 'public/studio/customize/drawing/' : 'public/studio/customize/sketch/'
         return fail('The ' + styleTitle + ' example image is not uploaded yet. Add ' + expectedFile + ' to ' + expectedFolder + ' and retry.', 503, 'style_reference_missing')
       }
       const referenceBytes = new Uint8Array(await referenceResponse.arrayBuffer())
@@ -192,8 +193,10 @@ export async function POST(request: NextRequest) {
         instruction = buildBriaPixelArtCustomizeInstruction(preserveTransparentBackground)
       } else if (styleId === 'text-art') {
         instruction = buildBriaTextArtCustomizeInstruction(preserveTransparentBackground)
-      } else {
+      } else if (styleId === 'one-line') {
         instruction = buildBriaOneLineCustomizeInstruction(preserveTransparentBackground)
+      } else {
+        instruction = buildBriaRealisticCustomizeInstruction(preserveTransparentBackground)
       }
     }
 

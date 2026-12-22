@@ -74,3 +74,14 @@ export function createOneLineCustomizedAssetName(name: string): string {
   const originalName = /-one-line$/i.test(baseName) ? baseName : baseName + '-one-line'
   return originalName + '.png'
 }
+
+export function isRealisticCustomizedAssetName(name: string): boolean {
+  const baseName = name.replace(/\.[^.]+$/, '')
+  return /-realistic$/i.test(baseName)
+}
+
+export function createRealisticCustomizedAssetName(name: string): string {
+  const baseName = name.replace(/\.[^.]+$/, '') || 'studio-element'
+  const originalName = /-realistic$/i.test(baseName) ? baseName : baseName + '-realistic'
+  return originalName + '.png'
+}
