@@ -44,10 +44,9 @@ function StudioEnhanceIcon({ className = 'h-6 w-6' }: { className?: string }) {
 }
 
 function StudioCornerRoundingIcon({ className = 'h-4 w-4' }: { className?: string }) {
-  return <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M4 20V8a4 4 0 0 1 4-4h12" />
-    <path d="M4 14a6 6 0 0 0 6 6" />
-    <path d="M10 20h10V10" opacity=".55" />
+  return <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 11a8 8 0 0 0-8-8" />
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
   </svg>
 }
 
