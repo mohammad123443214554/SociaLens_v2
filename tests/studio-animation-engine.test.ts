@@ -1046,6 +1046,7 @@ test('Canva-style element Zoom sweeps upward from a magnified crop and settles t
   assert.ok(settled)
   assert.equal(start.scaleX, 2.56)
   assert.equal(start.scaleY, 2.56)
+  assert.equal(start.translateY, -420)
   assert.ok(middle.scaleX > 1 && middle.scaleX < 2.56)
   assert.ok(middle.translateY > 0)
   assert.equal(settled.phase, 'after')
@@ -1100,6 +1101,7 @@ test('Also animate at end plays the same element Zoom in reverse and finishes on
   assert.ok(exitMiddle.scaleX > 1 && exitMiddle.scaleX < 2.56)
   assert.equal(exitEnd.phase, 'after')
   assert.equal(exitEnd.scaleX, 2.56)
+  assert.equal(exitEnd.translateY, -420)
   assert.equal(withoutExit.scaleX, 1)
 })
 
@@ -1131,6 +1133,7 @@ test('short elements reserve enough time for both the Zoom entrance and its end 
   assert.equal(entranceStart.scaleX, 2.56)
   assert.equal(entranceEnd.scaleX, 1)
   assert.equal(exitEnd.scaleX, 2.56)
+  assert.equal(exitEnd.translateY, -420)
 })
 
 test('element animation preview can explicitly preview its entrance even when end animation is enabled', () => {
@@ -1145,4 +1148,5 @@ test('element animation preview can explicitly preview its entrance even when en
   })
   assert.ok(preview)
   assert.equal(preview.scaleX, 2.56)
+  assert.equal(preview.translateY, -420)
 })
