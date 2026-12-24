@@ -1,8 +1,11 @@
 'use client'
 
 import { createClient } from '@/lib/supabase/client'
+import { isStudioProjectId } from './project-id'
 
-export type StudioProjectType = 'photo' | 'video'
+export type { StudioProjectType } from './project-id'
+import type { StudioProjectType } from './project-id'
+
 export type StudioProjectRow = {
   id: string
   user_id: string
@@ -20,6 +23,14 @@ const BUCKET = 'studio-projects'
 // a newer editor snapshot when multiple save triggers fire close together.
 const projectSaveQueues = new Map<string, Promise<void>>()
 
+function requireStudioProjectId(value: string) {
+  const id = value.trim()
+  if (!isStudioProjectId(id)) {
+    throw new Error('This Studio draft link is missing a valid project ID. Open a saved draft from Studio.')
+  }
+  return id
+}
+
 export async function getStudioUserId() {
   const supabase = createClient()
   const { data, error } = await supabase.auth.getUser()
@@ -29,10 +40,11 @@ export async function getStudioUserId() {
 }
 
 export async function uploadStudioAsset(projectId: string, file: File) {
+  const id = requireStudioProjectId(projectId)
   const supabase = createClient()
   const userId = await getStudioUserId()
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(-100) || 'asset'
-  const path = userId + '/' + projectId + '/' + crypto.randomUUID() + '-' + safeName
+  const path = userId + '/' + id + '/' + crypto.randomUUID() + '-' + safeName
   const { error } = await supabase.storage.from(BUCKET).upload(path, file, {
     upsert: false,
     cacheControl: '3600',
@@ -56,34 +68,37 @@ export async function saveStudioProject(input: {
   template_id: string | null
   data: Record<string, unknown>
 }) {
-  const previous = projectSaveQueues.get(input.id) || Promise.resolve()
+  const id = requireStudioProjectId(input.id)
+  const previous = projectSaveQueues.get(id) || Promise.resolve()
   const current = previous.catch(() => undefined).then(async () => {
     const supabase = createClient()
     const userId = await getStudioUserId()
     const now = new Date().toISOString()
     const { error } = await supabase.from('studio_projects').upsert({
       ...input,
+      id,
       user_id: userId,
       updated_at: now,
       last_opened_at: now,
     }, { onConflict: 'id' })
     if (error) throw error
   })
-  projectSaveQueues.set(input.id, current)
+  projectSaveQueues.set(id, current)
   try {
     await current
   } finally {
-    if (projectSaveQueues.get(input.id) === current) projectSaveQueues.delete(input.id)
+    if (projectSaveQueues.get(id) === current) projectSaveQueues.delete(id)
   }
 }
 
 export async function loadStudioProject(id: string, type: StudioProjectType) {
+  const projectId = requireStudioProjectId(id)
   const supabase = createClient()
   await getStudioUserId()
   const { data, error } = await supabase
     .from('studio_projects')
     .select('id,user_id,project_type,name,template_id,data,created_at,updated_at')
-    .eq('id', id)
+    .eq('id', projectId)
     .eq('project_type', type)
     .maybeSingle()
   if (error) throw error
@@ -103,15 +118,16 @@ export async function listStudioProjects() {
 }
 
 export async function deleteStudioProject(id: string) {
+  const projectId = requireStudioProjectId(id)
   const supabase = createClient()
   const userId = await getStudioUserId()
-  const folder = userId + '/' + id
+  const folder = userId + '/' + projectId
   const { data: files, error: listError } = await supabase.storage.from(BUCKET).list(folder, { limit: 1000 })
   if (listError) throw listError
   if (files?.length) {
     const { error: removeError } = await supabase.storage.from(BUCKET).remove(files.map(file => folder + '/' + file.name))
     if (removeError) throw removeError
   }
-  const { error } = await supabase.from('studio_projects').delete().eq('id', id)
+  const { error } = await supabase.from('studio_projects').delete().eq('id', projectId)
   if (error) throw error
 }
