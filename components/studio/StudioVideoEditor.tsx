@@ -3917,6 +3917,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             createScratch,
             pixelRatio: 1,
             filter: getElementAdjustmentFilter(element.adjustments),
+            tint: element.kind === 'video' && element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
           })
         } catch {
           context.clearRect(0, 0, width, height)
