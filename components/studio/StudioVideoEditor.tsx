@@ -9,8 +9,9 @@ import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { StudioAIParticleLoader } from './StudioAIParticleLoader'
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName, createThreeDCustomizedAssetName, isThreeDCustomizedAssetName, createAnimeCustomizedAssetName, isAnimeCustomizedAssetName, createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName, createTextArtCustomizedAssetName, isTextArtCustomizedAssetName, createOneLineCustomizedAssetName, isOneLineCustomizedAssetName, createRealisticCustomizedAssetName, isRealisticCustomizedAssetName } from '@/lib/studio/sketch-customize'
 import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationSettings } from '@/lib/studio/animation-engine'
-import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, sampleStudioElementFrame } from '@/lib/studio/element-animation'
+import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, sampleStudioElementFrame, sampleStudioWhipFrame } from '@/lib/studio/element-animation'
 import { drawAnimatedElement } from '@/lib/studio/zoom-swing-animation'
+import { drawWhipSlide } from '@/lib/studio/whip-slide-animation'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
 import { EXIT_ANIMATIONS } from '@/lib/studio/exit-animations'
 import { BOUNCE_ELASTIC_ANIMATIONS } from '@/lib/studio/bounce-elastic-animations'
@@ -955,6 +956,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [isElementAnimationPreviewing, setIsElementAnimationPreviewing] = useState(false)
   const [elementAnimationPreviewTime, setElementAnimationPreviewTime] = useState(0)
   const elementAnimationPreviewStart = useRef(0)
+  const whipPreviewScratchCanvases = useRef<Map<string, [HTMLCanvasElement, HTMLCanvasElement]>>(new Map())
   const [hydrated, setHydrated] = useState(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveSequence = useRef(0)
@@ -2830,6 +2832,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     layerStartSeconds: layer.timelineStart,
     layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
   })
+  const getElementWhipSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => sampleStudioWhipFrame({
+    settings: layer.animation,
+    animateAtEnd: layer.animateAtEnd,
+    entranceOnly,
+    timelineTimeSeconds: timelineTime,
+    layerStartSeconds: layer.timelineStart,
+    layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
+  })
   const getFormattedText = (layer: TextLayer) => {
     const value = layer.uppercase ? layer.text.toLocaleUpperCase() : layer.text
     if (layer.listStyle === 'bullet') return value.split(/\n/).map(line => line ? '• ' + line : line).join('\n')
@@ -3809,7 +3819,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }, [selectedElementId])
 
   useEffect(() => {
-    if (!isElementAnimationPreviewing || !selectedElement || selectedElement.animation?.animationId !== STUDIO_ELEMENT_ZOOM.id) return
+    if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id].includes(selectedElement.animation?.animationId || '')) return
     let frame = 0
     const settings = normalizeTextAnimationSettings(selectedElement.animation)
     const cycleDuration = settings.durationMs! / 1000 / Math.max(0.1, settings.speed!)
@@ -3828,23 +3838,115 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return () => cancelAnimationFrame(frame)
   }, [isElementAnimationPreviewing, selectedElement?.id, selectedElement?.animation?.animationId, selectedElement?.animation?.durationMs, selectedElement?.animation?.delayMs, selectedElement?.animation?.speed, selectedElement?.animation?.repeatCount])
 
+  // Whip Slide preview uses the same deterministic sampler and canvas renderer as export.
+  // The source image/video remains mounted and decoded underneath this canvas.
+  useEffect(() => {
+    const whipElements = elements.filter(item => item.animation?.animationId === STUDIO_ELEMENT_WHIP.id)
+    if (!whipElements.length) return
+    let frame = 0
+    const redraw = () => {
+      for (const element of whipElements) {
+        const canvas = Array.from(document.querySelectorAll<HTMLCanvasElement>('canvas[data-element-whip-canvas]'))
+          .find(node => node.dataset.elementWhipCanvas === element.id)
+        if (!canvas) continue
+        const previewOnly = isElementAnimationPreviewing && selectedElementId === element.id
+        const timelineTime = previewOnly
+          ? element.timelineStart + elementAnimationPreviewTime / 1000
+          : playhead
+        const sample = getElementWhipSample(element, timelineTime, previewOnly)
+        if (!sample?.visible) {
+          canvas.style.display = 'none'
+          continue
+        }
+        const wrapper = canvas.parentElement
+        const source = wrapper?.querySelector('img, video') as HTMLImageElement | HTMLVideoElement | null
+        if (!source) continue
+        const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.videoWidth
+        const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.videoHeight
+        const sourceReady = source instanceof HTMLImageElement
+          ? source.complete && source.naturalWidth > 0
+          : source.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && source.videoWidth > 0
+        if (!sourceReady || !sourceWidth || !sourceHeight) continue
+        const bounds = canvas.getBoundingClientRect()
+        if (!bounds.width || !bounds.height) continue
+        const ratio = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+        const width = Math.max(1, Math.round(bounds.width * ratio))
+        const height = Math.max(1, Math.round(bounds.height * ratio))
+        if (canvas.width !== width) canvas.width = width
+        if (canvas.height !== height) canvas.height = height
+        const context = canvas.getContext('2d')
+        if (!context) continue
+        context.setTransform(1, 0, 0, 1, 0, 0)
+        context.clearRect(0, 0, width, height)
+        const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
+        const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
+        const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
+        const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
+        const crop = element.kind === 'image'
+          ? { x: sourceWidth * left, y: sourceHeight * top, width: sourceWidth * (1 - left - right), height: sourceHeight * (1 - top - bottom) }
+          : undefined
+        let scratchPair = whipPreviewScratchCanvases.current.get(element.id)
+        if (!scratchPair) {
+          scratchPair = [document.createElement('canvas'), document.createElement('canvas')]
+          whipPreviewScratchCanvases.current.set(element.id, scratchPair)
+        }
+        const createScratch = (scratchWidth: number, scratchHeight: number, slot: 0 | 1) => {
+          const surface = scratchPair![slot]
+          if (surface.width !== scratchWidth) surface.width = scratchWidth
+          if (surface.height !== scratchHeight) surface.height = scratchHeight
+          const scratchContext = surface.getContext('2d')
+          if (!scratchContext) throw new Error('Could not create Whip Slide preview scratch canvas.')
+          return { surface, ctx: scratchContext }
+        }
+        try {
+          canvas.style.display = 'block'
+          drawWhipSlide({
+            ctx: context,
+            source,
+            sourceWidth,
+            sourceHeight,
+            element: {
+              x: 0, y: 0, width, height, crop,
+              flipX: element.flipX === true,
+              flipY: element.flipY === true,
+              cornerRadius: Math.max(0, Number(element.cornerRadius) || 0) * ratio,
+              opacity: 1,
+            },
+            canvas: { width, height },
+            sample,
+            createScratch,
+            pixelRatio: 1,
+            filter: getElementAdjustmentFilter(element.adjustments),
+          })
+        } catch {
+          context.clearRect(0, 0, width, height)
+          canvas.style.display = 'none'
+        }
+      }
+    }
+    frame = window.requestAnimationFrame(redraw)
+    return () => window.cancelAnimationFrame(frame)
+  }, [elements, playhead, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId])
+
   const updateSelectedElementAnimationSettings = (patch: Partial<TextAnimationSettings>) => {
     if (!selectedElement) return
     setIsElementAnimationPreviewing(false)
     setElementAnimationPreviewTime(0)
+    const animationId = selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP.id : STUDIO_ELEMENT_ZOOM.id
+    const defaults = animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
     setElements(items => items.map(item => item.id === selectedElement.id ? {
       ...item,
       animation: normalizeTextAnimationSettings({
-        ...(item.animation || STUDIO_ELEMENT_ZOOM_DEFAULTS),
+        ...(item.animation || defaults),
         ...patch,
-        animationId: STUDIO_ELEMENT_ZOOM.id,
+        animationId,
         enabled: true,
       }),
     } : item))
   }
 
   const applySelectedElementAnimation = (animationId: string) => {
-    if (!selectedElement || animationId !== STUDIO_ELEMENT_ZOOM.id) return
+    if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id].includes(animationId)) return
     if (playing) {
       if (playbackFrame.current !== null) cancelAnimationFrame(playbackFrame.current)
       playbackFrame.current = null
@@ -3852,12 +3954,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       audioRef.current?.pause()
       setPlaying(false)
     }
-    const previous = selectedElement.animation || {}
+    const defaults = animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
+    const definition = animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP : STUDIO_ELEMENT_ZOOM
+    const previous = selectedElement.animation?.animationId === animationId ? selectedElement.animation : defaults
     const settings = normalizeTextAnimationSettings({
-      ...STUDIO_ELEMENT_ZOOM_DEFAULTS,
+      ...defaults,
       ...previous,
       animationId,
-      durationMs: previous.durationMs ?? STUDIO_ELEMENT_ZOOM.defaultDurationMs,
+      durationMs: previous.durationMs ?? definition.defaultDurationMs,
       delayMs: previous.delayMs ?? 0,
       repeatCount: 1,
       direction: 'normal',
@@ -3882,7 +3986,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     if (!selectedElement) return
     setIsElementAnimationPreviewing(false)
     setElementAnimationPreviewTime(0)
-    setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animation: undefined } : item))
+    setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animation: undefined, animateAtEnd: false } : item))
   }
 
   const resetTextAnimation = () => {
