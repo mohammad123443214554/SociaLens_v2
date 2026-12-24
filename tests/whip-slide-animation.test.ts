@@ -158,8 +158,8 @@ test('Whip Slide renderer uses two distinct scratch surfaces and 16 horizontal s
   })
   assert.notEqual(scratches.get(0)?.surface, scratches.get(1)?.surface)
   const sourceDraws = log.filter(entry => entry.startsWith('scratch-0:drawImage:image'))
-  assert.ok(sourceDraws.length > 0)
-  assert.ok(log.some(entry => entry.startsWith('scratch-1:drawImage:scratch-0')))
+  assert.equal(sourceDraws.length, WHIP_DEFAULTS.blurSamples)
+  assert.ok(log.some(entry => entry.startsWith('scratch-1:drawImage:slot-0')))
   assert.ok(log.some(entry => entry.startsWith('main:drawImage:slot-1')))
 })
 
