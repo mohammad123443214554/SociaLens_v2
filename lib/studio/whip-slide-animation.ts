@@ -324,6 +324,7 @@ export interface WhipDrawInput<S> {
   createScratch?: (width: number, height: number, slot: 0 | 1) => Scratch<S>;
   pixelRatio?: number;
   filter?: string;
+  tint?: { color: string; strength: number };
   drawOverlay?: (ctx: Ctx2D<S>, element: ElementGeometry) => void;
 }
 
@@ -392,6 +393,14 @@ function drawCopies<S>(ctx: Ctx2D<S>, input: WhipDrawInput<S>, blurShift: number
     ctx.restore();
   }
   ctx.filter = "none";
+  if (input.tint && input.tint.strength > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = "color";
+    ctx.globalAlpha *= clamp(input.tint.strength, 0, 1);
+    ctx.fillStyle = input.tint.color;
+    ctx.fillRect(-element.width / 2, -element.height / 2, element.width, element.height);
+    ctx.restore();
+  }
   ctx.restore();
 }
 
@@ -498,7 +507,6 @@ export function drawWhipSlide<S>(input: WhipDrawInput<S>): void {
     const tanX = Math.tan(((element.skewXDeg ?? 0) * Math.PI) / 180);
     const tanY = Math.tan(((element.skewYDeg ?? 0) * Math.PI) / 180);
     ctx.save();
-    ctx.globalAlpha *= opacity;
     ctx.translate(element.x + element.width / 2, element.y + element.height / 2);
     ctx.rotate(((element.rotationDeg ?? 0) * Math.PI) / 180);
     ctx.transform(1, tanY, tanX, 1, 0, 0);
