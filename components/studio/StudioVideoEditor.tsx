@@ -4082,6 +4082,21 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       if (!scratchContext) throw new Error('Could not prepare motion-blur frames for the selected element.')
       return { surface, ctx: scratchContext }
     }
+    // Whip Slide intentionally receives two distinct reusable surfaces per element.
+    const elementWhipScratchCanvases = new Map<string, [HTMLCanvasElement, HTMLCanvasElement]>()
+    const createElementWhipScratch = (elementId: string, width: number, height: number, slot: 0 | 1) => {
+      let pair = elementWhipScratchCanvases.get(elementId)
+      if (!pair) {
+        pair = [document.createElement('canvas'), document.createElement('canvas')]
+        elementWhipScratchCanvases.set(elementId, pair)
+      }
+      const surface = pair[slot]
+      if (surface.width !== width) surface.width = width
+      if (surface.height !== height) surface.height = height
+      const scratchContext = surface.getContext('2d')
+      if (!scratchContext) throw new Error('Could not prepare Whip Slide smear frames for the selected element.')
+      return { surface, ctx: scratchContext }
+    }
     let animationFrame = 0
     try {
       await Promise.all([...new Set(textLayers.map(layer => layer.fontFamily || 'Default'))].filter(family => family !== 'Default').map(loadGoogleFont))
@@ -4162,6 +4177,91 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           const y = canvas.height * element.y / 100
           const width = canvas.width * element.width / 100
           const height = canvas.height * element.height / 100
+          const whipSample = getElementWhipSample(element, timelineTime)
+          if (whipSample) {
+            if (!whipSample.visible) continue
+            const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
+            const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
+            const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
+            const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
+            const visibleWidth = width * (1 - left - right)
+            const visibleHeight = height * (1 - top - bottom)
+            const geometry = {
+              x: x + width * left,
+              y: y + height * top,
+              width: visibleWidth,
+              height: visibleHeight,
+              rotationDeg: element.rotation || 0,
+              skewXDeg: element.skewX || 0,
+              skewYDeg: element.skewY || 0,
+              flipX: element.flipX === true,
+              flipY: element.flipY === true,
+              opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100,
+              cornerRadius: Math.max(0, Math.min(100, Number(element.cornerRadius) || 0)),
+            }
+            const canvasSize = { width: canvas.width, height: canvas.height }
+            const createWhipScratch = (scratchWidth: number, scratchHeight: number, slot: 0 | 1) =>
+              createElementWhipScratch(element.id, scratchWidth, scratchHeight, slot)
+            const drawWhipOverlay = (overlayContext: CanvasRenderingContext2D) => {
+              drawElementStroke(overlayContext, element, -visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight)
+              if (element.kind === 'image') {
+                const outline = Math.max(0, Math.min(100, element.adjustments?.outline || 0))
+                const frame = Math.max(0, Math.min(100, element.adjustments?.frame || 0))
+                if (outline > 0 || frame > 0) {
+                  overlayContext.strokeStyle = 'rgba(255,255,255,' + (Math.max(outline, frame) / 100) + ')'
+                  overlayContext.lineWidth = Math.max(1, Math.max(outline, frame) / 12)
+                  overlayContext.strokeRect(-visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight)
+                }
+              }
+            }
+            if (element.kind === 'image') {
+              const source = exportElementAdjustedCanvases.get(element.id) || exportElementRecoloredCanvases.get(element.id) || exportElementImages.get(element.id)
+              if (!source) continue
+              const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.width
+              const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.height
+              const sourceCrop = {
+                x: sourceWidth * left,
+                y: sourceHeight * top,
+                width: sourceWidth * (1 - left - right),
+                height: sourceHeight * (1 - top - bottom),
+              }
+              drawWhipSlide({
+                ctx,
+                source,
+                sourceWidth,
+                sourceHeight,
+                element: { ...geometry, crop: sourceCrop },
+                canvas: canvasSize,
+                sample: whipSample,
+                createScratch: createWhipScratch,
+                pixelRatio: 1,
+                filter: getElementAdjustmentFilter(element.adjustments),
+                drawOverlay: drawWhipOverlay,
+              })
+            } else {
+              const video = exportElementVideos.get(element.id)
+              if (!video) continue
+              const target = Math.min(element.trimEnd, element.trimStart + elapsed)
+              if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
+              if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
+              if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) continue
+              drawWhipSlide({
+                ctx,
+                source: video,
+                sourceWidth: video.videoWidth,
+                sourceHeight: video.videoHeight,
+                element: geometry,
+                canvas: canvasSize,
+                sample: whipSample,
+                createScratch: createWhipScratch,
+                pixelRatio: 1,
+                filter: getElementAdjustmentFilter(element.adjustments),
+                tint: element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
+                drawOverlay: drawWhipOverlay,
+              })
+            }
+            continue
+          }
           const animationSample = getElementAnimationSample(element, timelineTime)
           if (animationSample && !animationSample.visible) continue
           if (animationSample) {
