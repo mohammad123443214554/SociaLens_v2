@@ -1,35 +1,31 @@
 import {
   normalizeTextAnimationSettings,
-  sampleTextAnimation,
   type TextAnimationDefinition,
   type TextAnimationSample,
   type TextAnimationSettings,
 } from './animation-engine.ts'
+import {
+  KEYFRAMES,
+  sampleAt,
+  type FrameSample,
+} from './zoom-swing-animation.ts'
 
-// The first Canva-inspired element preset: a centered close-up that smoothly
-// zooms out to the element's original bounds. The legacy id is retained so
-// projects that already selected the earlier experimental preset migrate safely.
+/** The legacy animation id is retained so previously saved Studio projects migrate safely. */
 export const STUDIO_ELEMENT_ZOOM: TextAnimationDefinition = {
   id: 'shake-zoom',
-  name: 'Zoom',
-  description: 'Sweeps upward from a close-up while zooming out to the full element.',
+  name: 'Zoom Swing',
+  description: 'A measured close-up zoom with a damped vertical swing, clipped to the canvas.',
   category: 'Popular',
   mode: 'loop',
   defaultDurationMs: 1000,
   defaultEasing: 'linear',
   compositing: 'replace',
-  keyframes: [
-    { at: 0, scaleX: 2.56, scaleY: 2.56, translateY: -420 },
-    { at: 0.1, scaleX: 2.40, scaleY: 2.40, translateY: -300 },
-    { at: 0.2, scaleX: 2.16, scaleY: 2.16, translateY: -180 },
-    { at: 0.3, scaleX: 1.72, scaleY: 1.72, translateY: 110 },
-    { at: 0.4, scaleX: 1.54, scaleY: 1.54, translateY: 210 },
-    { at: 0.5, scaleX: 1.30, scaleY: 1.30, translateY: 140 },
-    { at: 0.6, scaleX: 1.16, scaleY: 1.16, translateY: 20 },
-    { at: 0.7, scaleX: 1.09, scaleY: 1.09, translateY: 8 },
-    { at: 0.85, scaleX: 1.03, scaleY: 1.03, translateY: 0 },
-    { at: 1, scaleX: 1, scaleY: 1, translateY: 0 },
-  ],
+  keyframes: KEYFRAMES.map(([frame, scale, offsetY]) => ({
+    at: frame / 30,
+    scaleX: scale,
+    scaleY: scale,
+    translateY: offsetY * 100,
+  })),
 }
 
 export const STUDIO_ELEMENT_ZOOM_DEFAULTS = normalizeTextAnimationSettings({
@@ -38,77 +34,88 @@ export const STUDIO_ELEMENT_ZOOM_DEFAULTS = normalizeTextAnimationSettings({
   delayMs: 0,
   repeatCount: 1,
   direction: 'normal',
-  easing: STUDIO_ELEMENT_ZOOM.defaultEasing,
+  easing: 'linear',
   speed: 1,
   intensity: 1,
   enabled: true,
 })
 
-function reverseDirection(direction: TextAnimationSettings['direction']): TextAnimationSettings['direction'] {
-  switch (direction) {
-    case 'reverse': return 'normal'
-    case 'alternate': return 'alternate-reverse'
-    case 'alternate-reverse': return 'alternate'
-    default: return 'reverse'
-  }
-}
-
-export function sampleStudioElementAnimation(input: {
+export function sampleStudioElementFrame(input: {
   settings?: Partial<TextAnimationSettings> | null
   animateAtEnd?: boolean
-  /** Previewing the entrance explicitly must not accidentally sample the exit. */
+  /** Isolated preview plays only the entrance even when exit is enabled. */
   entranceOnly?: boolean
   timelineTimeSeconds: number
   layerStartSeconds: number
   layerDurationSeconds: number
-}): TextAnimationSample | null {
+  motionBlur?: boolean
+}): FrameSample | null {
   const normalized = normalizeTextAnimationSettings(input.settings)
   if (!normalized.enabled || normalized.animationId !== STUDIO_ELEMENT_ZOOM.id) return null
 
   const layerStart = Math.max(0, Number.isFinite(input.layerStartSeconds) ? input.layerStartSeconds : 0)
   const layerDuration = Math.max(0, Number.isFinite(input.layerDurationSeconds) ? input.layerDurationSeconds : 0)
-  const repeatCount = normalized.repeatCount === 0 ? 1 : Math.max(1, normalized.repeatCount || 1)
+  const delay = Math.max(0, (normalized.delayMs || 0) / 1000)
+  const animationStart = layerStart + Math.min(delay, Math.max(0, layerDuration - 0.05))
+  const remainingDuration = Math.max(0.05, layerStart + layerDuration - animationStart)
 
-  // When both edges are animated, reserve half the element's timeline for each
-  // edge. Short elements therefore finish both motions instead of cutting the
-  // entrance and exit off halfway through.
-  const maxCycleSeconds = input.animateAtEnd && layerDuration > 0
-    ? layerDuration / (2 * repeatCount)
-    : Number.POSITIVE_INFINITY
-  const durationMs = input.animateAtEnd
-    ? Math.max(50, Math.min(normalized.durationMs || STUDIO_ELEMENT_ZOOM.defaultDurationMs, maxCycleSeconds * 1000 * (normalized.speed || 1)))
-    : normalized.durationMs || STUDIO_ELEMENT_ZOOM.defaultDurationMs
-  const settings = { ...normalized, durationMs, animationId: STUDIO_ELEMENT_ZOOM.id, enabled: true }
-
-  if (input.animateAtEnd && !input.entranceOnly && layerDuration > 0) {
-    const cycleSeconds = durationMs / 1000 / Math.max(0.1, normalized.speed || 1)
-    const exitDuration = cycleSeconds * repeatCount
-    const layerEnd = layerStart + layerDuration
-    const exitWindowStart = Math.max(layerStart, layerEnd - exitDuration)
-
-    if (input.timelineTimeSeconds >= exitWindowStart) {
-      return sampleTextAnimation({
-        definition: { ...STUDIO_ELEMENT_ZOOM, mode: 'exit' },
-        settings: {
-          ...settings,
-          // End motion is the exact reverse of the entrance and must settle on
-          // the element's final timeline frame, so its exit delay is always zero.
-          direction: reverseDirection(normalized.direction),
-          delayMs: 0,
-          repeatCount,
-        },
-        timelineTimeSeconds: input.timelineTimeSeconds,
-        layerStartSeconds: layerStart,
-        layerDurationSeconds: layerDuration,
-      })
+  // Delay leaves the element in its normal, fully visible pose; it never hides
+  // the element while waiting for its animation to begin.
+  if (input.timelineTimeSeconds < animationStart) {
+    return {
+      visible: true,
+      phase: 'hold',
+      pose: { scale: 1, offsetY: 0 },
+      blurPoses: [{ scale: 1, offsetY: 0 }],
     }
   }
 
-  return sampleTextAnimation({
-    definition: STUDIO_ELEMENT_ZOOM,
-    settings,
-    timelineTimeSeconds: input.timelineTimeSeconds,
-    layerStartSeconds: layerStart,
-    layerDurationSeconds: layerDuration,
-  })
+  const speed = Math.max(0.1, normalized.speed || 1)
+  const duration = Math.max(0.05, (normalized.durationMs || STUDIO_ELEMENT_ZOOM.defaultDurationMs) / 1000 / speed)
+  return sampleAt(
+    input.timelineTimeSeconds,
+    { start: animationStart, duration: remainingDuration },
+    {
+      entranceEnabled: true,
+      exitEnabled: input.animateAtEnd === true && input.entranceOnly !== true,
+      entranceDuration: duration,
+      exitDuration: duration,
+      fps: 30,
+      motionBlur: input.motionBlur !== false,
+      shutter: 1 / 120,
+      blurSamples: 8,
+    },
+  )
+}
+
+/** Compatibility adapter for older editor controls/tests; rendering uses FrameSample directly. */
+export function sampleStudioElementAnimation(input: {
+  settings?: Partial<TextAnimationSettings> | null
+  animateAtEnd?: boolean
+  entranceOnly?: boolean
+  timelineTimeSeconds: number
+  layerStartSeconds: number
+  layerDurationSeconds: number
+}): TextAnimationSample | null {
+  const frame = sampleStudioElementFrame(input)
+  if (!frame) return null
+  return {
+    visible: frame.visible,
+    opacity: 1,
+    translateX: 0,
+    translateY: frame.pose.offsetY * 100,
+    scaleX: frame.pose.scale,
+    scaleY: frame.pose.scale,
+    rotate: 0,
+    rotateX: 0,
+    rotateY: 0,
+    perspective: 0,
+    skewX: 0,
+    skewY: 0,
+    blur: 0,
+    letterSpacing: 0,
+    progress: frame.phase === 'hold' ? 1 : frame.phase === 'hidden' ? 0 : 0.5,
+    motionProgress: frame.phase === 'hold' ? 1 : frame.phase === 'hidden' ? 0 : 0.5,
+    phase: frame.phase === 'hidden' ? 'before' : frame.phase === 'hold' ? 'after' : 'running',
+  }
 }
