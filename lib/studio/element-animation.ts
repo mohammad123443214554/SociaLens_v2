@@ -8,7 +8,7 @@ import {
   KEYFRAMES,
   sampleAt,
   type FrameSample,
-} from './zoom-swing-animation.ts'
+} from './zoom-swing-animation.ts'\nimport { WHIP_DEFAULTS, sampleWhipSlide, type WhipSample } from './whip-slide-animation.ts'
 
 /** The legacy animation id is retained so previously saved Studio projects migrate safely. */
 export const STUDIO_ELEMENT_ZOOM: TextAnimationDefinition = {
