@@ -5566,19 +5566,25 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 </section>
               })()}
               <section className="rounded-xl">
-                <div className="mb-2 flex items-center justify-between"><h3 className="text-[10px] font-bold uppercase tracking-[.12em] text-slate-300">Popular</h3><span className="text-[8px] text-slate-500">1 animation</span></div>
-                <button type="button" onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_ZOOM.id)} aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id} className={'group flex w-full items-center gap-3 rounded-xl border p-2 text-left transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/15' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}>
-                  <span className="flex h-[66px] w-[76px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629]">
-                    <svg viewBox="0 0 76 66" aria-hidden="true" className="h-full w-full">
-                      <rect x="18" y="5" width="40" height="56" rx="5" fill="#8b5cf6" fillOpacity=".12" stroke="#c084fc" strokeWidth="1.5"/>
-                      <rect x="24" y="12" width="28" height="42" rx="3" fill="#c084fc" fillOpacity=".20" stroke="#e879f9" strokeWidth="1.5"/>
-                      <path d="M29 22h18M29 29h18M29 36h18" stroke="#e9d5ff" strokeWidth="1.5" strokeLinecap="round" opacity=".8"/>
-                      <path d="M38 2v8m-3-3 3 3 3-3M8 33h7m-3-3 3 3-3 3M68 33h-7m3-3-3 3 3 3" stroke="#e879f9" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
-                    </svg>
-                  </span>
-                  <span className="min-w-0 flex-1"><span className="block text-[10px] font-bold text-white">Zoom Swing</span><span className="mt-1 block text-[8px] leading-4 text-slate-500">A measured close-up zoom with a damped vertical swing, then a smooth settle.</span></span>
-                  <span className={'rounded-md px-2 py-1 text-[8px] font-semibold ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id ? 'bg-fuchsia-500/20 text-fuchsia-200' : 'bg-white/[0.06] text-slate-400')}>{selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id ? 'Selected' : 'Apply'}</span>
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    title="Preview Zoom Swing"
+                    aria-label="Preview Zoom Swing animation on canvas"
+                    aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id}
+                    onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_ZOOM.id)}
+                    className={'group flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-xl border p-2 transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}
+                  >
+                    <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629] transition group-hover:bg-[#171d35]">
+                      <svg viewBox="0 0 76 66" aria-hidden="true" className="h-full w-full">
+                        <rect x="18" y="5" width="40" height="56" rx="5" fill="#8b5cf6" fillOpacity=".12" stroke="#c084fc" strokeWidth="1.5"/>
+                        <rect x="24" y="12" width="28" height="42" rx="3" fill="#c084fc" fillOpacity=".20" stroke="#e879f9" strokeWidth="1.5"/>
+                        <path d="M29 22h18M29 29h18M29 36h18" stroke="#e9d5ff" strokeWidth="1.5" strokeLinecap="round" opacity=".8"/>
+                        <path d="M38 2v8m-3-3 3 3 3-3M8 33h7m-3-3 3 3-3 3M68 33h-7m3-3-3 3 3 3" stroke="#e879f9" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+                      </svg>
+                    </span>
+                  </button>
+                </div>
               </section>
             </>}
           </div>}
