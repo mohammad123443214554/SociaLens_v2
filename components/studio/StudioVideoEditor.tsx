@@ -8,7 +8,8 @@ import { StudioReplaceAssetBrowser } from './StudioReplaceAssetBrowser'
 import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { StudioAIParticleLoader } from './StudioAIParticleLoader'
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName, createThreeDCustomizedAssetName, isThreeDCustomizedAssetName, createAnimeCustomizedAssetName, isAnimeCustomizedAssetName, createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName, createTextArtCustomizedAssetName, isTextArtCustomizedAssetName, createOneLineCustomizedAssetName, isOneLineCustomizedAssetName, createRealisticCustomizedAssetName, isRealisticCustomizedAssetName } from '@/lib/studio/sketch-customize'
-import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationDefinition, type TextAnimationSettings } from '@/lib/studio/animation-engine'
+import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationSettings } from '@/lib/studio/animation-engine'
+import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, sampleStudioElementAnimation } from '@/lib/studio/element-animation'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
 import { EXIT_ANIMATIONS } from '@/lib/studio/exit-animations'
 import { BOUNCE_ELASTIC_ANIMATIONS } from '@/lib/studio/bounce-elastic-animations'
@@ -32,37 +33,6 @@ import { STUDIO_FRAME_DURATION_SECONDS, STUDIO_FRAME_RATE, quantizeStudioTime, s
 
 const STUDIO_TEXT_ANIMATIONS = [...BASIC_ENTRANCE_ANIMATIONS, ...EXIT_ANIMATIONS, ...BOUNCE_ELASTIC_ANIMATIONS, ...ROTATION_3D_ANIMATIONS, ...TYPING_CHARACTER_ANIMATIONS, ...WORD_LINE_ANIMATIONS, ...WIPE_MASK_REVEAL_ANIMATIONS, ...LOOP_CONTINUOUS_ANIMATIONS, ...MOTION_DYNAMIC_ANIMATIONS, ...CINEMATIC_LIGHT_ANIMATIONS, ...DIGITAL_CREATIVE_ANIMATIONS, ...ARTISTIC_ADVANCED_ANIMATIONS]
 const STUDIO_TEXT_ANIMATION_BY_ID = new Map(STUDIO_TEXT_ANIMATIONS.map(definition => [definition.id, definition]))
-const STUDIO_ELEMENT_SHAKE_ZOOM: TextAnimationDefinition = {
-  id: 'shake-zoom',
-  name: 'Shake Zoom',
-  description: 'A punchy zoom-in with a quick, controlled shake that settles smoothly.',
-  category: 'Popular',
-  mode: 'loop',
-  defaultDurationMs: 1350,
-  defaultEasing: 'ease-out',
-  compositing: 'replace',
-  keyframes: [
-    { at: 0, scaleX: 0.78, scaleY: 0.78, rotate: -7, translateX: -7, translateY: 5 },
-    { at: 0.16, scaleX: 1.12, scaleY: 1.12, rotate: 5.5, translateX: 6, translateY: -3 },
-    { at: 0.32, scaleX: 0.93, scaleY: 0.93, rotate: -3.8, translateX: -4, translateY: 2 },
-    { at: 0.5, scaleX: 1.055, scaleY: 1.055, rotate: 2.6, translateX: 3, translateY: -1.5 },
-    { at: 0.68, scaleX: 0.982, scaleY: 0.982, rotate: -1.2, translateX: -1.3, translateY: 0.7 },
-    { at: 0.84, scaleX: 1.012, scaleY: 1.012, rotate: 0.55, translateX: 0.6, translateY: -0.3 },
-    { at: 1, scaleX: 1, scaleY: 1, rotate: 0, translateX: 0, translateY: 0 },
-  ],
-}
-const STUDIO_ELEMENT_SHAKE_ZOOM_DEFAULTS = normalizeTextAnimationSettings({
-  animationId: STUDIO_ELEMENT_SHAKE_ZOOM.id,
-  durationMs: STUDIO_ELEMENT_SHAKE_ZOOM.defaultDurationMs,
-  delayMs: 0,
-  repeatCount: 1,
-  direction: 'normal',
-  easing: STUDIO_ELEMENT_SHAKE_ZOOM.defaultEasing,
-  speed: 1,
-  intensity: 1,
-  enabled: true,
-})
-
 import {
   ArrowLeft, AudioLines, Check, Clapperboard, Undo2, Redo2, Download, SlidersHorizontal, Crop, Blend, FlipHorizontal, FlipVertical,
   Bold, CaseUpper, ChevronDown, Copy, FolderOpen, ImagePlus, Italic, List, ListOrdered, Music2,
@@ -126,7 +96,7 @@ type AudioTrack = { id: string; name: string; url: string; duration: number; tri
 type TextLayer = { id: string; kind: 'heading' | 'subheading' | 'body'; text: string; x: number; y: number; width: number; height?: number; fontSize: number; color: string; opacity?: number; animation?: Partial<TextAnimationSettings>; effect?: TextEffect; effectIntensity?: number; effectBlur?: number; effectDistance?: number; effectAngle?: number; effectColor?: string; effectSecondaryColor?: string; bold: boolean; italic: boolean; underline: boolean; strikethrough?: boolean; uppercase?: boolean; listStyle?: 'none' | 'bullet' | 'number'; align: 'left' | 'center' | 'right'; rotation: number; timelineStart: number; timelineDuration: number; fontFamily?: string }
 type ElementStrokeStyle = 'none' | 'solid' | 'dashed' | 'long-dash' | 'dotted'
 type ElementAdjustments = { temperature?: number; warm?: number; brightness?: number; contrast?: number; highlights?: number; shadows?: number; darkness?: number; sharpness?: number; clarity?: number; outline?: number; frame?: number }
-type ElementLayer = { id: string; kind: ClipKind; name: string; url: string; duration: number; trimStart: number; trimEnd: number; timelineStart: number; x: number; y: number; width: number; height: number; cropLeft?: number; cropRight?: number; cropTop?: number; cropBottom?: number; rotation?: number; flipX?: boolean; flipY?: boolean; skewX?: number; skewY?: number; adjustments?: ElementAdjustments; color?: string; colorStrength?: number; opacity?: number; colorReplacements?: StudioColorReplacement[]; strokeStyle?: ElementStrokeStyle; strokeWeight?: number; strokeColor?: string; cornerRadius?: number; animation?: Partial<TextAnimationSettings>; fileSize: number; storagePath?: string; originalStoragePath?: string; originalName?: string; originalFileSize?: number; backgroundOriginalStoragePath?: string; backgroundOriginalName?: string; backgroundOriginalFileSize?: number; sourceUrl?: string; creator?: string; license?: string; licenseUrl?: string }
+type ElementLayer = { id: string; kind: ClipKind; name: string; url: string; duration: number; trimStart: number; trimEnd: number; timelineStart: number; x: number; y: number; width: number; height: number; cropLeft?: number; cropRight?: number; cropTop?: number; cropBottom?: number; rotation?: number; flipX?: boolean; flipY?: boolean; skewX?: number; skewY?: number; adjustments?: ElementAdjustments; color?: string; colorStrength?: number; opacity?: number; colorReplacements?: StudioColorReplacement[]; strokeStyle?: ElementStrokeStyle; strokeWeight?: number; strokeColor?: string; cornerRadius?: number; animation?: Partial<TextAnimationSettings>; animateAtEnd?: boolean; fileSize: number; storagePath?: string; originalStoragePath?: string; originalName?: string; originalFileSize?: number; backgroundOriginalStoragePath?: string; backgroundOriginalName?: string; backgroundOriginalFileSize?: number; sourceUrl?: string; creator?: string; license?: string; licenseUrl?: string }
 type ObjectEraserCachedRemoval = { sourceKey: string; label: string; polygons: number[][][]; selectionKey: string; result: { url: string; storagePath: string; name: string; fileSize: number; originalStoragePath?: string; originalName?: string; originalFileSize?: number } }
 type ElementDrag = { id: string; pointerId: number; mode: 'move' | 'resize' | 'resize-nw' | 'resize-ne' | 'resize-sw' | 'crop-left' | 'crop-right' | 'crop-top' | 'crop-bottom'; startX: number; startY: number; x: number; y: number; width: number; height: number; cropLeft: number; cropRight: number; cropTop: number; cropBottom: number }
 type TimelineTrack = { key: string; label: string; icon: ReactNode; tone: 'fuchsia' | 'sky' | 'violet' | 'emerald'; element?: ElementLayer; elementIndex?: number }
@@ -2851,17 +2821,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     if (!definition) return null
     return sampleTextAnimation({ definition, settings: { ...layer.animation, animationId: definition.id, durationMs: layer.animation?.durationMs || definition.defaultDurationMs, enabled: true }, timelineTimeSeconds: timelineTime, layerStartSeconds: layer.timelineStart, layerDurationSeconds: layer.timelineDuration })
   }
-  const getElementAnimationSample = (layer: ElementLayer, timelineTime: number) => {
-    const settings = layer.animation
-    if (!settings?.enabled || settings.animationId !== STUDIO_ELEMENT_SHAKE_ZOOM.id) return null
-    return sampleTextAnimation({
-      definition: STUDIO_ELEMENT_SHAKE_ZOOM,
-      settings: { ...settings, animationId: STUDIO_ELEMENT_SHAKE_ZOOM.id, enabled: true },
-      timelineTimeSeconds: timelineTime,
-      layerStartSeconds: layer.timelineStart,
-      layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
-    })
-  }
+  const getElementAnimationSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => sampleStudioElementAnimation({
+    settings: layer.animation,
+    animateAtEnd: layer.animateAtEnd,
+    entranceOnly,
+    timelineTimeSeconds: timelineTime,
+    layerStartSeconds: layer.timelineStart,
+    layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
+  })
   const getFormattedText = (layer: TextLayer) => {
     const value = layer.uppercase ? layer.text.toLocaleUpperCase() : layer.text
     if (layer.listStyle === 'bullet') return value.split(/\n/).map(line => line ? '• ' + line : line).join('\n')
@@ -2949,7 +2916,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           setClips(arrangedClips)
           if (closedAccidentalGaps) setNotice('Closed small accidental gaps between timeline clips.')
           if (Array.isArray(data.elements)) {
-            const restoredElements: ElementLayer[] = await Promise.all((data.elements as Array<Record<string, unknown>>).filter(item => typeof item.storagePath === 'string' && (item.kind === 'image' || item.kind === 'video')).map(async item => ({ id: String(item.id || makeId()), kind: item.kind as ClipKind, name: String(item.name || 'Overlay'), url: await createStudioAssetUrl(String(item.storagePath)), duration: Number(item.duration) || 5, trimStart: Math.max(0, Number(item.trimStart) || 0), trimEnd: Math.max(0.1, Number(item.trimEnd) || Number(item.duration) || 5), timelineStart: Math.max(0, Number(item.timelineStart) || 0), x: Math.min(500, Math.max(-500, Number.isFinite(Number(item.x)) ? Number(item.x) : 25)), y: Math.min(500, Math.max(-500, Number.isFinite(Number(item.y)) ? Number(item.y) : 25)), width: Math.min(100, Math.max(5, Number(item.width) || 50)), height: Math.min(100, Math.max(5, Number(item.height) || 50)), cropLeft: Math.min(0.8, Math.max(0, Number(item.cropLeft) || 0)), cropRight: Math.min(0.8, Math.max(0, Number(item.cropRight) || 0)), cropTop: Math.min(0.8, Math.max(0, Number(item.cropTop) || 0)), cropBottom: Math.min(0.8, Math.max(0, Number(item.cropBottom) || 0)), rotation: Number.isFinite(Number(item.rotation)) ? Number(item.rotation) : 0, flipX: item.flipX === true, flipY: item.flipY === true, skewX: Math.min(45,Math.max(-45,Number(item.skewX)||0)), skewY: Math.min(45,Math.max(-45,Number(item.skewY)||0)), color: typeof item.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.color) ? item.color : undefined, colorReplacements: Array.isArray(item.colorReplacements) ? (item.colorReplacements as StudioColorReplacement[]).filter(value => value && /^#[0-9a-fA-F]{6}$/.test(value.source) && /^#[0-9a-fA-F]{6}$/.test(value.target)) : [], colorStrength: typeof item.colorStrength === 'number' ? Math.min(1, Math.max(0, item.colorStrength)) : 0.72, opacity: Number.isFinite(Number(item.opacity)) ? Math.max(0, Math.min(100, Number(item.opacity))) : 100, strokeStyle: item.strokeStyle === 'solid' || item.strokeStyle === 'dashed' || item.strokeStyle === 'long-dash' || item.strokeStyle === 'dotted' ? item.strokeStyle : 'none', strokeWeight: Number.isFinite(Number(item.strokeWeight)) ? Math.max(0, Math.min(50, Number(item.strokeWeight))) : 0, strokeColor: typeof item.strokeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.strokeColor) ? item.strokeColor : '#ffffff', cornerRadius: Number.isFinite(Number(item.cornerRadius)) ? Math.max(0, Math.min(100, Number(item.cornerRadius))) : 0, animation: item.animation && typeof item.animation === 'object' ? normalizeTextAnimationSettings(item.animation as Partial<TextAnimationSettings>) : undefined, fileSize: Number(item.fileSize) || 0, storagePath: String(item.storagePath), originalStoragePath: typeof item.originalStoragePath === 'string' ? item.originalStoragePath : undefined, originalName: typeof item.originalName === 'string' ? item.originalName : undefined, originalFileSize: Number.isFinite(Number(item.originalFileSize)) ? Number(item.originalFileSize) : undefined, backgroundOriginalStoragePath: typeof item.backgroundOriginalStoragePath === 'string' ? item.backgroundOriginalStoragePath : undefined, backgroundOriginalName: typeof item.backgroundOriginalName === 'string' ? item.backgroundOriginalName : undefined, backgroundOriginalFileSize: Number.isFinite(Number(item.backgroundOriginalFileSize)) ? Number(item.backgroundOriginalFileSize) : undefined })))
+            const restoredElements: ElementLayer[] = await Promise.all((data.elements as Array<Record<string, unknown>>).filter(item => typeof item.storagePath === 'string' && (item.kind === 'image' || item.kind === 'video')).map(async item => ({ id: String(item.id || makeId()), kind: item.kind as ClipKind, name: String(item.name || 'Overlay'), url: await createStudioAssetUrl(String(item.storagePath)), duration: Number(item.duration) || 5, trimStart: Math.max(0, Number(item.trimStart) || 0), trimEnd: Math.max(0.1, Number(item.trimEnd) || Number(item.duration) || 5), timelineStart: Math.max(0, Number(item.timelineStart) || 0), x: Math.min(500, Math.max(-500, Number.isFinite(Number(item.x)) ? Number(item.x) : 25)), y: Math.min(500, Math.max(-500, Number.isFinite(Number(item.y)) ? Number(item.y) : 25)), width: Math.min(100, Math.max(5, Number(item.width) || 50)), height: Math.min(100, Math.max(5, Number(item.height) || 50)), cropLeft: Math.min(0.8, Math.max(0, Number(item.cropLeft) || 0)), cropRight: Math.min(0.8, Math.max(0, Number(item.cropRight) || 0)), cropTop: Math.min(0.8, Math.max(0, Number(item.cropTop) || 0)), cropBottom: Math.min(0.8, Math.max(0, Number(item.cropBottom) || 0)), rotation: Number.isFinite(Number(item.rotation)) ? Number(item.rotation) : 0, flipX: item.flipX === true, flipY: item.flipY === true, skewX: Math.min(45,Math.max(-45,Number(item.skewX)||0)), skewY: Math.min(45,Math.max(-45,Number(item.skewY)||0)), color: typeof item.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.color) ? item.color : undefined, colorReplacements: Array.isArray(item.colorReplacements) ? (item.colorReplacements as StudioColorReplacement[]).filter(value => value && /^#[0-9a-fA-F]{6}$/.test(value.source) && /^#[0-9a-fA-F]{6}$/.test(value.target)) : [], colorStrength: typeof item.colorStrength === 'number' ? Math.min(1, Math.max(0, item.colorStrength)) : 0.72, opacity: Number.isFinite(Number(item.opacity)) ? Math.max(0, Math.min(100, Number(item.opacity))) : 100, strokeStyle: item.strokeStyle === 'solid' || item.strokeStyle === 'dashed' || item.strokeStyle === 'long-dash' || item.strokeStyle === 'dotted' ? item.strokeStyle : 'none', strokeWeight: Number.isFinite(Number(item.strokeWeight)) ? Math.max(0, Math.min(50, Number(item.strokeWeight))) : 0, strokeColor: typeof item.strokeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.strokeColor) ? item.strokeColor : '#ffffff', cornerRadius: Number.isFinite(Number(item.cornerRadius)) ? Math.max(0, Math.min(100, Number(item.cornerRadius))) : 0, animation: item.animation && typeof item.animation === 'object' ? normalizeTextAnimationSettings(item.animation as Partial<TextAnimationSettings>) : undefined, animateAtEnd: item.animateAtEnd === true, fileSize: Number(item.fileSize) || 0, storagePath: String(item.storagePath), originalStoragePath: typeof item.originalStoragePath === 'string' ? item.originalStoragePath : undefined, originalName: typeof item.originalName === 'string' ? item.originalName : undefined, originalFileSize: Number.isFinite(Number(item.originalFileSize)) ? Number(item.originalFileSize) : undefined, backgroundOriginalStoragePath: typeof item.backgroundOriginalStoragePath === 'string' ? item.backgroundOriginalStoragePath : undefined, backgroundOriginalName: typeof item.backgroundOriginalName === 'string' ? item.backgroundOriginalName : undefined, backgroundOriginalFileSize: Number.isFinite(Number(item.backgroundOriginalFileSize)) ? Number(item.backgroundOriginalFileSize) : undefined })))
             if (!active) return
             setElements(restoredElements)
             if (typeof data.selectedElementId === 'string') setSelectedElementId(data.selectedElementId)
@@ -3032,7 +2999,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           id: projectId, project_type: 'video', name: projectName, template_id: templateId || null,
           data: {
             clips: clips.map(({ id, kind, name, duration, trimStart, trimEnd, timelineStart, lane, fileSize, storagePath }) => ({ id, kind, name, duration, trimStart, trimEnd, timelineStart, lane: 0, fileSize, storagePath })),
-            elements: elements.map(({ id, kind, name, duration, trimStart, trimEnd, timelineStart, x, y, width, height, cropLeft, cropRight, cropTop, cropBottom, rotation, flipX, flipY, skewX, skewY, adjustments, color, colorStrength, opacity, colorReplacements, strokeStyle, strokeWeight, strokeColor, cornerRadius, animation, fileSize, storagePath, originalStoragePath, originalName, originalFileSize }) => ({ id, kind, name, duration, trimStart, trimEnd, timelineStart, x, y, width, height, cropLeft, cropRight, cropTop, cropBottom, rotation, flipX, flipY, skewX, skewY, adjustments, color, colorStrength, opacity, colorReplacements, strokeStyle, strokeWeight, strokeColor, cornerRadius, animation, fileSize, storagePath, originalStoragePath, originalName, originalFileSize })), selectedElementId,
+            elements: elements.map(({ id, kind, name, duration, trimStart, trimEnd, timelineStart, x, y, width, height, cropLeft, cropRight, cropTop, cropBottom, rotation, flipX, flipY, skewX, skewY, adjustments, color, colorStrength, opacity, colorReplacements, strokeStyle, strokeWeight, strokeColor, cornerRadius, animation, animateAtEnd, fileSize, storagePath, originalStoragePath, originalName, originalFileSize }) => ({ id, kind, name, duration, trimStart, trimEnd, timelineStart, x, y, width, height, cropLeft, cropRight, cropTop, cropBottom, rotation, flipX, flipY, skewX, skewY, adjustments, color, colorStrength, opacity, colorReplacements, strokeStyle, strokeWeight, strokeColor, cornerRadius, animation, animateAtEnd, fileSize, storagePath, originalStoragePath, originalName, originalFileSize })), selectedElementId,
             audioPath: audio?.storagePath || null, audioId: audio?.id || null, audioName: audio?.name || null,
             audioDuration: audio?.duration || 0, audioTrimStart: audio?.trimStart || 0, audioTrimEnd: audio?.trimEnd || 0, audioTimelineStart: audio?.timelineStart || 0, audioFileSize: audio?.fileSize || 0, selectedId, muted, volume,
             audioVolume, aspect, titleText, subtitleText, ctaText, showTitle, textLayers, selectedTextId, exportWidth, exportHeight,
@@ -3841,7 +3808,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }, [selectedElementId])
 
   useEffect(() => {
-    if (!isElementAnimationPreviewing || !selectedElement || selectedElement.animation?.animationId !== STUDIO_ELEMENT_SHAKE_ZOOM.id) return
+    if (!isElementAnimationPreviewing || !selectedElement || selectedElement.animation?.animationId !== STUDIO_ELEMENT_ZOOM.id) return
     let frame = 0
     const settings = normalizeTextAnimationSettings(selectedElement.animation)
     const cycleDuration = settings.durationMs! / settings.speed!
@@ -3868,16 +3835,16 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     setElements(items => items.map(item => item.id === selectedElement.id ? {
       ...item,
       animation: normalizeTextAnimationSettings({
-        ...(item.animation || STUDIO_ELEMENT_SHAKE_ZOOM_DEFAULTS),
+        ...(item.animation || STUDIO_ELEMENT_ZOOM_DEFAULTS),
         ...patch,
-        animationId: STUDIO_ELEMENT_SHAKE_ZOOM.id,
+        animationId: STUDIO_ELEMENT_ZOOM.id,
         enabled: true,
       }),
     } : item))
   }
 
   const applySelectedElementAnimation = (animationId: string) => {
-    if (!selectedElement || animationId !== STUDIO_ELEMENT_SHAKE_ZOOM.id) return
+    if (!selectedElement || animationId !== STUDIO_ELEMENT_ZOOM.id) return
     if (playing) {
       if (playbackFrame.current !== null) cancelAnimationFrame(playbackFrame.current)
       playbackFrame.current = null
@@ -3887,14 +3854,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     }
     const previous = selectedElement.animation || {}
     const settings = normalizeTextAnimationSettings({
-      ...STUDIO_ELEMENT_SHAKE_ZOOM_DEFAULTS,
+      ...STUDIO_ELEMENT_ZOOM_DEFAULTS,
       ...previous,
       animationId,
-      durationMs: previous.durationMs ?? STUDIO_ELEMENT_SHAKE_ZOOM.defaultDurationMs,
+      durationMs: previous.durationMs ?? STUDIO_ELEMENT_ZOOM.defaultDurationMs,
       delayMs: previous.delayMs ?? 0,
       repeatCount: previous.repeatCount ?? 1,
       direction: previous.direction ?? 'normal',
-      easing: previous.easing ?? STUDIO_ELEMENT_SHAKE_ZOOM.defaultEasing,
+      easing: previous.easing ?? STUDIO_ELEMENT_ZOOM.defaultEasing,
       speed: previous.speed ?? 1,
       intensity: previous.intensity ?? 1,
       enabled: true,
@@ -5495,14 +5462,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           {activePanel === 'element-animation' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
             {!selectedElement ? <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select an image or video element on the canvas to add an animation.</div> : <>
               {(() => {
-                const animation = selectedElement.animation?.animationId === STUDIO_ELEMENT_SHAKE_ZOOM.id
+                const animation = selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id
                   ? normalizeTextAnimationSettings(selectedElement.animation)
-                  : STUDIO_ELEMENT_SHAKE_ZOOM_DEFAULTS
+                  : STUDIO_ELEMENT_ZOOM_DEFAULTS
                 const looping = animation.repeatCount === 0
                 return <section className="rounded-xl border border-fuchsia-400/20 bg-gradient-to-br from-violet-500/[0.10] to-fuchsia-500/[0.07] p-3">
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div><div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-fuchsia-300" /><h3 className="text-[11px] font-bold text-white">Motion controls</h3></div><p className="mt-1 text-[8px] text-slate-500">Per element layer</p></div>
-                    <button type="button" onClick={resetSelectedElementAnimation} disabled={selectedElement.animation?.animationId !== STUDIO_ELEMENT_SHAKE_ZOOM.id} className="rounded-md border border-white/10 px-2 py-1 text-[8px] font-semibold text-slate-300 transition hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-40">Reset</button>
+                    <button type="button" onClick={resetSelectedElementAnimation} disabled={selectedElement.animation?.animationId !== STUDIO_ELEMENT_ZOOM.id} className="rounded-md border border-white/10 px-2 py-1 text-[8px] font-semibold text-slate-300 transition hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-40">Reset</button>
                   </div>
                   <div className="grid grid-cols-2 gap-x-3 gap-y-3">
                     <label className="min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>Duration</span><span className="tabular-nums text-fuchsia-200">{(animation.durationMs! / 1000).toFixed(2)}s</span></span><input aria-label="Element animation duration" type="range" min="250" max="5000" step="50" value={animation.durationMs} onChange={event => updateSelectedElementAnimationSettings({ durationMs: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
@@ -5513,21 +5480,25 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                     <label className="min-w-0 text-[9px] text-slate-300">Easing<select aria-label="Element animation easing" value={animation.easing} onChange={event => updateSelectedElementAnimationSettings({ easing: event.target.value as TextAnimationSettings['easing'] })} className="mt-1.5 h-9 w-full rounded-lg border border-white/10 bg-[#080c18] px-2 text-[9px] text-white outline-none focus:border-fuchsia-400/50"><option value="premium-out">Premium out</option><option value="ease">Ease</option><option value="ease-in">Ease in</option><option value="ease-out">Ease out</option><option value="ease-in-out">Ease in-out</option><option value="linear">Linear</option><option value="back-out">Back out</option><option value="elastic-out">Elastic out</option></select></label>
                   </div>
                   <label className="mt-3 flex items-center gap-2 rounded-lg border border-white/[0.07] bg-black/10 px-2.5 py-2 text-[9px] font-medium text-slate-300"><input type="checkbox" checked={looping} onChange={event => updateSelectedElementAnimationSettings({ repeatCount: event.target.checked ? 0 : 1 })} className="h-3.5 w-3.5 accent-fuchsia-500" /> Loop continuously</label>
+                  <label className="mt-2 flex items-start gap-2 rounded-lg border border-fuchsia-400/15 bg-fuchsia-500/[0.05] px-2.5 py-2 text-[9px] font-medium text-slate-200">
+                    <input type="checkbox" aria-label="Also animate at end" checked={selectedElement.animateAtEnd === true} onChange={event => setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animateAtEnd: event.target.checked } : item))} className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-fuchsia-500" />
+                    <span><span className="block font-semibold text-fuchsia-100">Also animate at end</span><span className="mt-0.5 block text-[8px] leading-4 text-slate-500">Plays the same Zoom motion in reverse as the element leaves the timeline.</span></span>
+                  </label>
                 </section>
               })()}
               <section className="rounded-xl">
                 <div className="mb-2 flex items-center justify-between"><h3 className="text-[10px] font-bold uppercase tracking-[.12em] text-slate-300">Popular</h3><span className="text-[8px] text-slate-500">1 animation</span></div>
-                <button type="button" onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_SHAKE_ZOOM.id)} aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_SHAKE_ZOOM.id} className={'group flex w-full items-center gap-3 rounded-xl border p-2 text-left transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_SHAKE_ZOOM.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/15' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}>
+                <button type="button" onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_ZOOM.id)} aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id} className={'group flex w-full items-center gap-3 rounded-xl border p-2 text-left transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/15' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}>
                   <span className="flex h-[66px] w-[76px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629]">
                     <svg viewBox="0 0 76 66" aria-hidden="true" className="h-full w-full">
-                      <path d="M8 33h8m44 0h8M14 13l6 5m36 30 6 5M14 53l6-5m36-30 6-5" stroke="#c084fc" strokeWidth="2" strokeLinecap="round" opacity=".8"/>
-                      <rect x="23" y="11" width="30" height="44" rx="4" fill="#8b5cf6" fillOpacity=".22" stroke="#c084fc" strokeWidth="1.5" transform="rotate(-5 38 33)"/>
-                      <rect x="28" y="16" width="20" height="34" rx="3" fill="#c084fc" fillOpacity=".32" stroke="#e879f9" strokeWidth="1.6"/>
-                      <path d="M38 5v7m-3-3 3 3 3-3" stroke="#e879f9" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+                      <rect x="18" y="5" width="40" height="56" rx="5" fill="#8b5cf6" fillOpacity=".12" stroke="#c084fc" strokeWidth="1.5"/>
+                      <rect x="24" y="12" width="28" height="42" rx="3" fill="#c084fc" fillOpacity=".20" stroke="#e879f9" strokeWidth="1.5"/>
+                      <path d="M29 22h18M29 29h18M29 36h18" stroke="#e9d5ff" strokeWidth="1.5" strokeLinecap="round" opacity=".8"/>
+                      <path d="M38 2v8m-3-3 3 3 3-3M8 33h7m-3-3 3 3-3 3M68 33h-7m3-3-3 3 3 3" stroke="#e879f9" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
                     </svg>
                   </span>
-                  <span className="min-w-0 flex-1"><span className="block text-[10px] font-bold text-white">Shake Zoom</span><span className="mt-1 block text-[8px] leading-4 text-slate-500">A quick punch-in with a lively shake, then a smooth settle.</span></span>
-                  <span className={'rounded-md px-2 py-1 text-[8px] font-semibold ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_SHAKE_ZOOM.id ? 'bg-fuchsia-500/20 text-fuchsia-200' : 'bg-white/[0.06] text-slate-400')}>{selectedElement.animation?.animationId === STUDIO_ELEMENT_SHAKE_ZOOM.id ? 'Selected' : 'Apply'}</span>
+                  <span className="min-w-0 flex-1"><span className="block text-[10px] font-bold text-white">Zoom</span><span className="mt-1 block text-[8px] leading-4 text-slate-500">Starts close-up, then smoothly zooms out to the full element.</span></span>
+                  <span className={'rounded-md px-2 py-1 text-[8px] font-semibold ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id ? 'bg-fuchsia-500/20 text-fuchsia-200' : 'bg-white/[0.06] text-slate-400')}>{selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id ? 'Selected' : 'Apply'}</span>
                 </button>
               </section>
             </>}
@@ -5680,7 +5651,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   const exportElementHeight = elementHeight / 100 * exportHeight
                   const cornerRadiusPreview = Math.min(Math.max(0, Number(element.cornerRadius) || 0), Math.min(exportElementWidth, exportElementHeight) / 2) * previewScale
                   const elementTimelineTime = isElementAnimationPreviewing && selectedElementId === element.id ? element.timelineStart + elementAnimationPreviewTime / 1000 : playhead
-                  const elementAnimationSample = getElementAnimationSample(element, elementTimelineTime)
+                  const elementAnimationSample = getElementAnimationSample(element, elementTimelineTime, isElementAnimationPreviewing && selectedElementId === element.id)
                   const resizeHandle = 'absolute z-30 h-3 w-3 rounded-full border-2 border-white bg-sky-400 shadow-md touch-none'
                   const cropHandle = 'absolute z-20 rounded-full border border-white bg-fuchsia-500 shadow-lg touch-none'
                   return <div key={element.id} data-element-layer-id={element.id} onPointerDown={event => beginElementDrag(event, element, 'move')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} onClick={event => { event.stopPropagation(); setSelectedElementId(element.id); setSelectedTextId(null); setSelectedId(null) }} className={'absolute z-10 cursor-move touch-none ' + (selected ? 'border border-sky-300 shadow-[0_0_0_1px_rgba(56,189,248,.35)]' : 'hover:outline hover:outline-1 hover:outline-white/40')} style={{ ...getElementAdjustmentFrame(element.adjustments), left: elementLeft + '%', top: elementTop + '%', width: elementWidth + '%', height: elementHeight + '%', transform: (() => {
