@@ -3968,6 +3968,16 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     const exportElementImages = new Map<string, HTMLImageElement>()
     const exportElementRecoloredCanvases = new Map<string, HTMLCanvasElement>()
       const exportElementAdjustedCanvases = new Map<string, HTMLCanvasElement>()
+    const elementAnimationScratchCanvases = new Map<string, HTMLCanvasElement>()
+    const createElementAnimationScratch = (elementId: string, width: number, height: number) => {
+      let surface = elementAnimationScratchCanvases.get(elementId)
+      if (!surface) { surface = document.createElement('canvas'); elementAnimationScratchCanvases.set(elementId, surface) }
+      if (surface.width !== width) surface.width = width
+      if (surface.height !== height) surface.height = height
+      const scratchContext = surface.getContext('2d')
+      if (!scratchContext) throw new Error('Could not prepare motion-blur frames for the selected element.')
+      return { surface, ctx: scratchContext }
+    }
     let animationFrame = 0
     try {
       await Promise.all([...new Set(textLayers.map(layer => layer.fontFamily || 'Default'))].filter(family => family !== 'Default').map(loadGoogleFont))
@@ -4050,6 +4060,84 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           const height = canvas.height * element.height / 100
           const animationSample = getElementAnimationSample(element, timelineTime)
           if (animationSample && !animationSample.visible) continue
+          if (animationSample) {
+            const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
+            const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
+            const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
+            const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
+            const visibleWidth = width * (1 - left - right)
+            const visibleHeight = height * (1 - top - bottom)
+            const geometry = {
+              x: x + width * left,
+              y: y + height * top,
+              width: visibleWidth,
+              height: visibleHeight,
+              rotationDeg: element.rotation || 0,
+              skewXDeg: element.skewX || 0,
+              skewYDeg: element.skewY || 0,
+              flipX: element.flipX === true,
+              flipY: element.flipY === true,
+              opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100,
+              cornerRadius: Math.max(0, Math.min(100, Number(element.cornerRadius) || 0)),
+            }
+            const scratch = (scratchWidth: number, scratchHeight: number) => createElementAnimationScratch(element.id, scratchWidth, scratchHeight)
+            if (element.kind === 'image') {
+              const source = exportElementAdjustedCanvases.get(element.id) || exportElementRecoloredCanvases.get(element.id) || exportElementImages.get(element.id)
+              if (!source) continue
+              const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.width
+              const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.height
+              const sourceCrop = {
+                x: sourceWidth * left,
+                y: sourceHeight * top,
+                width: sourceWidth * (1 - left - right),
+                height: sourceHeight * (1 - top - bottom),
+              }
+              drawAnimatedElement({
+                ctx,
+                source,
+                sourceWidth,
+                sourceHeight,
+                element: { ...geometry, crop: sourceCrop },
+                canvas: { width: canvas.width, height: canvas.height },
+                sample: animationSample,
+                createScratch: scratch,
+                pixelRatio: 1,
+                filter: getElementAdjustmentFilter(element.adjustments),
+                drawOverlay: overlayContext => {
+                  drawElementStroke(overlayContext, element, -visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight)
+                  const outline = Math.max(0, Math.min(100, element.adjustments?.outline || 0))
+                  const frame = Math.max(0, Math.min(100, element.adjustments?.frame || 0))
+                  if (outline > 0 || frame > 0) {
+                    overlayContext.strokeStyle = 'rgba(255,255,255,' + (Math.max(outline, frame) / 100) + ')'
+                    overlayContext.lineWidth = Math.max(1, Math.max(outline, frame) / 12)
+                    overlayContext.strokeRect(-visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight)
+                  }
+                },
+              })
+            } else {
+              const video = exportElementVideos.get(element.id)
+              if (!video) continue
+              const target = Math.min(element.trimEnd, element.trimStart + elapsed)
+              if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
+              if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
+              if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) continue
+              drawAnimatedElement({
+                ctx,
+                source: video,
+                sourceWidth: video.videoWidth,
+                sourceHeight: video.videoHeight,
+                element: geometry,
+                canvas: { width: canvas.width, height: canvas.height },
+                sample: animationSample,
+                createScratch: scratch,
+                pixelRatio: 1,
+                filter: getElementAdjustmentFilter(element.adjustments),
+                tint: element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
+                drawOverlay: overlayContext => drawElementStroke(overlayContext, element, -visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight),
+              })
+            }
+            continue
+          }
           if (element.kind === 'image') {
             const image = exportElementAdjustedCanvases.get(element.id) || exportElementRecoloredCanvases.get(element.id) || exportElementImages.get(element.id)
             if (!image) continue
@@ -4069,14 +4157,9 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             ctx.save()
             ctx.globalAlpha *= Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100
             ctx.translate(x + width / 2, y + height / 2)
-            if (animationSample) {
-              const animationScale = canvas.width / Math.max(1, exportWidth)
-              ctx.translate(animationSample.translateX * animationScale, animationSample.translateY * animationScale)
-            }
-            ctx.rotate(((element.rotation || 0) + (animationSample?.rotate || 0)) * Math.PI / 180)
+            ctx.rotate((element.rotation || 0) * Math.PI / 180)
             ctx.transform(1,Math.tan((element.skewY||0)*Math.PI/180),Math.tan((element.skewX||0)*Math.PI/180),1,0,0)
             ctx.scale(element.flipX?-1:1,element.flipY?-1:1)
-            if (animationSample) ctx.scale(animationSample.scaleX, animationSample.scaleY)
             ctx.filter = getElementAdjustmentFilter(element.adjustments)
             clipElementCornerRounding(ctx, element, -width / 2 + width * left, -height / 2 + height * top, destWidth, destHeight)
             ctx.drawImage(recolored || image, sourceX, sourceY, sourceWidth, sourceHeight, -width / 2 + width * left, -height / 2 + height * top, destWidth, destHeight)
@@ -4091,7 +4174,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
             if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
             if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0) {
-              ctx.save();ctx.globalAlpha *= Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100;ctx.translate(x+width/2,y+height/2);if(animationSample){const animationScale=canvas.width/Math.max(1,exportWidth);ctx.translate(animationSample.translateX*animationScale,animationSample.translateY*animationScale)}ctx.rotate(((element.rotation||0)+(animationSample?.rotate||0))*Math.PI/180);ctx.transform(1,Math.tan((element.skewY||0)*Math.PI/180),Math.tan((element.skewX||0)*Math.PI/180),1,0,0);ctx.scale(element.flipX?-1:1,element.flipY?-1:1);if(animationSample)ctx.scale(animationSample.scaleX,animationSample.scaleY)
+              ctx.save();ctx.globalAlpha *= Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100;ctx.translate(x+width/2,y+height/2);ctx.rotate((element.rotation||0)*Math.PI/180);ctx.transform(1,Math.tan((element.skewY||0)*Math.PI/180),Math.tan((element.skewX||0)*Math.PI/180),1,0,0);ctx.scale(element.flipX?-1:1,element.flipY?-1:1)
               clipElementCornerRounding(ctx, element, -width / 2, -height / 2, width, height)
               ctx.filter = getElementAdjustmentFilter(element.adjustments)
               ctx.drawImage(video,-width/2,-height/2,width,height)
