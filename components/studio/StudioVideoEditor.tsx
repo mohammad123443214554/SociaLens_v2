@@ -5497,7 +5497,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       <path d="M38 2v8m-3-3 3 3 3-3M8 33h7m-3-3 3 3-3 3M68 33h-7m3-3-3 3 3 3" stroke="#e879f9" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
                     </svg>
                   </span>
-                  <span className="min-w-0 flex-1"><span className="block text-[10px] font-bold text-white">Zoom</span><span className="mt-1 block text-[8px] leading-4 text-slate-500">Starts close-up, then smoothly zooms out to the full element.</span></span>
+                  <span className="min-w-0 flex-1"><span className="block text-[10px] font-bold text-white">Zoom</span><span className="mt-1 block text-[8px] leading-4 text-slate-500">Sweeps upward from a close-up, then zooms out smoothly to the full element.</span></span>
                   <span className={'rounded-md px-2 py-1 text-[8px] font-semibold ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id ? 'bg-fuchsia-500/20 text-fuchsia-200' : 'bg-white/[0.06] text-slate-400')}>{selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id ? 'Selected' : 'Apply'}</span>
                 </button>
               </section>
