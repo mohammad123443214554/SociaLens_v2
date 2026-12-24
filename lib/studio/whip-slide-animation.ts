@@ -176,8 +176,7 @@ export function sampleWhipSlide(
   let referenceTime = REFERENCE_SECONDS;
   if (outDuration > 0 && local >= timing.duration - outDuration - 1e-9) {
     phase = "exit";
-    const exitFrameSpan = Math.max(1e-9, lastFrameTime - (timing.duration - outDuration));
-    referenceTime = clamp((lastFrameTime - local) / exitFrameSpan, 0, 1) * REFERENCE_SECONDS;
+    referenceTime = clamp((lastFrameTime - local) / outDuration, 0, 1) * REFERENCE_SECONDS;
   } else if (inDuration > 0 && local < inDuration - 1e-9) {
     phase = "entrance";
     referenceTime = clamp(local / inDuration, 0, 1) * REFERENCE_SECONDS;
