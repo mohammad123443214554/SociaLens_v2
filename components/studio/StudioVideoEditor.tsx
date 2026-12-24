@@ -3997,7 +3997,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               if (element.color) {
                 ctx.save()
                 ctx.globalCompositeOperation = 'color'
-                ctx.globalAlpha = Math.min(1, Math.max(0, element.colorStrength ?? 0.72))
+                ctx.globalAlpha *= Math.min(1, Math.max(0, element.colorStrength ?? 0.72))
                 ctx.fillStyle = element.color
                 ctx.fillRect(-width / 2, -height / 2, width, height)
                 ctx.restore()
