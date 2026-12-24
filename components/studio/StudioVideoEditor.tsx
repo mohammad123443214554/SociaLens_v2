@@ -5559,7 +5559,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                     <label className="min-w-0 text-[9px] text-slate-300 col-span-2"><span className="flex justify-between"><span>Speed</span><span className="tabular-nums text-fuchsia-200">{animation.speed!.toFixed(2)}x</span></span><input aria-label="Element animation speed" type="range" min="0.25" max="3" step="0.05" value={animation.speed} onChange={event => updateSelectedElementAnimationSettings({ speed: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
                   </div>
                   <p className="mt-2 text-[8px] leading-4 text-slate-500">The measured Zoom Swing motion curve stays consistent. Duration and speed only change its playback timing.</p>
-                  <label className="mt-3 flex items-center gap-2 rounded-lg border border-white/[0.07] bg-black/10 px-2.5 py-2 text-[9px] font-medium text-slate-300"><input type="checkbox" checked={looping} onChange={event => updateSelectedElementAnimationSettings({ repeatCount: event.target.checked ? 0 : 1 })} className="h-3.5 w-3.5 accent-fuchsia-500" /> Loop continuously</label>
                   <label className="mt-2 flex items-start gap-2 rounded-lg border border-fuchsia-400/15 bg-fuchsia-500/[0.05] px-2.5 py-2 text-[9px] font-medium text-slate-200">
                     <input type="checkbox" aria-label="Also animate at end" checked={selectedElement.animateAtEnd === true} onChange={event => setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animateAtEnd: event.target.checked } : item))} className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-fuchsia-500" />
                     <span><span className="block font-semibold text-fuchsia-100">Also animate at end</span><span className="mt-0.5 block text-[8px] leading-4 text-slate-500">Plays the same Zoom motion in reverse as the element leaves the timeline.</span></span>
@@ -5577,7 +5576,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       <path d="M38 2v8m-3-3 3 3 3-3M8 33h7m-3-3 3 3-3 3M68 33h-7m3-3-3 3 3 3" stroke="#e879f9" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
                     </svg>
                   </span>
-                  <span className="min-w-0 flex-1"><span className="block text-[10px] font-bold text-white">Zoom</span><span className="mt-1 block text-[8px] leading-4 text-slate-500">Sweeps upward from a close-up, then zooms out smoothly to the full element.</span></span>
+                  <span className="min-w-0 flex-1"><span className="block text-[10px] font-bold text-white">Zoom Swing</span><span className="mt-1 block text-[8px] leading-4 text-slate-500">A measured close-up zoom with a damped vertical swing, then a smooth settle.</span></span>
                   <span className={'rounded-md px-2 py-1 text-[8px] font-semibold ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id ? 'bg-fuchsia-500/20 text-fuchsia-200' : 'bg-white/[0.06] text-slate-400')}>{selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id ? 'Selected' : 'Apply'}</span>
                 </button>
               </section>
@@ -5755,9 +5754,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       const dash = element.strokeStyle === 'dashed' ? previewStrokeWidth * 3 + ' ' + previewStrokeWidth * 2
                         : element.strokeStyle === 'long-dash' ? previewStrokeWidth * 5 + ' ' + previewStrokeWidth * 2.2
                         : element.strokeStyle === 'dotted' ? '0 ' + previewStrokeWidth * 2.5 : undefined
-                      return <svg aria-hidden="true" viewBox={'0 0 ' + previewElementWidth + ' ' + previewElementHeight} preserveAspectRatio="none" className="pointer-events-none absolute inset-0 z-20 h-full w-full overflow-visible" style={{ opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}>
-                        <rect x={inset} y={inset} width={Math.max(0, previewElementWidth - previewStrokeWidth)} height={Math.max(0, previewElementHeight - previewStrokeWidth)} rx={Math.max(0, cornerRadiusPreview - inset)} ry={Math.max(0, cornerRadiusPreview - inset)} fill="none" stroke={element.strokeColor || '#ffffff'} strokeWidth={previewStrokeWidth} strokeDasharray={dash} strokeLinecap={element.strokeStyle === 'dotted' ? 'round' : 'butt'} vectorEffect="non-scaling-stroke" />
-                      </svg>
+                      return <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" style={{ clipPath: elementClipPath, borderRadius: cornerRadiusPreview + 'px' }}>
+                        <svg aria-hidden="true" viewBox={'0 0 ' + previewElementWidth + ' ' + previewElementHeight} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" style={{ opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100, transform: elementAnimationTransform, transformOrigin: 'center center' }}>
+                          <rect x={inset} y={inset} width={Math.max(0, previewElementWidth - previewStrokeWidth)} height={Math.max(0, previewElementHeight - previewStrokeWidth)} rx={Math.max(0, cornerRadiusPreview - inset)} ry={Math.max(0, cornerRadiusPreview - inset)} fill="none" stroke={element.strokeColor || '#ffffff'} strokeWidth={previewStrokeWidth} strokeDasharray={dash} strokeLinecap={element.strokeStyle === 'dotted' ? 'round' : 'butt'} vectorEffect="non-scaling-stroke" />
+                        </svg>
+                      </div>
                     })()}
                     {selected && <>
                       <button type="button" aria-label="Resize element top left" title="Resize" onPointerDown={event => beginElementDrag(event, element, 'resize-nw')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} className={resizeHandle + ' -left-1.5 -top-1.5 cursor-nwse-resize'} />
