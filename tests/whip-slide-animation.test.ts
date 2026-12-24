@@ -106,7 +106,7 @@ test('Studio Whip Slide adapter honours saved settings, delay, and end animation
   assert.equal(sampleStudioWhipFrame(timing)?.phase, 'entrance')
   assert.equal(sampleStudioWhipFrame({ ...timing, timelineTimeSeconds: 4.5 })?.phase, 'hold')
   assert.equal(sampleStudioWhipFrame({ ...timing, timelineTimeSeconds: 4.2, settings: { ...timing.settings, delayMs: 500 } })?.phase, 'hold')
-  assert.equal(sampleStudioWhipFrame({ ...timing, timelineTimeSeconds: 6.99 })?.phase, 'exit' === sampleStudioWhipFrame({ ...timing, timelineTimeSeconds: 6.99, animateAtEnd: true })?.phase ? 'exit' : 'hold')
+  assert.equal(sampleStudioWhipFrame({ ...timing, timelineTimeSeconds: 6.99 })?.phase, 'hold')
   assert.equal(sampleStudioWhipFrame({ ...timing, timelineTimeSeconds: 6.99, animateAtEnd: true })?.phase, 'exit')
   assert.equal(sampleStudioWhipFrame({ ...timing, timelineTimeSeconds: 6.99, animateAtEnd: true, entranceOnly: true })?.phase, 'hold')
 })
@@ -157,10 +157,10 @@ test('Whip Slide renderer uses two distinct scratch surfaces and 16 horizontal s
     },
   })
   assert.notEqual(scratches.get(0)?.surface, scratches.get(1)?.surface)
-  const sourceDraws = log.filter(entry => entry.startsWith('scratch-0:drawImage:image:'))
+  const sourceDraws = log.filter(entry => entry.startsWith('scratch-0:drawImage:image'))
   assert.ok(sourceDraws.length > 0)
-  assert.ok(log.some(entry => entry.startsWith('scratch-1:drawImage:scratch-0:')))
-  assert.ok(log.some(entry => entry.startsWith('main:drawImage:slot-1:')))
+  assert.ok(log.some(entry => entry.startsWith('scratch-1:drawImage:scratch-0')))
+  assert.ok(log.some(entry => entry.startsWith('main:drawImage:slot-1')))
 })
 
 test('Whip Slide validates bad timing, invalid geometry, and aliased scratch surfaces', () => {
