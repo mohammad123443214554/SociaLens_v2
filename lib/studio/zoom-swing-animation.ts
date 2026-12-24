@@ -412,6 +412,7 @@ function drawPose(input: DrawInput, pose: Pose): void {
     crop.x, crop.y, crop.width, crop.height,
     -element.width / 2, -element.height / 2, element.width, element.height,
   );
+  ctx.filter = 'none'
 
   if (input.tint && input.tint.strength > 0) {
     ctx.save();
