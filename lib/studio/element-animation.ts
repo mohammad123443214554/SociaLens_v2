@@ -29,6 +29,70 @@ export const STUDIO_ELEMENT_ZOOM: TextAnimationDefinition = {
   })),
 }
 
+/** A separate element animation; the legacy Zoom Swing id is preserved. */
+export const STUDIO_ELEMENT_WHIP: TextAnimationDefinition = {
+  id: 'whip-slide',
+  name: 'Whip Slide',
+  description: 'A fast horizontal whip with mirrored image slices and directional smear.',
+  category: 'Popular',
+  mode: 'loop',
+  defaultDurationMs: 500,
+  defaultEasing: 'linear',
+  compositing: 'replace',
+  keyframes: [{ at: 0 }, { at: 1 }],
+}
+
+export const STUDIO_ELEMENT_WHIP_DEFAULTS = normalizeTextAnimationSettings({
+  animationId: STUDIO_ELEMENT_WHIP.id,
+  durationMs: STUDIO_ELEMENT_WHIP.defaultDurationMs,
+  delayMs: 0,
+  repeatCount: 1,
+  direction: 'normal',
+  easing: 'linear',
+  speed: 1,
+  intensity: 1,
+  enabled: true,
+})
+
+export function sampleStudioWhipFrame(input: {
+  settings?: Partial<TextAnimationSettings> | null
+  animateAtEnd?: boolean
+  entranceOnly?: boolean
+  timelineTimeSeconds: number
+  layerStartSeconds: number
+  layerDurationSeconds: number
+  motionBlur?: boolean
+}): WhipSample | null {
+  const normalized = normalizeTextAnimationSettings(input.settings)
+  if (!normalized.enabled || normalized.animationId !== STUDIO_ELEMENT_WHIP.id) return null
+
+  const layerStart = Math.max(0, Number.isFinite(input.layerStartSeconds) ? input.layerStartSeconds : 0)
+  const layerDuration = Math.max(0, Number.isFinite(input.layerDurationSeconds) ? input.layerDurationSeconds : 0)
+  const delay = Math.max(0, (normalized.delayMs || 0) / 1000)
+  const animationStart = layerStart + Math.min(delay, Math.max(0, layerDuration - 0.05))
+  const remainingDuration = Math.max(0.05, layerStart + layerDuration - animationStart)
+
+  if (input.timelineTimeSeconds < animationStart) {
+    return { visible: true, phase: 'hold', pose: { offsetX: 0, scaleX: 1, blur: 0 } }
+  }
+
+  const speed = Math.max(0.1, normalized.speed || 1)
+  const duration = Math.max(0.05, (normalized.durationMs || STUDIO_ELEMENT_WHIP.defaultDurationMs) / 1000 / speed)
+  return sampleWhipSlide(
+    input.timelineTimeSeconds,
+    { start: animationStart, duration: remainingDuration },
+    {
+      entranceEnabled: true,
+      exitEnabled: input.animateAtEnd === true && input.entranceOnly !== true,
+      entranceDuration: duration,
+      exitDuration: duration,
+      fps: WHIP_DEFAULTS.fps,
+      motionBlur: input.motionBlur !== false,
+      blurSamples: WHIP_DEFAULTS.blurSamples,
+    },
+  )
+}
+
 export const STUDIO_ELEMENT_ZOOM_DEFAULTS = normalizeTextAnimationSettings({
   animationId: STUDIO_ELEMENT_ZOOM.id,
   durationMs: STUDIO_ELEMENT_ZOOM.defaultDurationMs,
