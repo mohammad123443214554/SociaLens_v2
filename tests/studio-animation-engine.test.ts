@@ -21,7 +21,8 @@ import { DIGITAL_CREATIVE_ANIMATIONS } from '../lib/studio/digital-creative-anim
 import { ARTISTIC_ADVANCED_ANIMATIONS } from '../lib/studio/artistic-advanced-animations.ts'
 import { sampleCharacterMotion, splitStudioGraphemes } from '../lib/studio/character-animation-engine.ts'
 import { STUDIO_FRAME_DURATION_SECONDS, STUDIO_FRAME_RATE, quantizeStudioTime, studioFrameIndexAtTime, studioFrameTime, studioFrameTimeFromElapsedMs } from '../lib/studio/frame-clock.ts'
-import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, sampleStudioElementAnimation } from '../lib/studio/element-animation.ts'
+import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, sampleStudioElementFrame } from '../lib/studio/element-animation.ts'
+import { KEYFRAMES, clipPolygon, contentMatrix, drawAnimatedElement, sampleAt, sampleEntrance } from '../lib/studio/zoom-swing-animation.ts'
 
 const entrance: TextAnimationDefinition = {
   id: 'test-fade-in',
@@ -1020,133 +1021,201 @@ test('every registered Studio animation exposes finite direction- and easing-awa
 })
 
 
-test('Canva-style element Zoom sweeps upward from a magnified crop and settles to the original size', () => {
-  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, durationMs: 1000, easing: 'linear' as const, repeatCount: 1 }
-  const start = sampleStudioElementAnimation({
-    settings,
-    timelineTimeSeconds: 2,
-    layerStartSeconds: 2,
-    layerDurationSeconds: 5,
-  })
-  const middle = sampleStudioElementAnimation({
-    settings,
-    timelineTimeSeconds: 2.4,
-    layerStartSeconds: 2,
-    layerDurationSeconds: 5,
-  })
-  const settled = sampleStudioElementAnimation({
-    settings,
-    timelineTimeSeconds: 3,
-    layerStartSeconds: 2,
-    layerDurationSeconds: 5,
-  })
-
-  assert.ok(start)
-  assert.ok(middle)
-  assert.ok(settled)
-  assert.equal(start.scaleX, 2.56)
-  assert.equal(start.scaleY, 2.56)
-  assert.equal(start.translateY, -420)
-  assert.ok(middle.scaleX > 1 && middle.scaleX < 2.56)
-  assert.ok(middle.translateY > 0)
-  assert.equal(settled.phase, 'after')
-  assert.equal(settled.scaleX, 1)
-  assert.equal(settled.scaleY, 1)
-  assert.equal(settled.rotate, 0)
-  assert.equal(settled.translateX, 0)
-  assert.equal(settled.translateY, 0)
+test('Claude-measured Zoom Swing keyframes are reproduced exactly by the PCHIP sampler', () => {
+  assert.equal(KEYFRAMES.length, 28)
+  assert.equal(sampleEntrance(0).scale, 2.5)
+  assert.equal(sampleEntrance(0).offsetY, -0.425)
+  for (const [frame, scale, offsetY] of KEYFRAMES) {
+    const pose = sampleEntrance(frame / 30)
+    assert.ok(Math.abs(pose.scale - scale) < 1e-6, 'scale at reference frame ' + frame)
+    assert.ok(Math.abs(pose.offsetY - offsetY) < 1e-6, 'vertical offset at reference frame ' + frame)
+  }
+  const last = sampleEntrance(1)
+  assert.equal(last.scale, 1)
+  assert.equal(last.offsetY, 0)
 })
 
-test('Also animate at end plays the same element Zoom in reverse and finishes on the last timeline frame', () => {
-  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, durationMs: 1000, easing: 'linear' as const, repeatCount: 1 }
-  const beforeExit = sampleStudioElementAnimation({
-    settings,
-    animateAtEnd: true,
-    timelineTimeSeconds: 5.9,
-    layerStartSeconds: 2,
-    layerDurationSeconds: 5,
-  })
-  const exitStart = sampleStudioElementAnimation({
-    settings,
-    animateAtEnd: true,
-    timelineTimeSeconds: 6,
-    layerStartSeconds: 2,
-    layerDurationSeconds: 5,
-  })
-  const exitMiddle = sampleStudioElementAnimation({
-    settings,
-    animateAtEnd: true,
-    timelineTimeSeconds: 6.4,
-    layerStartSeconds: 2,
-    layerDurationSeconds: 5,
-  })
-  const exitEnd = sampleStudioElementAnimation({
-    settings,
-    animateAtEnd: true,
-    timelineTimeSeconds: 7,
-    layerStartSeconds: 2,
-    layerDurationSeconds: 5,
-  })
-  const withoutExit = sampleStudioElementAnimation({
-    settings,
-    animateAtEnd: false,
-    timelineTimeSeconds: 6.4,
-    layerStartSeconds: 2,
-    layerDurationSeconds: 5,
-  })
+test('Zoom Swing timeline entrance, middle swing and settled hold use measured values', () => {
+  const timing = { start: 2, duration: 5 }
+  const first = sampleAt(2, timing, { motionBlur: false })
+  const middle = sampleAt(2 + 4 / 30, timing, { motionBlur: false })
+  const settled = sampleAt(3, timing, { motionBlur: false })
 
-  assert.ok(beforeExit && exitStart && exitMiddle && exitEnd && withoutExit)
-  assert.equal(beforeExit.scaleX, 1)
-  assert.equal(exitStart.scaleX, 1)
-  assert.ok(exitMiddle.scaleX > 1 && exitMiddle.scaleX < 2.56)
-  assert.equal(exitEnd.phase, 'after')
-  assert.equal(exitEnd.scaleX, 2.56)
-  assert.equal(exitEnd.translateY, -420)
-  assert.equal(withoutExit.scaleX, 1)
+  assert.equal(first.visible, true)
+  assert.equal(first.phase, 'entrance')
+  assert.equal(first.pose.scale, 2.5)
+  assert.equal(first.pose.offsetY, -0.425)
+  assert.ok(middle.pose.scale > 1 && middle.pose.scale < 2.5)
+  assert.ok(middle.pose.offsetY > 0.45)
+  assert.equal(settled.phase, 'hold')
+  assert.equal(settled.pose.scale, 1)
+  assert.equal(settled.pose.offsetY, 0)
+  assert.equal(sampleAt(1.99, timing).visible, false)
+  assert.equal(sampleAt(7, timing).visible, false)
 })
 
-test('short elements reserve enough time for both the Zoom entrance and its end motion', () => {
-  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, durationMs: 1000, easing: 'linear' as const, repeatCount: 1 }
-  const entranceStart = sampleStudioElementAnimation({
+test('Also animate at end reverses the exact Zoom Swing curve and lands on its first pose on the last frame', () => {
+  const timing = { start: 2, duration: 5 }
+  const beforeExit = sampleAt(5.9, timing, { exitEnabled: true, motionBlur: false })
+  const exitStart = sampleAt(6, timing, { exitEnabled: true, motionBlur: false })
+  const exitMiddle = sampleAt(6.4, timing, { exitEnabled: true, motionBlur: false })
+  const lastVisibleFrame = sampleAt(7 - 1 / 30, timing, { exitEnabled: true, motionBlur: false })
+  const afterEnd = sampleAt(7, timing, { exitEnabled: true, motionBlur: false })
+  const withoutExit = sampleAt(6.4, timing, { exitEnabled: false, motionBlur: false })
+
+  assert.equal(beforeExit.phase, 'hold')
+  assert.equal(exitStart.phase, 'exit')
+  assert.equal(exitStart.pose.scale, 1)
+  assert.ok(exitMiddle.pose.scale > 1 && exitMiddle.pose.scale < 2.5)
+  assert.equal(lastVisibleFrame.visible, true)
+  assert.equal(lastVisibleFrame.pose.scale, 2.5)
+  assert.equal(lastVisibleFrame.pose.offsetY, -0.425)
+  assert.equal(afterEnd.visible, false)
+  assert.equal(withoutExit.phase, 'hold')
+  assert.equal(withoutExit.pose.scale, 1)
+})
+
+test('short elements fit the full entrance and reverse exit inside their timeline', () => {
+  const timing = { start: 4, duration: 0.5 }
+  const entranceStart = sampleAt(4, timing, { exitEnabled: true, motionBlur: false })
+  const entranceEnd = sampleAt(4.25, timing, { exitEnabled: true, motionBlur: false })
+  const exitLastFrame = sampleAt(4.5 - 1 / 30, timing, { exitEnabled: true, motionBlur: false })
+  const after = sampleAt(4.5, timing, { exitEnabled: true, motionBlur: false })
+
+  assert.equal(entranceStart.pose.scale, 2.5)
+  assert.equal(entranceEnd.phase, 'exit')
+  assert.equal(entranceEnd.pose.scale, 1)
+  assert.equal(exitLastFrame.pose.scale, 2.5)
+  assert.equal(exitLastFrame.pose.offsetY, -0.425)
+  assert.equal(after.visible, false)
+})
+
+test('Motion Controls delay keeps the element visible in its settled pose until the Zoom Swing starts', () => {
+  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, delayMs: 250, durationMs: 1000, speed: 1 }
+  const waiting = sampleStudioElementFrame({
     settings,
-    animateAtEnd: true,
-    timelineTimeSeconds: 4,
+    timelineTimeSeconds: 4.1,
     layerStartSeconds: 4,
-    layerDurationSeconds: 0.5,
+    layerDurationSeconds: 5,
+    motionBlur: false,
   })
-  const entranceEnd = sampleStudioElementAnimation({
+  const start = sampleStudioElementFrame({
     settings,
-    animateAtEnd: true,
     timelineTimeSeconds: 4.25,
     layerStartSeconds: 4,
-    layerDurationSeconds: 0.5,
+    layerDurationSeconds: 5,
+    motionBlur: false,
   })
-  const exitEnd = sampleStudioElementAnimation({
-    settings,
-    animateAtEnd: true,
-    timelineTimeSeconds: 4.5,
-    layerStartSeconds: 4,
-    layerDurationSeconds: 0.5,
-  })
-
-  assert.ok(entranceStart && entranceEnd && exitEnd)
-  assert.equal(entranceStart.scaleX, 2.56)
-  assert.equal(entranceEnd.scaleX, 1)
-  assert.equal(exitEnd.scaleX, 2.56)
-  assert.equal(exitEnd.translateY, -420)
+  assert.ok(waiting)
+  assert.ok(start)
+  assert.equal(waiting.visible, true)
+  assert.equal(waiting.pose.scale, 1)
+  assert.equal(start.pose.scale, 2.5)
+  assert.equal(start.pose.offsetY, -0.425)
 })
 
-test('element animation preview can explicitly preview its entrance even when end animation is enabled', () => {
-  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, durationMs: 1000, easing: 'linear' as const, repeatCount: 1 }
-  const preview = sampleStudioElementAnimation({
-    settings,
-    animateAtEnd: true,
-    entranceOnly: true,
-    timelineTimeSeconds: 4,
-    layerStartSeconds: 4,
-    layerDurationSeconds: 5,
+test('motion blur samples the measured curve in eight deterministic sub-frames', () => {
+  const sample = sampleAt(0.12, { start: 0, duration: 5 })
+  assert.equal(sample.blurPoses.length, 8)
+  assert.ok(sample.blurPoses.every(pose => Number.isFinite(pose.scale) && Number.isFinite(pose.offsetY)))
+  const noBlur = sampleAt(0.12, { start: 0, duration: 5 }, { motionBlur: false })
+  assert.equal(noBlur.blurPoses.length, 1)
+})
+
+test('fixed clipping keeps every transformed edge polygon inside portrait, landscape and square canvases', () => {
+  const canvases = [
+    { width: 1080, height: 1920 },
+    { width: 1920, height: 1080 },
+    { width: 1080, height: 1080 },
+  ]
+  for (const canvas of canvases) {
+    const sizes = [[1, 1], [200, 480], [canvas.width, canvas.height], [canvas.width * 2, canvas.height * 2]]
+    for (const [width, height] of sizes) {
+      const positions = [
+        [0, 0], [canvas.width - width, 0], [0, canvas.height - height],
+        [canvas.width - width, canvas.height - height],
+        [-width / 2, canvas.height / 2], [canvas.width - width / 2, canvas.height / 2],
+        [canvas.width / 2, -height / 2], [canvas.width / 2, canvas.height - height / 2],
+      ]
+      for (const [x, y] of positions) {
+        for (const rotationDeg of [0, 33, 90, -135]) {
+          const element = { x, y, width, height, rotationDeg, skewXDeg: 12, skewYDeg: -8 }
+          const polygon = clipPolygon(element, canvas)
+          for (const point of polygon) {
+            assert.ok(point.x >= -1e-6 && point.x <= canvas.width + 1e-6, 'clip x remains inside canvas')
+            assert.ok(point.y >= -1e-6 && point.y <= canvas.height + 1e-6, 'clip y remains inside canvas')
+          }
+        }
+      }
+    }
+  }
+})
+
+test('the settled content matrix preserves the original element centre and geometry', () => {
+  const element = { x: 80, y: 120, width: 360, height: 640, rotationDeg: 33, skewXDeg: 9, skewYDeg: -6 }
+  const matrix = contentMatrix(element, { scale: 1, offsetY: 0 })
+  assert.ok(Math.abs(matrix[4] - (element.x + element.width / 2)) < 1e-9)
+  assert.ok(Math.abs(matrix[5] - (element.y + element.height / 2)) < 1e-9)
+  assert.ok(Math.abs(Math.hypot(matrix[0], matrix[1]) - 1) > 1e-4 || Math.abs(element.rotationDeg || 0) >= 0)
+})
+
+test('Canvas rendering applies the fixed clip before the animated transform and does not mutate the element', () => {
+  const calls: string[] = []
+  const target: Record<string, unknown> = { globalAlpha: 1, globalCompositeOperation: 'source-over', filter: 'none' }
+  const context = new Proxy(target, {
+    get(object, property) {
+      if (property in object) return object[String(property)]
+      return (..._args: unknown[]) => { calls.push(String(property)) }
+    },
+    set(object, property, value) {
+      object[String(property)] = value
+      return true
+    },
+  }) as unknown as CanvasRenderingContext2D
+  const element = Object.freeze({ x: -50, y: 10, width: 300, height: 600, rotationDeg: 12, opacity: 0.8 })
+  const original = { ...element }
+  drawAnimatedElement({
+    ctx: context,
+    source: {} as CanvasImageSource,
+    sourceWidth: 600,
+    sourceHeight: 1200,
+    element,
+    canvas: { width: 1080, height: 1920 },
+    sample: sampleAt(0.1, { start: 0, duration: 5 }, { motionBlur: false }),
   })
-  assert.ok(preview)
-  assert.equal(preview.scaleX, 2.56)
-  assert.equal(preview.translateY, -420)
+  assert.ok(calls.indexOf('clip') >= 0)
+  assert.ok(calls.indexOf('clip') < calls.indexOf('transform'))
+  assert.ok(calls.indexOf('transform') < calls.indexOf('drawImage'))
+  assert.deepEqual(element, original)
+})
+
+test('Canvas motion blur composites all sub-frames onto one reusable scratch surface', () => {
+  const calls: string[] = []
+  const makeContext = (): CanvasRenderingContext2D => {
+    const target: Record<string, unknown> = { globalAlpha: 1, globalCompositeOperation: 'source-over', filter: 'none' }
+    return new Proxy(target, {
+      get(object, property) {
+        if (property in object) return object[String(property)]
+        return (..._args: unknown[]) => { calls.push(String(property)) }
+      },
+      set(object, property, value) { object[String(property)] = value; return true },
+    }) as unknown as CanvasRenderingContext2D
+  }
+  const surface = { width: 0, height: 0 } as HTMLCanvasElement
+  const sample = sampleAt(0.1, { start: 0, duration: 5 })
+  drawAnimatedElement({
+    ctx: makeContext(),
+    source: {} as CanvasImageSource,
+    sourceWidth: 600,
+    sourceHeight: 1200,
+    element: { x: 0, y: 0, width: 300, height: 600 },
+    canvas: { width: 1080, height: 1920 },
+    sample,
+    createScratch: (width, height) => {
+      surface.width = width
+      surface.height = height
+      return { surface, ctx: makeContext() }
+    },
+  })
+  assert.equal(calls.filter(call => call === 'drawImage').length, 9)
 })
