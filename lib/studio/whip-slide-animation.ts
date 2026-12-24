@@ -327,7 +327,7 @@ export interface WhipDrawInput<S> {
   drawOverlay?: (ctx: Ctx2D<S>, element: ElementGeometry) => void;
 }
 
-function clipTo(ctx: Ctx2D<unknown>, polygon: Point[]): void {
+function clipTo<S>(ctx: Ctx2D<S>, polygon: Point[]): void {
   ctx.beginPath();
   polygon.forEach((point, index) => {
     if (index === 0) ctx.moveTo(point.x, point.y);
@@ -337,7 +337,7 @@ function clipTo(ctx: Ctx2D<unknown>, polygon: Point[]): void {
   ctx.clip();
 }
 
-function roundedClip(ctx: Ctx2D<unknown>, width: number, height: number, radius: number): void {
+function roundedClip<S>(ctx: Ctx2D<S>, width: number, height: number, radius: number): void {
   const corner = clamp(radius, 0, Math.min(width, height) / 2);
   const left = -width / 2;
   const top = -height / 2;
