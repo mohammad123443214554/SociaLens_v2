@@ -3075,9 +3075,9 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const previewClipId = useRef<string | null>(null)
 
   useEffect(() => {
-    const active = elements.filter(item => item.kind === 'video' && playhead >= item.timelineStart && playhead < item.timelineStart + item.trimEnd-item.trimStart)
-    document.querySelectorAll<HTMLVideoElement>('[data-element-video-id]').forEach(video => { const layer = active.find(item => item.id === video.dataset.elementVideoId); if (!layer) { if (!video.paused) video.pause(); return } const target = Math.min(layer.trimEnd,layer.trimStart+playhead-layer.timelineStart); if (Math.abs(video.currentTime-target)>0.2) video.currentTime=target; if (playing && video.paused) void video.play().catch(()=>undefined); else if (!playing && !video.paused) video.pause() })
-  }, [elements, playhead, playing])
+    const active = elements.filter(item => item.kind === 'video' && ((playhead >= item.timelineStart && playhead < item.timelineStart + item.trimEnd-item.trimStart) || (isElementAnimationPreviewing && selectedElementId === item.id)))
+    document.querySelectorAll<HTMLVideoElement>('[data-element-video-id]').forEach(video => { const layer = active.find(item => item.id === video.dataset.elementVideoId); if (!layer) { if (!video.paused) video.pause(); return } const timelineNow = isElementAnimationPreviewing && selectedElementId === layer.id ? layer.timelineStart + elementAnimationPreviewTime / 1000 : playhead; const target = Math.min(layer.trimEnd,layer.trimStart+Math.max(0,timelineNow-layer.timelineStart)); if (Math.abs(video.currentTime-target)>0.2) video.currentTime=target; if (playing && !isElementAnimationPreviewing && video.paused) void video.play().catch(()=>undefined); else if ((!playing || isElementAnimationPreviewing) && !video.paused) video.pause() })
+  }, [elements, playhead, playing, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId])
 
   // Keep one mounted media element per clip so scene transitions reuse loaded media.
   useEffect(() => {
@@ -5661,7 +5661,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 })}
                 {activeTimelineClip?.kind === 'image' ? <img src={activeTimelineClip.url} alt={activeTimelineClip.name} className="absolute inset-0 h-full w-full object-contain" /> : !activeTimelineClip ? <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center"><Clapperboard className="h-10 w-10 text-violet-400/60" /><p className="text-sm font-semibold text-slate-300">{clips.length ? 'Timeline gap' : 'Your video canvas'}</p><p className="max-w-xs text-[10px] leading-4 text-slate-500">{clips.length ? 'No media clip is placed at this point in the timeline.' : 'Import a video or photo to start editing your project.'}</p>{!clips.length && <button type="button" onClick={() => videoInput.current?.click()} className="rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-4 py-2 text-[10px] font-bold"><Plus className="mr-1 inline h-3 w-3" /> Import video</button>}</div> : null}
                 </div>
-                {elements.filter(element => playhead >= element.timelineStart && playhead < element.timelineStart + element.trimEnd-element.trimStart).map(element => {
+                {elements.filter(element => (playhead >= element.timelineStart && playhead < element.timelineStart + element.trimEnd-element.trimStart) || (isElementAnimationPreviewing && selectedElementId === element.id)).map(element => {
                   const cropLeft = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
                   const cropRight = element.kind === 'image' ? Math.min(0.95 - cropLeft, Math.max(0, element.cropRight || 0)) : 0
                   const cropTop = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
