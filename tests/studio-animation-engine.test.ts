@@ -1020,8 +1020,8 @@ test('every registered Studio animation exposes finite direction- and easing-awa
 })
 
 
-test('Canva-style element Zoom starts as a close-up and smoothly settles to the original size', () => {
-  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, durationMs: 1200, easing: 'linear' as const, repeatCount: 1 }
+test('Canva-style element Zoom sweeps upward from a magnified crop and settles to the original size', () => {
+  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, durationMs: 1000, easing: 'linear' as const, repeatCount: 1 }
   const start = sampleStudioElementAnimation({
     settings,
     timelineTimeSeconds: 2,
@@ -1030,13 +1030,13 @@ test('Canva-style element Zoom starts as a close-up and smoothly settles to the 
   })
   const middle = sampleStudioElementAnimation({
     settings,
-    timelineTimeSeconds: 2.6,
+    timelineTimeSeconds: 2.4,
     layerStartSeconds: 2,
     layerDurationSeconds: 5,
   })
   const settled = sampleStudioElementAnimation({
     settings,
-    timelineTimeSeconds: 3.2,
+    timelineTimeSeconds: 3,
     layerStartSeconds: 2,
     layerDurationSeconds: 5,
   })
@@ -1044,9 +1044,10 @@ test('Canva-style element Zoom starts as a close-up and smoothly settles to the 
   assert.ok(start)
   assert.ok(middle)
   assert.ok(settled)
-  assert.equal(start.scaleX, 1.62)
-  assert.equal(start.scaleY, 1.62)
-  assert.ok(middle.scaleX > 1 && middle.scaleX < 1.62)
+  assert.equal(start.scaleX, 2.56)
+  assert.equal(start.scaleY, 2.56)
+  assert.ok(middle.scaleX > 1 && middle.scaleX < 2.56)
+  assert.ok(middle.translateY > 0)
   assert.equal(settled.phase, 'after')
   assert.equal(settled.scaleX, 1)
   assert.equal(settled.scaleY, 1)
@@ -1056,18 +1057,18 @@ test('Canva-style element Zoom starts as a close-up and smoothly settles to the 
 })
 
 test('Also animate at end plays the same element Zoom in reverse and finishes on the last timeline frame', () => {
-  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, durationMs: 1200, easing: 'linear' as const, repeatCount: 1 }
+  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, durationMs: 1000, easing: 'linear' as const, repeatCount: 1 }
   const beforeExit = sampleStudioElementAnimation({
     settings,
     animateAtEnd: true,
-    timelineTimeSeconds: 5.7,
+    timelineTimeSeconds: 5.9,
     layerStartSeconds: 2,
     layerDurationSeconds: 5,
   })
   const exitStart = sampleStudioElementAnimation({
     settings,
     animateAtEnd: true,
-    timelineTimeSeconds: 5.8,
+    timelineTimeSeconds: 6,
     layerStartSeconds: 2,
     layerDurationSeconds: 5,
   })
@@ -1096,14 +1097,14 @@ test('Also animate at end plays the same element Zoom in reverse and finishes on
   assert.ok(beforeExit && exitStart && exitMiddle && exitEnd && withoutExit)
   assert.equal(beforeExit.scaleX, 1)
   assert.equal(exitStart.scaleX, 1)
-  assert.ok(exitMiddle.scaleX > 1 && exitMiddle.scaleX < 1.62)
+  assert.ok(exitMiddle.scaleX > 1 && exitMiddle.scaleX < 2.56)
   assert.equal(exitEnd.phase, 'after')
-  assert.equal(exitEnd.scaleX, 1.62)
+  assert.equal(exitEnd.scaleX, 2.56)
   assert.equal(withoutExit.scaleX, 1)
 })
 
 test('short elements reserve enough time for both the Zoom entrance and its end motion', () => {
-  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, durationMs: 1200, easing: 'linear' as const, repeatCount: 1 }
+  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, durationMs: 1000, easing: 'linear' as const, repeatCount: 1 }
   const entranceStart = sampleStudioElementAnimation({
     settings,
     animateAtEnd: true,
@@ -1127,13 +1128,13 @@ test('short elements reserve enough time for both the Zoom entrance and its end 
   })
 
   assert.ok(entranceStart && entranceEnd && exitEnd)
-  assert.equal(entranceStart.scaleX, 1.62)
+  assert.equal(entranceStart.scaleX, 2.56)
   assert.equal(entranceEnd.scaleX, 1)
-  assert.equal(exitEnd.scaleX, 1.62)
+  assert.equal(exitEnd.scaleX, 2.56)
 })
 
 test('element animation preview can explicitly preview its entrance even when end animation is enabled', () => {
-  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, durationMs: 1200, easing: 'linear' as const, repeatCount: 1 }
+  const settings = { ...STUDIO_ELEMENT_ZOOM_DEFAULTS, durationMs: 1000, easing: 'linear' as const, repeatCount: 1 }
   const preview = sampleStudioElementAnimation({
     settings,
     animateAtEnd: true,
@@ -1143,5 +1144,5 @@ test('element animation preview can explicitly preview its entrance even when en
     layerDurationSeconds: 5,
   })
   assert.ok(preview)
-  assert.equal(preview.scaleX, 1.62)
+  assert.equal(preview.scaleX, 2.56)
 })
