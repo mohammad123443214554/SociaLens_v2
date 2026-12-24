@@ -462,8 +462,10 @@ export function drawWhipSlide<S>(input: WhipDrawInput<S>): void {
   clipTo(ctx, polygon);
 
   if (count === 1) {
+    ctx.save();
     ctx.globalAlpha *= opacity;
     drawCopies(ctx, input, 0);
+    ctx.restore();
   } else {
     const ratio = input.pixelRatio ?? 1;
     const width = Math.ceil(canvas.width * ratio);
@@ -499,14 +501,17 @@ export function drawWhipSlide<S>(input: WhipDrawInput<S>): void {
     }
     total.ctx.restore();
 
+    ctx.save();
     ctx.globalAlpha *= opacity;
     ctx.drawImage(total.surface, 0, 0, width / ratio, height / ratio);
+    ctx.restore();
   }
 
   if (input.drawOverlay) {
     const tanX = Math.tan(((element.skewXDeg ?? 0) * Math.PI) / 180);
     const tanY = Math.tan(((element.skewYDeg ?? 0) * Math.PI) / 180);
     ctx.save();
+    ctx.globalAlpha *= opacity;
     ctx.translate(element.x + element.width / 2, element.y + element.height / 2);
     ctx.rotate(((element.rotationDeg ?? 0) * Math.PI) / 180);
     ctx.transform(1, tanY, tanX, 1, 0, 0);
