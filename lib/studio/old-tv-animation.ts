@@ -252,10 +252,16 @@ export type CanvasLike = HTMLCanvasElement | OffscreenCanvas;
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 const defaultCanvas = (w: number, h: number): CanvasLike => {
+  // Studio preview/export runs on the main thread. Prefer a normal HTML canvas
+  // because WebGL2 support on OffscreenCanvas is not consistent across browsers.
+  // OffscreenCanvas remains available for worker-only environments.
+  if (typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    return c;
+  }
   if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(w, h);
-  const c = document.createElement("canvas");
-  c.width = w; c.height = h;
-  return c;
+  throw new Error("Canvas is unavailable in this environment.");
 };
 
 function roundedPath(ctx: Ctx, x: number, y: number, w: number, h: number, radius: number): void {
@@ -275,6 +281,8 @@ export interface OldTvDrawInput {
   sample: OldTvSample;
   /** Device pixels per project unit. */
   pixelRatio?: number;
+  /** Match the editor's CSS object-fit behavior for mismatched source/box ratios. */
+  fit?: "fill" | "contain";
   /** Match the selected element's adjustments before the CRT shader. */
   filter?: string;
   /** Optional colour tint for video overlays. */
@@ -407,6 +415,9 @@ export class OldTvRenderer {
     if (input.tint && (!Number.isFinite(input.tint.strength) || input.tint.strength < 0 || input.tint.strength > 1)) {
       throw new RangeError("tint.strength must be between 0 and 1");
     }
+    if (input.fit !== undefined && input.fit !== "fill" && input.fit !== "contain") {
+      throw new RangeError("fit must be fill or contain");
+    }
     if (!sample.visible) return;
 
     // 1. Element content (crop, corner radius) in its own pixel buffer. Capped at 4096.
@@ -430,7 +441,23 @@ export class OldTvRenderer {
     b.clip();
     b.imageSmoothingQuality = "high";
     b.filter = input.filter || "none";
-    b.drawImage(source, crop.x, crop.y, crop.width, crop.height, 0, 0, w, h);
+    if (input.fit === "contain") {
+      // Match the editor's <img>/<video object-fit="contain"> instead of
+      // stretching portraits or landscapes into a differently shaped element.
+      const sourceAspect = crop.width / crop.height;
+      const targetAspect = w / h;
+      let dx = 0, dy = 0, dw = w, dh = h;
+      if (sourceAspect > targetAspect) {
+        dh = w / sourceAspect;
+        dy = (h - dh) / 2;
+      } else {
+        dw = h * sourceAspect;
+        dx = (w - dw) / 2;
+      }
+      b.drawImage(source, crop.x, crop.y, crop.width, crop.height, dx, dy, dw, dh);
+    } else {
+      b.drawImage(source, crop.x, crop.y, crop.width, crop.height, 0, 0, w, h);
+    }
     b.filter = "none";
     if (input.tint && input.tint.strength > 0) {
       b.save();
