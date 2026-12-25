@@ -4329,6 +4329,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     const exportElementImages = new Map<string, HTMLImageElement>()
     const exportElementRecoloredCanvases = new Map<string, HTMLCanvasElement>()
       const exportElementAdjustedCanvases = new Map<string, HTMLCanvasElement>()
+    const exportOldTvRenderer = new OldTvRenderer()
     const elementAnimationScratchCanvases = new Map<string, HTMLCanvasElement>()
     const createElementAnimationScratch = (elementId: string, width: number, height: number) => {
       let surface = elementAnimationScratchCanvases.get(elementId)
@@ -4515,6 +4516,87 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 filter: getElementAdjustmentFilter(element.adjustments),
                 tint: element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
                 drawOverlay: drawWhipOverlay,
+              })
+            }
+            continue
+          }
+          const oldTvSample = getElementOldTvSample(element, timelineTime)
+          if (oldTvSample) {
+            if (!oldTvSample.visible) continue
+            const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
+            const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
+            const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
+            const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
+            const visibleWidth = width * (1 - left - right)
+            const visibleHeight = height * (1 - top - bottom)
+            const geometry = {
+              x: x + width * left,
+              y: y + height * top,
+              width: visibleWidth,
+              height: visibleHeight,
+              rotation: element.rotation || 0,
+              skewX: element.skewX || 0,
+              skewY: element.skewY || 0,
+              flipX: element.flipX === true,
+              flipY: element.flipY === true,
+              opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100,
+              cornerRadius: Math.max(0, Math.min(100, Number(element.cornerRadius) || 0)),
+            }
+            const drawOldTvOverlay = (overlayContext: CanvasRenderingContext2D) => {
+              drawElementStroke(overlayContext, element, -visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight)
+              if (element.kind === 'image') {
+                const outline = Math.max(0, Math.min(100, element.adjustments?.outline || 0))
+                const frame = Math.max(0, Math.min(100, element.adjustments?.frame || 0))
+                if (outline > 0 || frame > 0) {
+                  overlayContext.strokeStyle = 'rgba(255,255,255,' + (Math.max(outline, frame) / 100) + ')'
+                  overlayContext.lineWidth = Math.max(1, Math.max(outline, frame) / 12)
+                  overlayContext.strokeRect(-visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight)
+                }
+              }
+            }
+            const canvasSize = { width: canvas.width, height: canvas.height }
+            if (element.kind === 'image') {
+              const source = exportElementAdjustedCanvases.get(element.id) || exportElementRecoloredCanvases.get(element.id) || exportElementImages.get(element.id)
+              if (!source) continue
+              const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.width
+              const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.height
+              const sourceCrop = {
+                x: sourceWidth * left,
+                y: sourceHeight * top,
+                width: sourceWidth * (1 - left - right),
+                height: sourceHeight * (1 - top - bottom),
+              }
+              exportOldTvRenderer.render({
+                ctx,
+                source,
+                sourceWidth,
+                sourceHeight,
+                element: { ...geometry, crop: sourceCrop },
+                canvas: canvasSize,
+                sample: oldTvSample,
+                pixelRatio: 1,
+                filter: getElementAdjustmentFilter(element.adjustments),
+                drawOverlay: drawOldTvOverlay,
+              })
+            } else {
+              const video = exportElementVideos.get(element.id)
+              if (!video) continue
+              const target = Math.min(element.trimEnd, element.trimStart + elapsed)
+              if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
+              if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
+              if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) continue
+              exportOldTvRenderer.render({
+                ctx,
+                source: video,
+                sourceWidth: video.videoWidth,
+                sourceHeight: video.videoHeight,
+                element: geometry,
+                canvas: canvasSize,
+                sample: oldTvSample,
+                pixelRatio: 1,
+                filter: getElementAdjustmentFilter(element.adjustments),
+                tint: element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
+                drawOverlay: drawOldTvOverlay,
               })
             }
             continue
@@ -4925,6 +5007,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       if (musicElement) { musicElement.pause(); musicElement.removeAttribute('src'); musicElement.load() }
       exportVideos.forEach(video => { video.pause(); video.removeAttribute('src'); video.load() })
       exportElementVideos.forEach(video => { video.pause(); video.removeAttribute('src'); video.load() })
+      exportOldTvRenderer.dispose()
       if (audioContext) await audioContext.close().catch(() => undefined)
       exportStream?.getTracks().forEach(track => track.stop())
       exportStream = null
