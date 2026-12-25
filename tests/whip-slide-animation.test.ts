@@ -11,7 +11,7 @@ import {
   type Ctx2D,
   type ElementGeometry,
 } from '../lib/studio/whip-slide-animation.ts'
-import { STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, sampleStudioWhipFrame } from '../lib/studio/element-animation.ts'
+import { STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, getStudioElementPreviewWindow, sampleStudioWhipFrame } from '../lib/studio/element-animation.ts'
 
 test('Whip Slide reproduces every measured keyframe without interpolation drift', () => {
   for (const [frame, offset, inverseScale, blur] of WHIP_KEYFRAMES) {
@@ -43,6 +43,56 @@ test('Whip Slide timeline sampler has entrance, settled hold, and hidden phases'
   assert.deepEqual(hold.pose, { offsetX: 0, scaleX: 1, blur: 0 })
   assert.equal(sampleWhipSlide(6, timing).visible, false)
   assert.equal(sampleWhipSlide(2.2, timing, { motionBlur: false }).pose.blur, 0)
+})
+
+test('Studio Whip Slide preview parks on a visible settled frame after the entrance', () => {
+  const settings = { ...STUDIO_ELEMENT_WHIP_DEFAULTS, durationMs: 500, delayMs: 0 }
+  const preview = getStudioElementPreviewWindow(settings, 4, 3)
+
+  assert.equal(preview.durationMs, 500)
+  assert.equal(preview.settleAtSeconds, 4.5)
+
+  const settled = sampleStudioWhipFrame({
+    settings,
+    timelineTimeSeconds: preview.settleAtSeconds,
+    layerStartSeconds: 4,
+    layerDurationSeconds: 3,
+  })
+  assert.equal(settled?.visible, true)
+  assert.equal(settled?.phase, 'hold')
+  assert.deepEqual(settled?.pose, { offsetX: 0, scaleX: 1, blur: 0 })
+})
+
+test('Studio Whip Slide preview includes delay and stays inside a short element clip', () => {
+  const delayed = getStudioElementPreviewWindow({
+    ...STUDIO_ELEMENT_WHIP_DEFAULTS,
+    durationMs: 500,
+    delayMs: 500,
+  }, 4, 3)
+  assert.equal(delayed.durationMs, 1000)
+  const delayedSample = sampleStudioWhipFrame({
+    settings: { ...STUDIO_ELEMENT_WHIP_DEFAULTS, durationMs: 500, delayMs: 500 },
+    timelineTimeSeconds: delayed.settleAtSeconds,
+    layerStartSeconds: 4,
+    layerDurationSeconds: 3,
+  })
+  assert.equal(delayedSample?.visible, true)
+  assert.equal(delayedSample?.phase, 'hold')
+
+  const short = getStudioElementPreviewWindow({
+    ...STUDIO_ELEMENT_WHIP_DEFAULTS,
+    durationMs: 500,
+    delayMs: 0,
+  }, 4, 0.5)
+  assert.ok(short.settleAtSeconds >= 4)
+  assert.ok(short.settleAtSeconds < 4.5)
+  const shortSample = sampleStudioWhipFrame({
+    settings: { ...STUDIO_ELEMENT_WHIP_DEFAULTS, durationMs: 500, delayMs: 0 },
+    timelineTimeSeconds: short.settleAtSeconds,
+    layerStartSeconds: 4,
+    layerDurationSeconds: 0.5,
+  })
+  assert.equal(shortSample?.visible, true)
 })
 
 test('Whip Slide reverse exit reaches its starting pose on the last output frame', () => {
