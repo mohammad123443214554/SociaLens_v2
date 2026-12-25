@@ -11,7 +11,7 @@ import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDra
 import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationSettings } from '@/lib/studio/animation-engine'
 import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, sampleStudioElementFrame, sampleStudioWhipFrame } from '@/lib/studio/element-animation'
 import { drawAnimatedElement } from '@/lib/studio/zoom-swing-animation'
-import { drawWhipSlide } from '@/lib/studio/whip-slide-animation'
+import { drawWhipSlide, getWhipSlidePreviewPixelSize } from '@/lib/studio/whip-slide-animation'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
 import { EXIT_ANIMATIONS } from '@/lib/studio/exit-animations'
 import { BOUNCE_ELASTIC_ANIMATIONS } from '@/lib/studio/bounce-elastic-animations'
@@ -3905,8 +3905,17 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           })
           continue
         }
-        const bounds = canvas.getBoundingClientRect()
-        if (!bounds.width || !bounds.height) {
+        // The canvas stays display:none until a frame succeeds. Measure its
+        // visible parent viewport, never the hidden canvas (whose rect is 0x0).
+        const viewport = canvas.parentElement
+        const viewportBounds = viewport?.getBoundingClientRect()
+        const layerBounds = canvas.closest('[data-element-layer-id]')?.getBoundingClientRect()
+        const previewSize = getWhipSlidePreviewPixelSize(
+          viewportBounds?.width || viewport?.clientWidth || layerBounds?.width || 0,
+          viewportBounds?.height || viewport?.clientHeight || layerBounds?.height || 0,
+          window.devicePixelRatio || 1,
+        )
+        if (!previewSize) {
           canvas.style.display = 'none'
           setWhipCanvasReadyIds(current => {
             if (!current.has(element.id)) return current
@@ -3916,9 +3925,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           })
           continue
         }
-        const ratio = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
-        const width = Math.max(1, Math.round(bounds.width * ratio))
-        const height = Math.max(1, Math.round(bounds.height * ratio))
+        const { ratio, width, height } = previewSize
         if (canvas.width !== width) canvas.width = width
         if (canvas.height !== height) canvas.height = height
         const context = canvas.getContext('2d')
