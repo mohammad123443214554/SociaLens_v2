@@ -3990,6 +3990,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             sample,
             createScratch,
             pixelRatio: 1,
+            fit: 'contain',
             filter: getElementAdjustmentFilter(element.adjustments),
             tint: element.kind === 'video' && element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
           })
@@ -4575,6 +4576,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 canvas: canvasSize,
                 sample: oldTvSample,
                 pixelRatio: 1,
+                fit: 'contain',
                 filter: getElementAdjustmentFilter(element.adjustments),
                 drawOverlay: drawOldTvOverlay,
               })
@@ -4594,6 +4596,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 canvas: canvasSize,
                 sample: oldTvSample,
                 pixelRatio: 1,
+                fit: 'contain',
                 filter: getElementAdjustmentFilter(element.adjustments),
                 tint: element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
                 drawOverlay: drawOldTvOverlay,
