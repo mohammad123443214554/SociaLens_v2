@@ -6,6 +6,14 @@ import {
   OLD_TV_KEYFRAMES, sampleOldTvPose, sampleOldTv, sampleOldTvPreview,
   fromStudioSettings, isAtRest,
 } from "../lib/studio/old-tv-animation.ts";
+import {
+  STUDIO_ELEMENT_OLD_TV,
+  getStudioElementPreviewDurationMs,
+  getStudioOldTvSettings,
+  sampleStudioOldTvFrame,
+  sampleStudioOldTvPreview,
+  shouldUseOldTvCanvas,
+} from "../lib/studio/element-animation.ts";
 
 let count = 0;
 function check(ok: boolean, msg: string): void {
@@ -74,6 +82,47 @@ check(fromStudioSettings({ type: "zoom-swing" }) === null, "adapter ignores othe
 throws(() => sampleOldTv(NaN, t), "rejects NaN time");
 throws(() => sampleOldTv(1, t, { speed: 0 }), "rejects zero speed");
 throws(() => sampleOldTv(1, t, { delay: -1 }), "rejects negative delay");
+
+// SociaLens integration: persisted element settings, isolated preview and timeline exit.
+const studioSettings = {
+  animationId: STUDIO_ELEMENT_OLD_TV.id,
+  durationMs: 1000,
+  delayMs: 150,
+  speed: 1,
+  enabled: true,
+};
+const mappedSettings = getStudioOldTvSettings(studioSettings, true);
+check(mappedSettings.mode === "both", "SociaLens animate-at-end maps to Old TV reverse exit");
+near(mappedSettings.duration, 1, "SociaLens duration maps to seconds");
+near(mappedSettings.delay, 0.15, "SociaLens delay maps to seconds");
+near(mappedSettings.speed, 1, "SociaLens speed is preserved");
+check(getStudioOldTvSettings(studioSettings, false).mode === "enter", "Old TV defaults to entrance only");
+near(getStudioElementPreviewDurationMs(studioSettings, 4), 1150, "Old TV preview includes its delay");
+const studioStart = sampleStudioOldTvFrame({
+  settings: studioSettings,
+  timelineTimeSeconds: 0.15,
+  layerStartSeconds: 0,
+  layerDurationSeconds: 4,
+});
+check(studioStart?.phase === "enter" && shouldUseOldTvCanvas(studioStart), "Studio timeline enters on the CRT dot");
+const studioHold = sampleStudioOldTvFrame({
+  settings: studioSettings,
+  timelineTimeSeconds: 1.5,
+  layerStartSeconds: 0,
+  layerDurationSeconds: 4,
+});
+check(studioHold?.phase === "hold" && !shouldUseOldTvCanvas(studioHold), "Studio timeline restores the original source after entrance");
+const studioExit = sampleStudioOldTvFrame({
+  settings: studioSettings,
+  animateAtEnd: true,
+  timelineTimeSeconds: 3.8,
+  layerStartSeconds: 0,
+  layerDurationSeconds: 4,
+});
+check(studioExit?.phase === "exit" && shouldUseOldTvCanvas(studioExit), "Studio animate-at-end uses reverse CRT exit");
+const studioDemo = sampleStudioOldTvPreview(0.4, studioSettings);
+check(studioDemo.phase === "enter" && shouldUseOldTvCanvas(studioDemo), "Studio demo preview uses its own entrance clock");
+check(sampleStudioOldTvPreview(1.2, studioSettings).phase === "hold", "Studio demo preview restores original image after one entrance");
 
 // ------------------------------------------------------------------ Real canvas tests
 
