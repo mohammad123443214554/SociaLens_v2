@@ -956,6 +956,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [isElementAnimationPreviewing, setIsElementAnimationPreviewing] = useState(false)
   const [elementAnimationPreviewTime, setElementAnimationPreviewTime] = useState(0)
   const elementAnimationPreviewStart = useRef(0)
+  const elementAnimationPreviewRequest = useRef<number | null>(null)
   const whipPreviewScratchCanvases = useRef<Map<string, [HTMLCanvasElement, HTMLCanvasElement]>>(new Map())
   const [hydrated, setHydrated] = useState(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -3814,9 +3815,19 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   useEffect(() => { setIsAnimationPreviewing(false); setAnimationPreviewTime(0) }, [selectedTextId])
 
   useEffect(() => {
+    if (elementAnimationPreviewRequest.current !== null) {
+      cancelAnimationFrame(elementAnimationPreviewRequest.current)
+      elementAnimationPreviewRequest.current = null
+    }
     setIsElementAnimationPreviewing(false)
     setElementAnimationPreviewTime(0)
   }, [selectedElementId])
+
+  useEffect(() => () => {
+    if (elementAnimationPreviewRequest.current !== null) {
+      cancelAnimationFrame(elementAnimationPreviewRequest.current)
+    }
+  }, [])
 
   useEffect(() => {
     if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id].includes(selectedElement.animation?.animationId || '')) return
@@ -3935,6 +3946,21 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return () => window.cancelAnimationFrame(frame)
   }, [elements, playhead, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId])
 
+  const startSelectedElementAnimationPreview = (element: ElementLayer) => {
+    if (elementAnimationPreviewRequest.current !== null) {
+      cancelAnimationFrame(elementAnimationPreviewRequest.current)
+    }
+    setPlayhead(quantizeStudioTime(element.timelineStart))
+    setIsElementAnimationPreviewing(false)
+    setElementAnimationPreviewTime(0)
+    elementAnimationPreviewRequest.current = window.requestAnimationFrame(() => {
+      elementAnimationPreviewRequest.current = null
+      elementAnimationPreviewStart.current = performance.now()
+      setElementAnimationPreviewTime(0)
+      setIsElementAnimationPreviewing(true)
+    })
+  }
+
   const updateSelectedElementAnimationSettings = (patch: Partial<TextAnimationSettings>) => {
     if (!selectedElement) return
     const animationId = selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP.id : STUDIO_ELEMENT_ZOOM.id
@@ -3949,14 +3975,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       }),
     } : item))
     // Settings changes replay the selected motion immediately on the canvas.
-    setPlayhead(quantizeStudioTime(selectedElement.timelineStart))
-    setIsElementAnimationPreviewing(false)
-    setElementAnimationPreviewTime(0)
-    window.requestAnimationFrame(() => {
-      elementAnimationPreviewStart.current = performance.now()
-      setElementAnimationPreviewTime(0)
-      setIsElementAnimationPreviewing(true)
-    })
+    startSelectedElementAnimationPreview(selectedElement)
   }
 
   const applySelectedElementAnimation = (animationId: string) => {
@@ -3986,14 +4005,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     })
     setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animation: settings } : item))
     setActivePanel('element-animation')
-    setPlayhead(quantizeStudioTime(selectedElement.timelineStart))
-    setIsElementAnimationPreviewing(false)
-    setElementAnimationPreviewTime(0)
-    window.requestAnimationFrame(() => {
-      elementAnimationPreviewStart.current = performance.now()
-      setElementAnimationPreviewTime(0)
-      setIsElementAnimationPreviewing(true)
-    })
+    startSelectedElementAnimationPreview(selectedElement)
   }
 
   const resetSelectedElementAnimation = () => {
