@@ -10,6 +10,13 @@ import {
   type FrameSample,
 } from './zoom-swing-animation.ts'
 import { WHIP_DEFAULTS, sampleWhipSlide, type WhipSample } from './whip-slide-animation.ts'
+import {
+  fromStudioSettings,
+  sampleOldTv,
+  sampleOldTvPreview,
+  type OldTvSample,
+  type OldTvSettings,
+} from './old-tv-animation.ts'
 
 
 /** The legacy animation id is retained so previously saved Studio projects migrate safely. */
@@ -43,6 +50,31 @@ export const STUDIO_ELEMENT_WHIP: TextAnimationDefinition = {
   keyframes: [{ at: 0 }, { at: 1 }],
 }
 
+/** Canva Old TV CRT switch-on, measured from the supplied 30 fps recording. */
+export const STUDIO_ELEMENT_OLD_TV: TextAnimationDefinition = {
+  id: 'old-tv',
+  name: 'Old TV',
+  description: 'A CRT power-on effect: a tiny dot expands into a curved, colour-fringed picture and settles.',
+  category: 'Popular',
+  mode: 'loop',
+  defaultDurationMs: 1000,
+  defaultEasing: 'linear',
+  compositing: 'replace',
+  keyframes: [{ at: 0 }, { at: 1 }],
+}
+
+export const STUDIO_ELEMENT_OLD_TV_DEFAULTS = normalizeTextAnimationSettings({
+  animationId: STUDIO_ELEMENT_OLD_TV.id,
+  durationMs: STUDIO_ELEMENT_OLD_TV.defaultDurationMs,
+  delayMs: 0,
+  repeatCount: 1,
+  direction: 'normal',
+  easing: 'linear',
+  speed: 1,
+  intensity: 1,
+  enabled: true,
+})
+
 export const STUDIO_ELEMENT_WHIP_DEFAULTS = normalizeTextAnimationSettings({
   animationId: STUDIO_ELEMENT_WHIP.id,
   durationMs: STUDIO_ELEMENT_WHIP.defaultDurationMs,
@@ -64,6 +96,11 @@ export function getStudioElementPreviewDurationMs(
   layerDurationSeconds: number,
 ): number {
   const normalized = normalizeTextAnimationSettings(settings)
+  const defaultDurationMs = normalized.animationId === STUDIO_ELEMENT_OLD_TV.id
+    ? STUDIO_ELEMENT_OLD_TV.defaultDurationMs
+    : normalized.animationId === STUDIO_ELEMENT_ZOOM.id
+      ? STUDIO_ELEMENT_ZOOM.defaultDurationMs
+      : STUDIO_ELEMENT_WHIP.defaultDurationMs
   const layerDuration = Number.isFinite(layerDurationSeconds) ? Math.max(0, layerDurationSeconds) : 0
   const delaySeconds = Math.min(
     Math.max(0, (normalized.delayMs || 0) / 1000),
@@ -73,7 +110,7 @@ export function getStudioElementPreviewDurationMs(
   const speed = Math.max(0.1, normalized.speed || 1)
   const requestedCycle = Math.max(
     0.05,
-    (normalized.durationMs || STUDIO_ELEMENT_WHIP.defaultDurationMs) / 1000 / speed,
+    (normalized.durationMs || defaultDurationMs) / 1000 / speed,
   )
   return (delaySeconds + Math.min(requestedCycle, remainingDuration)) * 1000
 }
@@ -120,6 +157,66 @@ export function sampleStudioWhipFrame(input: {
       blurSamples: WHIP_DEFAULTS.blurSamples,
     },
   )
+}
+
+/**
+ * Map SociaLens' persisted element settings to Claude's measured Old TV
+ * settings. The project format remains TextAnimationSettings; no migration
+ * or per-layer data rewrite is required.
+ */
+export function getStudioOldTvSettings(
+  settings?: Partial<TextAnimationSettings> | null,
+  animateAtEnd = false,
+  entranceOnly = false,
+): OldTvSettings {
+  const normalized = normalizeTextAnimationSettings({
+    ...settings,
+    animationId: STUDIO_ELEMENT_OLD_TV.id,
+    durationMs: settings?.durationMs ?? STUDIO_ELEMENT_OLD_TV.defaultDurationMs,
+    delayMs: settings?.delayMs ?? 0,
+    speed: settings?.speed ?? 1,
+    enabled: settings?.enabled ?? true,
+  })
+  return fromStudioSettings({
+    type: 'old-tv',
+    mode: animateAtEnd && !entranceOnly ? 'both' : 'enter',
+    durationMs: normalized.durationMs ?? STUDIO_ELEMENT_OLD_TV.defaultDurationMs,
+    delayMs: normalized.delayMs ?? 0,
+    speed: normalized.speed ?? 1,
+  })!
+}
+
+/** Timeline sampler used by both the editor playback and MP4 export. */
+export function sampleStudioOldTvFrame(input: {
+  settings?: Partial<TextAnimationSettings> | null
+  animateAtEnd?: boolean
+  timelineTimeSeconds: number
+  layerStartSeconds: number
+  layerDurationSeconds: number
+}): OldTvSample | null {
+  const normalized = normalizeTextAnimationSettings(input.settings)
+  if (!normalized.enabled || normalized.animationId !== STUDIO_ELEMENT_OLD_TV.id) return null
+  const layerStart = Math.max(0, Number.isFinite(input.layerStartSeconds) ? input.layerStartSeconds : 0)
+  const layerDuration = Math.max(0, Number.isFinite(input.layerDurationSeconds) ? input.layerDurationSeconds : 0)
+  if (layerDuration <= 0) return { visible: false, phase: 'hidden', pose: null }
+  return sampleOldTv(
+    input.timelineTimeSeconds,
+    { start: layerStart, duration: layerDuration },
+    getStudioOldTvSettings(input.settings, input.animateAtEnd),
+  )
+}
+
+/** Private-clock demo preview; the project's visible playhead is not involved. */
+export function sampleStudioOldTvPreview(
+  elapsedSeconds: number,
+  settings?: Partial<TextAnimationSettings> | null,
+): OldTvSample {
+  return sampleOldTvPreview(elapsedSeconds, getStudioOldTvSettings(settings, false, true))
+}
+
+/** The CRT overlay replaces the source only while a measured pose is active. */
+export function shouldUseOldTvCanvas(sample: OldTvSample | null | undefined): boolean {
+  return Boolean(sample?.visible && sample.pose && (sample.phase === 'enter' || sample.phase === 'exit'))
 }
 
 export const STUDIO_ELEMENT_ZOOM_DEFAULTS = normalizeTextAnimationSettings({
