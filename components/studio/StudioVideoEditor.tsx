@@ -9,9 +9,10 @@ import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { StudioAIParticleLoader } from './StudioAIParticleLoader'
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName, createThreeDCustomizedAssetName, isThreeDCustomizedAssetName, createAnimeCustomizedAssetName, isAnimeCustomizedAssetName, createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName, createTextArtCustomizedAssetName, isTextArtCustomizedAssetName, createOneLineCustomizedAssetName, isOneLineCustomizedAssetName, createRealisticCustomizedAssetName, isRealisticCustomizedAssetName } from '@/lib/studio/sketch-customize'
 import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationSettings } from '@/lib/studio/animation-engine'
-import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, sampleStudioElementFrame, sampleStudioWhipFrame } from '@/lib/studio/element-animation'
+import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, STUDIO_ELEMENT_OLD_TV, STUDIO_ELEMENT_OLD_TV_DEFAULTS, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, shouldUseOldTvCanvas, sampleStudioElementFrame, sampleStudioWhipFrame, sampleStudioOldTvFrame, sampleStudioOldTvPreview } from '@/lib/studio/element-animation'
 import { drawAnimatedElement } from '@/lib/studio/zoom-swing-animation'
 import { drawWhipSlide, getWhipSlidePreviewPixelSize } from '@/lib/studio/whip-slide-animation'
+import { OldTvRenderer } from '@/lib/studio/old-tv-animation'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
 import { EXIT_ANIMATIONS } from '@/lib/studio/exit-animations'
 import { BOUNCE_ELASTIC_ANIMATIONS } from '@/lib/studio/bounce-elastic-animations'
@@ -958,7 +959,9 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const elementAnimationPreviewStart = useRef(0)
   const elementAnimationPreviewRequest = useRef<number | null>(null)
   const [whipCanvasReadyIds, setWhipCanvasReadyIds] = useState<Set<string>>(() => new Set())
+  const [oldTvCanvasReadyIds, setOldTvCanvasReadyIds] = useState<Set<string>>(() => new Set())
   const whipPreviewScratchCanvases = useRef<Map<string, [HTMLCanvasElement, HTMLCanvasElement]>>(new Map())
+  const oldTvPreviewRendererRef = useRef<OldTvRenderer | null>(null)
   const [hydrated, setHydrated] = useState(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveSequence = useRef(0)
@@ -2842,6 +2845,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     layerStartSeconds: layer.timelineStart,
     layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
   })
+  const getElementOldTvSample = (layer: ElementLayer, timelineTime: number) => sampleStudioOldTvFrame({
+    settings: layer.animation,
+    animateAtEnd: layer.animateAtEnd,
+    timelineTimeSeconds: timelineTime,
+    layerStartSeconds: layer.timelineStart,
+    layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
+  })
   const getFormattedText = (layer: TextLayer) => {
     const value = layer.uppercase ? layer.text.toLocaleUpperCase() : layer.text
     if (layer.listStyle === 'bullet') return value.split(/\n/).map(line => line ? '• ' + line : line).join('\n')
@@ -3828,10 +3838,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     if (elementAnimationPreviewRequest.current !== null) {
       cancelAnimationFrame(elementAnimationPreviewRequest.current)
     }
+    oldTvPreviewRendererRef.current?.dispose()
+    oldTvPreviewRendererRef.current = null
   }, [])
 
   useEffect(() => {
-    if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id].includes(selectedElement.animation?.animationId || '')) return
+    if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id].includes(selectedElement.animation?.animationId || '')) return
     let frame = 0
     const previewDuration = getStudioElementPreviewDurationMs(
       selectedElement.animation,
@@ -4011,6 +4023,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       next.delete(elementId)
       return next
     })
+    setOldTvCanvasReadyIds(current => {
+      if (!current.has(elementId)) return current
+      const next = new Set(current)
+      next.delete(elementId)
+      return next
+    })
     // A demo preview has its own clock. Pause project playback, but never seek
     // or advance the visible timeline playhead.
     if (playing) {
@@ -4032,8 +4050,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
 
   const updateSelectedElementAnimationSettings = (patch: Partial<TextAnimationSettings>) => {
     if (!selectedElement) return
-    const animationId = selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP.id : STUDIO_ELEMENT_ZOOM.id
-    const defaults = animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
+    const animationId = selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id
+      ? STUDIO_ELEMENT_WHIP.id
+      : selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id ? STUDIO_ELEMENT_OLD_TV.id : STUDIO_ELEMENT_ZOOM.id
+    const defaults = animationId === STUDIO_ELEMENT_WHIP.id
+      ? STUDIO_ELEMENT_WHIP_DEFAULTS
+      : animationId === STUDIO_ELEMENT_OLD_TV.id ? STUDIO_ELEMENT_OLD_TV_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
     setElements(items => items.map(item => item.id === selectedElement.id ? {
       ...item,
       animation: normalizeTextAnimationSettings({
@@ -4048,9 +4070,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
 
   const applySelectedElementAnimation = (animationId: string) => {
-    if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id].includes(animationId)) return
-    const defaults = animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
-    const definition = animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP : STUDIO_ELEMENT_ZOOM
+    if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id].includes(animationId)) return
+    const defaults = animationId === STUDIO_ELEMENT_WHIP.id
+      ? STUDIO_ELEMENT_WHIP_DEFAULTS
+      : animationId === STUDIO_ELEMENT_OLD_TV.id ? STUDIO_ELEMENT_OLD_TV_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
+    const definition = animationId === STUDIO_ELEMENT_WHIP.id
+      ? STUDIO_ELEMENT_WHIP
+      : animationId === STUDIO_ELEMENT_OLD_TV.id ? STUDIO_ELEMENT_OLD_TV : STUDIO_ELEMENT_ZOOM
     const previous = selectedElement.animation?.animationId === animationId ? selectedElement.animation : defaults
     const settings = normalizeTextAnimationSettings({
       ...defaults,
