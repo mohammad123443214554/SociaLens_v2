@@ -368,7 +368,9 @@ export class OldTvRenderer {
     const gl = this.gl!, target = this.target!;
     if (target.width !== w || target.height !== h) { target.width = w; target.height = h; }
     gl.viewport(0, 0, w, h);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.buffer!);
+    // WebGL2 accepts OffscreenCanvas as a TexImageSource at runtime; the
+    // current DOM lib overload omits OffscreenCanvas, so cast only at this API boundary.
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.buffer! as HTMLCanvasElement);
     const u = this.uniforms, m = p.matrix;
     gl.uniform2f(u.size!, w, h);
     gl.uniform2f(u.scale!, p.scaleX, p.scaleY);
