@@ -6007,10 +6007,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             {!selectedElement ? <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select an image or video element on the canvas to add an animation.</div> : <>
               {(() => {
                 const isWhipSlide = selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id
-                const definition = isWhipSlide ? STUDIO_ELEMENT_WHIP : STUDIO_ELEMENT_ZOOM
-                const defaults = isWhipSlide ? STUDIO_ELEMENT_WHIP_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
+                const isOldTv = selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
+                const definition = isWhipSlide ? STUDIO_ELEMENT_WHIP : isOldTv ? STUDIO_ELEMENT_OLD_TV : STUDIO_ELEMENT_ZOOM
+                const defaults = isWhipSlide ? STUDIO_ELEMENT_WHIP_DEFAULTS : isOldTv ? STUDIO_ELEMENT_OLD_TV_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
                 const animation = normalizeTextAnimationSettings(selectedElement.animation?.animationId === definition.id ? selectedElement.animation : defaults)
-                const hasAnimation = selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id || isWhipSlide
+                const hasAnimation = selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id || isWhipSlide || isOldTv
                 return <section className="rounded-xl border border-fuchsia-400/20 bg-gradient-to-br from-violet-500/[0.10] to-fuchsia-500/[0.07] p-3">
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div><div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-fuchsia-300" /><h3 className="text-[11px] font-bold text-white">Motion controls</h3></div><p className="mt-1 text-[8px] text-slate-500">Per element layer</p></div>
@@ -6021,15 +6022,15 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                     <label className="min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>Delay</span><span className="tabular-nums text-fuchsia-200">{(animation.delayMs! / 1000).toFixed(2)}s</span></span><input aria-label="Element animation delay" type="range" min="0" max="3000" step="50" value={animation.delayMs} onChange={event => updateSelectedElementAnimationSettings({ delayMs: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
                     <label className="min-w-0 text-[9px] text-slate-300 col-span-2"><span className="flex justify-between"><span>Speed</span><span className="tabular-nums text-fuchsia-200">{animation.speed!.toFixed(2)}x</span></span><input aria-label="Element animation speed" type="range" min="0.25" max="3" step="0.05" value={animation.speed} onChange={event => updateSelectedElementAnimationSettings({ speed: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
                   </div>
-                  <p className="mt-2 text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'The measured Whip Slide moves from right to left with a horizontal stretch, mirrored slices and directional smear.' : 'The measured Zoom Swing motion curve stays consistent. Duration and speed only change its playback timing.'}</p>
+                  <p className="mt-2 text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'The measured Whip Slide moves from right to left with a horizontal stretch, mirrored slices and directional smear.' : isOldTv ? 'The measured Old TV CRT turns on from a tiny dot, opens with curvature and RGB fringing, flashes, then returns to the original image.' : 'The measured Zoom Swing motion curve stays consistent. Duration and speed only change its playback timing.'}</p>
                   <label className="mt-2 flex items-start gap-2 rounded-lg border border-fuchsia-400/15 bg-fuchsia-500/[0.05] px-2.5 py-2 text-[9px] font-medium text-slate-200">
                     <input type="checkbox" aria-label="Also animate at end" checked={selectedElement.animateAtEnd === true} onChange={event => setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animateAtEnd: event.target.checked } : item))} className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-fuchsia-500" />
-                    <span><span className="block font-semibold text-fuchsia-100">Also animate at end</span><span className="mt-0.5 block text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'Plays the Whip Slide motion in reverse as the element leaves the timeline.' : 'Plays the same Zoom motion in reverse as the element leaves the timeline.'}</span></span>
+                    <span><span className="block font-semibold text-fuchsia-100">Also animate at end</span><span className="mt-0.5 block text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'Plays the Whip Slide motion in reverse as the element leaves the timeline.' : isOldTv ? 'Reverses the CRT switch-on as the element leaves the timeline.' : 'Plays the same Zoom motion in reverse as the element leaves the timeline.'}</span></span>
                   </label>
                 </section>
               })()}
               <section className="rounded-xl">
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     title="Preview Zoom Swing"
@@ -6060,6 +6061,24 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                         <path d="M8 18h34M15 27h42M4 36h50M20 45h38" stroke="#c084fc" strokeWidth="2.4" strokeLinecap="round" opacity=".7"/>
                         <path d="M48 12h17l-7-7m7 7-7 7M56 54h-17l7-7m-7 7 7 7" fill="none" stroke="#e879f9" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
                         <rect x="27" y="23" width="21" height="20" rx="3" fill="#c084fc" fillOpacity=".18" stroke="#e879f9" strokeWidth="1.5"/>
+                      </svg>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    title="Preview Old TV"
+                    aria-label="Preview Old TV CRT animation on canvas"
+                    aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id}
+                    onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_OLD_TV.id)}
+                    className={'group flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-xl border p-2 transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}
+                  >
+                    <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629] transition group-hover:bg-[#171d35]">
+                      <svg viewBox="0 0 76 66" aria-hidden="true" className="h-full w-full">
+                        <rect x="10" y="9" width="56" height="44" rx="5" fill="#8b5cf6" fillOpacity=".12" stroke="#c084fc" strokeWidth="1.8"/>
+                        <rect x="15" y="14" width="46" height="34" rx="2" fill="#c084fc" fillOpacity=".13" stroke="#e879f9" strokeWidth="1"/>
+                        <path d="M30 53v5m16-5v5M25 59h26" stroke="#c084fc" strokeWidth="2" strokeLinecap="round"/>
+                        <path d="M18 31h40" stroke="#e879f9" strokeWidth="2" strokeLinecap="round" opacity=".8"/>
+                        <circle cx="38" cy="31" r="2.6" fill="#fff" />
                       </svg>
                     </span>
                   </button>
@@ -6205,6 +6224,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   const cropHeight = 1 - cropTop - cropBottom
                   const selected = selectedElementId === element.id
                   const isWhipSlide = element.animation?.animationId === STUDIO_ELEMENT_WHIP.id
+                  const isOldTv = element.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
                   const elementLeft = element.x + element.width * cropLeft
                   const elementTop = element.y + element.height * cropTop
                   const elementWidth = element.width * cropWidth
@@ -6223,7 +6243,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                     : null
                   const showWhipSlideCanvas = isWhipSlide && shouldUseWhipSlideCanvas(elementWhipSample) && whipCanvasReadyIds.has(element.id)
                   const hideWhipSlideSource = isWhipSlide && playing && !elementPreviewOnly && !elementWhipSample?.visible
-                  const showWhipSlideSource = !showWhipSlideCanvas && !hideWhipSlideSource
+                  const elementOldTvSample = isOldTv && (elementPreviewOnly || playing)
+                    ? elementPreviewOnly
+                      ? sampleStudioOldTvPreview(elementAnimationPreviewTime / 1000, element.animation)
+                      : getElementOldTvSample(element, elementTimelineTime)
+                    : null
+                  const showOldTvCanvas = isOldTv && shouldUseOldTvCanvas(elementOldTvSample) && oldTvCanvasReadyIds.has(element.id)
+                  const showElementSource = !showWhipSlideCanvas && !hideWhipSlideSource && !showOldTvCanvas
                   const elementAnimationTransform = elementAnimationSample?.visible
                     ? 'translate3d(0,' + (elementAnimationSample.pose.offsetY * exportElementHeight * previewScale) + 'px,0) scale(' + elementAnimationSample.pose.scale + ')'
                     : undefined
@@ -6235,7 +6261,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                         {Math.abs(element.adjustments?.clarity || 0) > 0 && (element.adjustments?.clarity || 0) < 0 ? <feGaussianBlur in="sharpResult" stdDeviation={Math.abs(element.adjustments?.clarity || 0) / 35} result="detailResult" /> : <><feGaussianBlur in="sharpResult" stdDeviation="2.4" result="clarityBlur" /><feComposite in="sharpResult" in2="clarityBlur" operator="arithmetic" k2={1 + Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} k3={-Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} result="detailResult" /></>}
                         {(element.adjustments?.outline || 0)!==0 && <><feMorphology in="SourceAlpha" operator="dilate" radius={Math.max(1,Math.abs(element.adjustments?.outline||0)/12)} result="expandedAlpha" /><feComposite in="expandedAlpha" in2="SourceAlpha" operator="out" result="outlineMask" /><feFlood floodColor={(element.adjustments?.outline||0)>0?'#000000':'#ffffff'} result="outlineColor" /><feComposite in="outlineColor" in2="outlineMask" operator="in" result="outlinePaint" /></>}
                         {(element.adjustments?.frame || 0)>0 && <><feMorphology in="SourceAlpha" operator="erode" radius={Math.max(1,(element.adjustments?.frame||0)/12)} result="innerAlpha" /><feComposite in="SourceAlpha" in2="innerAlpha" operator="out" result="frameMask" /><feFlood floodColor="#ffffff" result="frameColor" /><feComposite in="frameColor" in2="frameMask" operator="in" result="framePaint" /></>}
-                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showWhipSlideSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' }} />{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: elementClipPath }}><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments),opacity:showWhipSlideSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showWhipSlideSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}</div></div></div>}
+                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' }} />{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: elementClipPath }}><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div>}
                     {element.strokeStyle && element.strokeStyle !== 'none' && (element.strokeWeight ?? 0) > 0 && (() => {
                       const previewCanvasWidth = canvasRef.current?.clientWidth || 0
                       const previewCanvasHeight = canvasRef.current?.clientHeight || 0
