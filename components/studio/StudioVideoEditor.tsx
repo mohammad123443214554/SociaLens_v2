@@ -4052,7 +4052,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     })
     setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animation: settings } : item))
     setActivePanel('element-animation')
-    startSelectedElementAnimationPreview(selectedElement)
+    startSelectedElementAnimationPreview()
   }
 
   const resetSelectedElementAnimation = () => {
