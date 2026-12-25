@@ -3882,6 +3882,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         const source = wrapper?.querySelector('img, video') as HTMLImageElement | HTMLVideoElement | null
         if (!source) {
           canvas.style.display = 'none'
+          setWhipCanvasReadyIds(current => {
+            if (!current.has(element.id)) return current
+            const next = new Set(current)
+            next.delete(element.id)
+            return next
+          })
           continue
         }
         const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.videoWidth
@@ -3891,11 +3897,23 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           : source.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && source.videoWidth > 0
         if (!sourceReady || !sourceWidth || !sourceHeight) {
           canvas.style.display = 'none'
+          setWhipCanvasReadyIds(current => {
+            if (!current.has(element.id)) return current
+            const next = new Set(current)
+            next.delete(element.id)
+            return next
+          })
           continue
         }
         const bounds = canvas.getBoundingClientRect()
         if (!bounds.width || !bounds.height) {
           canvas.style.display = 'none'
+          setWhipCanvasReadyIds(current => {
+            if (!current.has(element.id)) return current
+            const next = new Set(current)
+            next.delete(element.id)
+            return next
+          })
           continue
         }
         const ratio = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
@@ -3904,7 +3922,16 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         if (canvas.width !== width) canvas.width = width
         if (canvas.height !== height) canvas.height = height
         const context = canvas.getContext('2d')
-        if (!context) continue
+        if (!context) {
+          canvas.style.display = 'none'
+          setWhipCanvasReadyIds(current => {
+            if (!current.has(element.id)) return current
+            const next = new Set(current)
+            next.delete(element.id)
+            return next
+          })
+          continue
+        }
         context.setTransform(1, 0, 0, 1, 0, 0)
         context.clearRect(0, 0, width, height)
         const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
@@ -3965,7 +3992,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return () => window.cancelAnimationFrame(frame)
   }, [elements, playhead, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId, playing])
 
-  const startSelectedElementAnimationPreview = (element: ElementLayer) => {
+  const startSelectedElementAnimationPreview = () => {
     if (elementAnimationPreviewRequest.current !== null) {
       cancelAnimationFrame(elementAnimationPreviewRequest.current)
     }
@@ -4002,7 +4029,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       }),
     } : item))
     // Settings changes replay the selected motion immediately on the canvas.
-    startSelectedElementAnimationPreview(selectedElement)
+    startSelectedElementAnimationPreview()
   }
 
   const applySelectedElementAnimation = (animationId: string) => {
