@@ -4,6 +4,7 @@ import {
   WHIP_DEFAULTS,
   WHIP_KEYFRAMES,
   drawWhipSlide,
+  getWhipSlidePreviewPixelSize,
   sampleWhipEntrance,
   sampleWhipSlide,
   whipClipPolygon,
@@ -258,4 +259,21 @@ test('Whip Slide validates bad timing, invalid geometry, and aliased scratch sur
 test('Whip Slide defaults keep motion blur enabled with 16 samples', () => {
   assert.equal(WHIP_DEFAULTS.motionBlur, true)
   assert.equal(WHIP_DEFAULTS.blurSamples, 16)
+})
+
+test('Whip Slide preview sizes its hidden canvas from the visible element viewport', () => {
+  // The canvas is display:none until the first rendered frame, but its parent
+  // still has a measurable box. Sizing must use that parent viewport.
+  assert.deepEqual(getWhipSlidePreviewPixelSize(320, 180, 1), {
+    width: 320,
+    height: 180,
+    ratio: 1,
+  })
+  assert.deepEqual(getWhipSlidePreviewPixelSize(320, 180, 3), {
+    width: 640,
+    height: 360,
+    ratio: 2,
+  })
+  assert.equal(getWhipSlidePreviewPixelSize(0, 180, 1), null)
+  assert.equal(getWhipSlidePreviewPixelSize(320, Number.NaN, 1), null)
 })
