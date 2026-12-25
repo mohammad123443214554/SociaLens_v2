@@ -3992,10 +3992,18 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return () => window.cancelAnimationFrame(frame)
   }, [elements, playhead, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId, playing])
 
-  const startSelectedElementAnimationPreview = () => {
+  const startSelectedElementAnimationPreview = (elementId: string) => {
     if (elementAnimationPreviewRequest.current !== null) {
       cancelAnimationFrame(elementAnimationPreviewRequest.current)
     }
+    // A fresh canvas render is required for every preview; never trust a
+    // readiness flag left by an earlier Whip Slide canvas instance.
+    setWhipCanvasReadyIds(current => {
+      if (!current.has(elementId)) return current
+      const next = new Set(current)
+      next.delete(elementId)
+      return next
+    })
     // A demo preview has its own clock. Pause project playback, but never seek
     // or advance the visible timeline playhead.
     if (playing) {
@@ -4029,7 +4037,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       }),
     } : item))
     // Settings changes replay the selected motion immediately on the canvas.
-    startSelectedElementAnimationPreview()
+    startSelectedElementAnimationPreview(selectedElement.id)
   }
 
   const applySelectedElementAnimation = (animationId: string) => {
@@ -4052,7 +4060,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     })
     setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animation: settings } : item))
     setActivePanel('element-animation')
-    startSelectedElementAnimationPreview()
+    startSelectedElementAnimationPreview(selectedElement.id)
   }
 
   const resetSelectedElementAnimation = () => {
