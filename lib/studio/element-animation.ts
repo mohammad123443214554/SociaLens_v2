@@ -11,7 +11,6 @@ import {
 } from './zoom-swing-animation.ts'
 import { WHIP_DEFAULTS, sampleWhipSlide, type WhipSample } from './whip-slide-animation.ts'
 
-import { lastStudioFrameBeforeEnd, quantizeStudioTime } from './frame-clock.ts'
 
 /** The legacy animation id is retained so previously saved Studio projects migrate safely. */
 export const STUDIO_ELEMENT_ZOOM: TextAnimationDefinition = {
@@ -57,17 +56,14 @@ export const STUDIO_ELEMENT_WHIP_DEFAULTS = normalizeTextAnimationSettings({
 })
 
 /**
- * The element animation preview is isolated from the project playback clock.
- * When it finishes, park the project playhead on the first visible settled
- * frame instead of leaving it on Whip Slide's almost-zero-width first frame.
+ * Return the isolated demo-preview duration without changing the project clock.
+ * The requested animation is clamped to the element's remaining timeline length.
  */
-export function getStudioElementPreviewWindow(
+export function getStudioElementPreviewDurationMs(
   settings: Partial<TextAnimationSettings> | null | undefined,
-  layerStartSeconds: number,
   layerDurationSeconds: number,
-): { durationMs: number; settleAtSeconds: number } {
+): number {
   const normalized = normalizeTextAnimationSettings(settings)
-  const layerStart = Number.isFinite(layerStartSeconds) ? Math.max(0, layerStartSeconds) : 0
   const layerDuration = Number.isFinite(layerDurationSeconds) ? Math.max(0, layerDurationSeconds) : 0
   const delaySeconds = Math.min(
     Math.max(0, (normalized.delayMs || 0) / 1000),
@@ -79,16 +75,12 @@ export function getStudioElementPreviewWindow(
     0.05,
     (normalized.durationMs || STUDIO_ELEMENT_WHIP.defaultDurationMs) / 1000 / speed,
   )
-  const cycleDuration = Math.min(requestedCycle, remainingDuration)
-  const durationMs = (delaySeconds + cycleDuration) * 1000
-  const layerEnd = layerStart + layerDuration
-  const previewEnd = layerStart + durationMs / 1000
-  const lastVisibleFrame = lastStudioFrameBeforeEnd(layerEnd)
-  const settleAtSeconds = quantizeStudioTime(
-    Math.max(layerStart, Math.min(previewEnd, lastVisibleFrame)),
-  )
+  return (delaySeconds + Math.min(requestedCycle, remainingDuration)) * 1000
+}
 
-  return { durationMs, settleAtSeconds }
+/** Use the special canvas only while Whip Slide is actually moving. */
+export function shouldUseWhipSlideCanvas(sample: WhipSample | null | undefined): boolean {
+  return Boolean(sample?.visible && (sample.phase === 'entrance' || sample.phase === 'exit'))
 }
 
 export function sampleStudioWhipFrame(input: {
