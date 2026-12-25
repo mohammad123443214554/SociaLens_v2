@@ -9,7 +9,7 @@ import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { StudioAIParticleLoader } from './StudioAIParticleLoader'
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName, createThreeDCustomizedAssetName, isThreeDCustomizedAssetName, createAnimeCustomizedAssetName, isAnimeCustomizedAssetName, createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName, createTextArtCustomizedAssetName, isTextArtCustomizedAssetName, createOneLineCustomizedAssetName, isOneLineCustomizedAssetName, createRealisticCustomizedAssetName, isRealisticCustomizedAssetName } from '@/lib/studio/sketch-customize'
 import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationSettings } from '@/lib/studio/animation-engine'
-import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, getStudioElementPreviewWindow, sampleStudioElementFrame, sampleStudioWhipFrame } from '@/lib/studio/element-animation'
+import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, sampleStudioElementFrame, sampleStudioWhipFrame } from '@/lib/studio/element-animation'
 import { drawAnimatedElement } from '@/lib/studio/zoom-swing-animation'
 import { drawWhipSlide } from '@/lib/studio/whip-slide-animation'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
@@ -957,6 +957,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [elementAnimationPreviewTime, setElementAnimationPreviewTime] = useState(0)
   const elementAnimationPreviewStart = useRef(0)
   const elementAnimationPreviewRequest = useRef<number | null>(null)
+  const [whipCanvasReadyIds, setWhipCanvasReadyIds] = useState<Set<string>>(() => new Set())
   const whipPreviewScratchCanvases = useRef<Map<string, [HTMLCanvasElement, HTMLCanvasElement]>>(new Map())
   const [hydrated, setHydrated] = useState(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -3832,20 +3833,16 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   useEffect(() => {
     if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id].includes(selectedElement.animation?.animationId || '')) return
     let frame = 0
-    const previewWindow = getStudioElementPreviewWindow(
+    const previewDuration = getStudioElementPreviewDurationMs(
       selectedElement.animation,
-      selectedElement.timelineStart,
       Math.max(0, selectedElement.trimEnd - selectedElement.trimStart),
     )
-    const previewDuration = previewWindow.durationMs
     const tick = (now: number) => {
       const elapsed = Math.max(0, now - elementAnimationPreviewStart.current)
       const nextTime = elapsed >= previewDuration ? previewDuration : studioFrameTimeFromElapsedMs(elapsed) * 1000
       setElementAnimationPreviewTime(nextTime)
       if (elapsed >= previewDuration) {
-        // The first Whip Slide frame is intentionally almost collapsed. Leave
-        // the playhead at the settled frame after preview, not at clip start.
-        setPlayhead(previewWindow.settleAtSeconds)
+        // Demo preview ends without changing the user's project playhead.
         setIsElementAnimationPreviewing(false)
         return
       }
@@ -3871,21 +3868,30 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           ? element.timelineStart + elementAnimationPreviewTime / 1000
           : playhead
         const sample = getElementWhipSample(element, timelineTime, previewOnly)
-        if (!sample?.visible) {
+        if (!shouldUseWhipSlideCanvas(sample)) {
           canvas.style.display = 'none'
           continue
         }
         const wrapper = canvas.parentElement
         const source = wrapper?.querySelector('img, video') as HTMLImageElement | HTMLVideoElement | null
-        if (!source) continue
+        if (!source) {
+          canvas.style.display = 'none'
+          continue
+        }
         const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.videoWidth
         const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.videoHeight
         const sourceReady = source instanceof HTMLImageElement
           ? source.complete && source.naturalWidth > 0
           : source.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && source.videoWidth > 0
-        if (!sourceReady || !sourceWidth || !sourceHeight) continue
+        if (!sourceReady || !sourceWidth || !sourceHeight) {
+          canvas.style.display = 'none'
+          continue
+        }
         const bounds = canvas.getBoundingClientRect()
-        if (!bounds.width || !bounds.height) continue
+        if (!bounds.width || !bounds.height) {
+          canvas.style.display = 'none'
+          continue
+        }
         const ratio = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
         const width = Math.max(1, Math.round(bounds.width * ratio))
         const height = Math.max(1, Math.round(bounds.height * ratio))
@@ -3916,7 +3922,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           return { surface, ctx: scratchContext }
         }
         try {
-          canvas.style.display = 'block'
           drawWhipSlide({
             ctx: context,
             source,
@@ -3936,9 +3941,17 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             filter: getElementAdjustmentFilter(element.adjustments),
             tint: element.kind === 'video' && element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
           })
+          canvas.style.display = 'block'
+          setWhipCanvasReadyIds(current => current.has(element.id) ? current : new Set(current).add(element.id))
         } catch {
           context.clearRect(0, 0, width, height)
           canvas.style.display = 'none'
+          setWhipCanvasReadyIds(current => {
+            if (!current.has(element.id)) return current
+            const next = new Set(current)
+            next.delete(element.id)
+            return next
+          })
         }
       }
     }
@@ -3950,7 +3963,15 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     if (elementAnimationPreviewRequest.current !== null) {
       cancelAnimationFrame(elementAnimationPreviewRequest.current)
     }
-    setPlayhead(quantizeStudioTime(element.timelineStart))
+    // A demo preview has its own clock. Pause project playback, but never seek
+    // or advance the visible timeline playhead.
+    if (playing) {
+      if (playbackFrame.current !== null) cancelAnimationFrame(playbackFrame.current)
+      playbackFrame.current = null
+      previewRef.current?.pause()
+      audioRef.current?.pause()
+      setPlaying(false)
+    }
     setIsElementAnimationPreviewing(false)
     setElementAnimationPreviewTime(0)
     elementAnimationPreviewRequest.current = window.requestAnimationFrame(() => {
@@ -3980,13 +4001,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
 
   const applySelectedElementAnimation = (animationId: string) => {
     if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id].includes(animationId)) return
-    if (playing) {
-      if (playbackFrame.current !== null) cancelAnimationFrame(playbackFrame.current)
-      playbackFrame.current = null
-      previewRef.current?.pause()
-      audioRef.current?.pause()
-      setPlaying(false)
-    }
     const defaults = animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
     const definition = animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP : STUDIO_ELEMENT_ZOOM
     const previous = selectedElement.animation?.animationId === animationId ? selectedElement.animation : defaults
@@ -5984,8 +5998,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   const exportElementWidth = elementWidth / 100 * exportWidth
                   const exportElementHeight = elementHeight / 100 * exportHeight
                   const cornerRadiusPreview = Math.min(Math.max(0, Number(element.cornerRadius) || 0), Math.min(exportElementWidth, exportElementHeight) / 2) * previewScale
-                  const elementTimelineTime = isElementAnimationPreviewing && selectedElementId === element.id ? element.timelineStart + elementAnimationPreviewTime / 1000 : playhead
-                  const elementAnimationSample = getElementAnimationSample(element, elementTimelineTime, isElementAnimationPreviewing && selectedElementId === element.id)
+                  const elementPreviewOnly = isElementAnimationPreviewing && selectedElementId === element.id
+                  const elementTimelineTime = elementPreviewOnly ? element.timelineStart + elementAnimationPreviewTime / 1000 : playhead
+                  const elementAnimationSample = getElementAnimationSample(element, elementTimelineTime, elementPreviewOnly)
+                  const elementWhipSample = isWhipSlide ? getElementWhipSample(element, elementTimelineTime, elementPreviewOnly) : null
+                  const showWhipSlideCanvas = isWhipSlide && shouldUseWhipSlideCanvas(elementWhipSample) && whipCanvasReadyIds.has(element.id)
                   const elementAnimationTransform = elementAnimationSample?.visible
                     ? 'translate3d(0,' + (elementAnimationSample.pose.offsetY * exportElementHeight * previewScale) + 'px,0) scale(' + elementAnimationSample.pose.scale + ')'
                     : undefined
@@ -5997,7 +6014,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                         {Math.abs(element.adjustments?.clarity || 0) > 0 && (element.adjustments?.clarity || 0) < 0 ? <feGaussianBlur in="sharpResult" stdDeviation={Math.abs(element.adjustments?.clarity || 0) / 35} result="detailResult" /> : <><feGaussianBlur in="sharpResult" stdDeviation="2.4" result="clarityBlur" /><feComposite in="sharpResult" in2="clarityBlur" operator="arithmetic" k2={1 + Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} k3={-Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} result="detailResult" /></>}
                         {(element.adjustments?.outline || 0)!==0 && <><feMorphology in="SourceAlpha" operator="dilate" radius={Math.max(1,Math.abs(element.adjustments?.outline||0)/12)} result="expandedAlpha" /><feComposite in="expandedAlpha" in2="SourceAlpha" operator="out" result="outlineMask" /><feFlood floodColor={(element.adjustments?.outline||0)>0?'#000000':'#ffffff'} result="outlineColor" /><feComposite in="outlineColor" in2="outlineMask" operator="in" result="outlinePaint" /></>}
                         {(element.adjustments?.frame || 0)>0 && <><feMorphology in="SourceAlpha" operator="erode" radius={Math.max(1,(element.adjustments?.frame||0)/12)} result="innerAlpha" /><feComposite in="SourceAlpha" in2="innerAlpha" operator="out" result="frameMask" /><feFlood floodColor="#ffffff" result="frameColor" /><feComposite in="frameColor" in2="frameMask" operator="in" result="framePaint" /></>}
-                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: isWhipSlide ? 0 : 1, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' }} />{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: 'none' }} />}</div></div></div> : <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: elementClipPath }}><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments),opacity:isWhipSlide?0:1,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:isWhipSlide?'none':undefined,backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: 'none' }} />}</div></div></div>}
+                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showWhipSlideCanvas ? 0 : 1, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' }} />{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: elementClipPath }}><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments),opacity:showWhipSlideCanvas?0:1,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showWhipSlideCanvas?'none':undefined,backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}</div></div></div>}
                     {element.strokeStyle && element.strokeStyle !== 'none' && (element.strokeWeight ?? 0) > 0 && (() => {
                       const previewCanvasWidth = canvasRef.current?.clientWidth || 0
                       const previewCanvasHeight = canvasRef.current?.clientHeight || 0
