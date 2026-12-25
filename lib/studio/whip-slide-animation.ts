@@ -49,6 +49,28 @@ export const WHIP_DEFAULTS: Readonly<WhipConfig> = Object.freeze({
   blurSamples: 16,
 });
 
+/**
+ * Calculate the backing-store size from the visible element viewport.
+ * The animation canvas itself may be display:none until its first frame has
+ * rendered, so its own getBoundingClientRect() must not be used for sizing.
+ */
+export function getWhipSlidePreviewPixelSize(
+  viewportWidth: number,
+  viewportHeight: number,
+  devicePixelRatio = 1,
+): { width: number; height: number; ratio: number } | null {
+  if (
+    !Number.isFinite(viewportWidth) || !Number.isFinite(viewportHeight) ||
+    viewportWidth <= 0 || viewportHeight <= 0
+  ) return null;
+  const ratio = clamp(Number.isFinite(devicePixelRatio) ? devicePixelRatio : 1, 1, 2);
+  return {
+    width: Math.max(1, Math.round(viewportWidth * ratio)),
+    height: Math.max(1, Math.round(viewportHeight * ratio)),
+    ratio,
+  };
+}
+
 export interface WhipPose {
   /** Content displacement as a multiple of element width, before stretching. + = right. */
   offsetX: number;
