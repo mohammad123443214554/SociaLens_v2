@@ -4011,6 +4011,149 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return () => window.cancelAnimationFrame(frame)
   }, [elements, playhead, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId, playing])
 
+  // Old TV uses the measured WebGL2 renderer for both the private demo clock
+  // and normal project playback. It never changes the project's playhead.
+  useEffect(() => {
+    const oldTvElements = elements.filter(item => item.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id)
+    if (!oldTvElements.length) return
+    let frame = 0
+    const redraw = () => {
+      for (const element of oldTvElements) {
+        const canvas = Array.from(document.querySelectorAll<HTMLCanvasElement>('canvas[data-element-old-tv-canvas]'))
+          .find(node => node.dataset.elementOldTvCanvas === element.id)
+        if (!canvas) continue
+        const previewOnly = isElementAnimationPreviewing && selectedElementId === element.id
+        if (!previewOnly && !playing) {
+          canvas.style.display = 'none'
+          setOldTvCanvasReadyIds(current => {
+            if (!current.has(element.id)) return current
+            const next = new Set(current)
+            next.delete(element.id)
+            return next
+          })
+          continue
+        }
+        const sample = previewOnly
+          ? sampleStudioOldTvPreview(elementAnimationPreviewTime / 1000, element.animation)
+          : getElementOldTvSample(element, playhead)
+        if (!shouldUseOldTvCanvas(sample)) {
+          canvas.style.display = 'none'
+          setOldTvCanvasReadyIds(current => {
+            if (!current.has(element.id)) return current
+            const next = new Set(current)
+            next.delete(element.id)
+            return next
+          })
+          continue
+        }
+        const viewport = canvas.parentElement
+        const source = viewport?.querySelector('img, video') as HTMLImageElement | HTMLVideoElement | null
+        if (!source) {
+          canvas.style.display = 'none'
+          setOldTvCanvasReadyIds(current => {
+            if (!current.has(element.id)) return current
+            const next = new Set(current)
+            next.delete(element.id)
+            return next
+          })
+          continue
+        }
+        const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.videoWidth
+        const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.videoHeight
+        const sourceReady = source instanceof HTMLImageElement
+          ? source.complete && source.naturalWidth > 0
+          : source.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && source.videoWidth > 0
+        if (!sourceReady || !sourceWidth || !sourceHeight) {
+          canvas.style.display = 'none'
+          setOldTvCanvasReadyIds(current => {
+            if (!current.has(element.id)) return current
+            const next = new Set(current)
+            next.delete(element.id)
+            return next
+          })
+          continue
+        }
+
+        // Like Whip Slide, measure the visible parent: the overlay canvas is
+        // display:none until its first successful frame and would report 0x0.
+        const viewportBounds = viewport?.getBoundingClientRect()
+        const layerBounds = canvas.closest('[data-element-layer-id]')?.getBoundingClientRect()
+        const previewSize = getWhipSlidePreviewPixelSize(
+          viewportBounds?.width || viewport?.clientWidth || layerBounds?.width || 0,
+          viewportBounds?.height || viewport?.clientHeight || layerBounds?.height || 0,
+          window.devicePixelRatio || 1,
+        )
+        if (!previewSize) {
+          canvas.style.display = 'none'
+          continue
+        }
+        const { ratio, width, height } = previewSize
+        if (canvas.width !== width) canvas.width = width
+        if (canvas.height !== height) canvas.height = height
+        const context = canvas.getContext('2d')
+        if (!context) {
+          canvas.style.display = 'none'
+          continue
+        }
+        context.setTransform(1, 0, 0, 1, 0, 0)
+        context.clearRect(0, 0, width, height)
+
+        const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
+        const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
+        const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
+        const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
+        const crop = element.kind === 'image'
+          ? { x: sourceWidth * left, y: sourceHeight * top, width: sourceWidth * (1 - left - right), height: sourceHeight * (1 - top - bottom) }
+          : undefined
+        const previewScale = (viewportBounds?.width || viewport?.clientWidth || 0) / Math.max(1, exportWidth)
+        const exportWidthForElement = (element.width * (1 - left - right) / 100) * exportWidth
+        const exportHeightForElement = (element.height * (1 - top - bottom) / 100) * exportHeight
+        const cornerRadius = Math.min(
+          Math.max(0, Number(element.cornerRadius) || 0),
+          Math.min(exportWidthForElement, exportHeightForElement) / 2,
+        ) * previewScale * ratio
+
+        try {
+          const renderer = oldTvPreviewRendererRef.current ??= new OldTvRenderer()
+          renderer.render({
+            ctx: context,
+            source,
+            sourceWidth,
+            sourceHeight,
+            element: {
+              x: 0, y: 0, width, height,
+              flipX: element.flipX === true,
+              flipY: element.flipY === true,
+              cornerRadius,
+              opacity: 1,
+              crop,
+            },
+            canvas: { width, height },
+            sample: sample!,
+            pixelRatio: 1,
+            filter: getElementAdjustmentFilter(element.adjustments),
+            tint: element.kind === 'video' && element.color
+              ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) }
+              : undefined,
+          })
+          canvas.style.display = 'block'
+          setOldTvCanvasReadyIds(current => current.has(element.id) ? current : new Set(current).add(element.id))
+        } catch {
+          context.clearRect(0, 0, width, height)
+          canvas.style.display = 'none'
+          setOldTvCanvasReadyIds(current => {
+            if (!current.has(element.id)) return current
+            const next = new Set(current)
+            next.delete(element.id)
+            return next
+          })
+        }
+      }
+    }
+    frame = window.requestAnimationFrame(redraw)
+    return () => window.cancelAnimationFrame(frame)
+  }, [elements, playhead, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId, playing])
+
   const startSelectedElementAnimationPreview = (elementId: string) => {
     if (elementAnimationPreviewRequest.current !== null) {
       cancelAnimationFrame(elementAnimationPreviewRequest.current)
