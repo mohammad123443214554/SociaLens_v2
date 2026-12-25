@@ -11,7 +11,7 @@ import {
   type Ctx2D,
   type ElementGeometry,
 } from '../lib/studio/whip-slide-animation.ts'
-import { STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, getStudioElementPreviewWindow, sampleStudioWhipFrame } from '../lib/studio/element-animation.ts'
+import { STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, sampleStudioWhipFrame } from '../lib/studio/element-animation.ts'
 
 test('Whip Slide reproduces every measured keyframe without interpolation drift', () => {
   for (const [frame, offset, inverseScale, blur] of WHIP_KEYFRAMES) {
@@ -45,51 +45,76 @@ test('Whip Slide timeline sampler has entrance, settled hold, and hidden phases'
   assert.equal(sampleWhipSlide(2.2, timing, { motionBlur: false }).pose.blur, 0)
 })
 
-test('Studio Whip Slide preview parks on a visible settled frame after the entrance', () => {
+test('Studio Whip Slide demo duration is independent of the project timeline', () => {
   const settings = { ...STUDIO_ELEMENT_WHIP_DEFAULTS, durationMs: 500, delayMs: 0 }
-  const preview = getStudioElementPreviewWindow(settings, 4, 3)
+  assert.equal(getStudioElementPreviewDurationMs(settings, 3), 500)
 
-  assert.equal(preview.durationMs, 500)
-  assert.equal(preview.settleAtSeconds, 4.5)
-
-  const settled = sampleStudioWhipFrame({
+  const entrance = sampleStudioWhipFrame({
     settings,
-    timelineTimeSeconds: preview.settleAtSeconds,
+    timelineTimeSeconds: 4,
     layerStartSeconds: 4,
     layerDurationSeconds: 3,
   })
-  assert.equal(settled?.visible, true)
+  const settled = sampleStudioWhipFrame({
+    settings,
+    timelineTimeSeconds: 4.5,
+    layerStartSeconds: 4,
+    layerDurationSeconds: 3,
+  })
+  assert.equal(entrance?.phase, 'entrance')
+  assert.equal(shouldUseWhipSlideCanvas(entrance), true)
   assert.equal(settled?.phase, 'hold')
+  assert.equal(shouldUseWhipSlideCanvas(settled), false)
   assert.deepEqual(settled?.pose, { offsetX: 0, scaleX: 1, blur: 0 })
 })
 
-test('Studio Whip Slide preview includes delay and stays inside a short element clip', () => {
-  const delayed = getStudioElementPreviewWindow({
+test('Studio Whip Slide returns to the original image for hold and out-of-track frames', () => {
+  const settings = { ...STUDIO_ELEMENT_WHIP_DEFAULTS, durationMs: 500, delayMs: 0 }
+  const hold = sampleStudioWhipFrame({
+    settings,
+    timelineTimeSeconds: 2.5,
+    layerStartSeconds: 2,
+    layerDurationSeconds: 3,
+  })
+  const outside = sampleStudioWhipFrame({
+    settings,
+    timelineTimeSeconds: 5,
+    layerStartSeconds: 2,
+    layerDurationSeconds: 3,
+  })
+  assert.equal(hold?.phase, 'hold')
+  assert.equal(shouldUseWhipSlideCanvas(hold), false)
+  assert.equal(outside?.visible, false)
+  assert.equal(shouldUseWhipSlideCanvas(outside), false)
+  assert.equal(shouldUseWhipSlideCanvas(null), false)
+})
+
+test('Studio Whip Slide demo duration honours delay and clamps to a short element clip', () => {
+  const delayedSettings = {
     ...STUDIO_ELEMENT_WHIP_DEFAULTS,
     durationMs: 500,
     delayMs: 500,
-  }, 4, 3)
-  assert.equal(delayed.durationMs, 1000)
+  }
+  assert.equal(getStudioElementPreviewDurationMs(delayedSettings, 3), 1000)
   const delayedSample = sampleStudioWhipFrame({
-    settings: { ...STUDIO_ELEMENT_WHIP_DEFAULTS, durationMs: 500, delayMs: 500 },
-    timelineTimeSeconds: delayed.settleAtSeconds,
-    layerStartSeconds: 4,
+    settings: delayedSettings,
+    timelineTimeSeconds: 2.2,
+    layerStartSeconds: 2,
     layerDurationSeconds: 3,
   })
   assert.equal(delayedSample?.visible, true)
   assert.equal(delayedSample?.phase, 'hold')
 
-  const short = getStudioElementPreviewWindow({
+  const shortSettings = {
     ...STUDIO_ELEMENT_WHIP_DEFAULTS,
     durationMs: 500,
     delayMs: 0,
-  }, 4, 0.5)
-  assert.ok(short.settleAtSeconds >= 4)
-  assert.ok(short.settleAtSeconds < 4.5)
+  }
+  assert.equal(getStudioElementPreviewDurationMs(shortSettings, 0.5), 500)
   const shortSample = sampleStudioWhipFrame({
-    settings: { ...STUDIO_ELEMENT_WHIP_DEFAULTS, durationMs: 500, delayMs: 0 },
-    timelineTimeSeconds: short.settleAtSeconds,
-    layerStartSeconds: 4,
+    settings: shortSettings,
+    timelineTimeSeconds: 0.49,
+    layerStartSeconds: 0,
     layerDurationSeconds: 0.5,
   })
   assert.equal(shortSample?.visible, true)
