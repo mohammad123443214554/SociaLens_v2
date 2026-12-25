@@ -9,7 +9,7 @@ import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { StudioAIParticleLoader } from './StudioAIParticleLoader'
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName, createThreeDCustomizedAssetName, isThreeDCustomizedAssetName, createAnimeCustomizedAssetName, isAnimeCustomizedAssetName, createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName, createTextArtCustomizedAssetName, isTextArtCustomizedAssetName, createOneLineCustomizedAssetName, isOneLineCustomizedAssetName, createRealisticCustomizedAssetName, isRealisticCustomizedAssetName } from '@/lib/studio/sketch-customize'
 import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationSettings } from '@/lib/studio/animation-engine'
-import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, sampleStudioElementFrame, sampleStudioWhipFrame } from '@/lib/studio/element-animation'
+import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, getStudioElementPreviewWindow, sampleStudioElementFrame, sampleStudioWhipFrame } from '@/lib/studio/element-animation'
 import { drawAnimatedElement } from '@/lib/studio/zoom-swing-animation'
 import { drawWhipSlide } from '@/lib/studio/whip-slide-animation'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
@@ -3821,14 +3821,20 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   useEffect(() => {
     if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id].includes(selectedElement.animation?.animationId || '')) return
     let frame = 0
-    const settings = normalizeTextAnimationSettings(selectedElement.animation)
-    const cycleDuration = settings.durationMs! / 1000 / Math.max(0.1, settings.speed!)
-    const previewDuration = settings.delayMs! / 1000 + cycleDuration
+    const previewWindow = getStudioElementPreviewWindow(
+      selectedElement.animation,
+      selectedElement.timelineStart,
+      Math.max(0, selectedElement.trimEnd - selectedElement.trimStart),
+    )
+    const previewDuration = previewWindow.durationMs
     const tick = (now: number) => {
       const elapsed = Math.max(0, now - elementAnimationPreviewStart.current)
       const nextTime = elapsed >= previewDuration ? previewDuration : studioFrameTimeFromElapsedMs(elapsed) * 1000
       setElementAnimationPreviewTime(nextTime)
       if (elapsed >= previewDuration) {
+        // The first Whip Slide frame is intentionally almost collapsed. Leave
+        // the playhead at the settled frame after preview, not at clip start.
+        setPlayhead(previewWindow.settleAtSeconds)
         setIsElementAnimationPreviewing(false)
         return
       }
@@ -3836,7 +3842,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [isElementAnimationPreviewing, selectedElement?.id, selectedElement?.animation?.animationId, selectedElement?.animation?.durationMs, selectedElement?.animation?.delayMs, selectedElement?.animation?.speed, selectedElement?.animation?.repeatCount])
+  }, [isElementAnimationPreviewing, selectedElement?.id, selectedElement?.timelineStart, selectedElement?.trimStart, selectedElement?.trimEnd, selectedElement?.animation?.animationId, selectedElement?.animation?.durationMs, selectedElement?.animation?.delayMs, selectedElement?.animation?.speed, selectedElement?.animation?.repeatCount])
 
   // Whip Slide preview uses the same deterministic sampler and canvas renderer as export.
   // The source image/video remains mounted and decoded underneath this canvas.
@@ -3931,8 +3937,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
 
   const updateSelectedElementAnimationSettings = (patch: Partial<TextAnimationSettings>) => {
     if (!selectedElement) return
-    setIsElementAnimationPreviewing(false)
-    setElementAnimationPreviewTime(0)
     const animationId = selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP.id : STUDIO_ELEMENT_ZOOM.id
     const defaults = animationId === STUDIO_ELEMENT_WHIP.id ? STUDIO_ELEMENT_WHIP_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
     setElements(items => items.map(item => item.id === selectedElement.id ? {
@@ -3944,6 +3948,15 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         enabled: true,
       }),
     } : item))
+    // Settings changes replay the selected motion immediately on the canvas.
+    setPlayhead(quantizeStudioTime(selectedElement.timelineStart))
+    setIsElementAnimationPreviewing(false)
+    setElementAnimationPreviewTime(0)
+    window.requestAnimationFrame(() => {
+      elementAnimationPreviewStart.current = performance.now()
+      setElementAnimationPreviewTime(0)
+      setIsElementAnimationPreviewing(true)
+    })
   }
 
   const applySelectedElementAnimation = (animationId: string) => {
