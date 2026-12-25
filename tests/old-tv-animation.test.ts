@@ -152,7 +152,7 @@ if (!chromium) {
     function draw(sample, el = element, o = {}) {
       const c = make(o.w || 220, o.h || 300), x = c.getContext('2d', { willReadFrequently: true });
       (o.renderer || R).render({ ctx: x, source: o.source || art, sourceWidth: 200, sourceHeight: 400,
-        element: el, canvas: o.project || { width: c.width, height: c.height }, sample });
+        element: el, canvas: o.project || { width: c.width, height: c.height }, sample, fit: o.fit });
       return x.getImageData(0, 0, c.width, c.height).data;
     }
     const inked = d => { let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8) n++; return n; };
@@ -183,6 +183,11 @@ if (!chromium) {
     out.push(['flip', px(rest, 75, 140)[0] > 150 && px(draw(at(3), { ...element, flipX: true }), 75, 140)[2] > 150]);
     const cropped = draw(at(3), { ...element, crop: { x: 100, y: 60, width: 60, height: 280 } });
     out.push(['crop', px(cropped, 55, 140)[2] > 150 && px(cropped, 55, 140)[0] < 90]);
+    const contained = draw(at(3), { x: 0, y: 0, width: 200, height: 200 }, {
+      w: 200, h: 200, project: { width: 200, height: 200 }, fit: 'contain',
+    });
+    const alphaAt = (d, x, y, stride = 200) => d[(y * stride + x) * 4 + 3];
+    out.push(['contain preserves image aspect ratio', alphaAt(contained, 25, 100) === 0 && alphaAt(contained, 100, 100) > 200]);
     const full = make(200, 400); full.getContext('2d').fillRect(0, 0, 200, 400);
     out.push(['corner radius', px(draw(at(3), { ...element, cornerRadius: 30 }, { source: full }), 51, 41)[3] === 0]);
     out.push(['opacity', Math.abs(px(draw(at(3), { ...element, opacity: 0.5 }), 75, 140)[3] - 128) <= 2]);
