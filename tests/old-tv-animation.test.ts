@@ -2,6 +2,7 @@
 // Pixel tests need Playwright with Chromium (set NODE_PATH for a global install).
 import { readFileSync } from "node:fs";
 import { createRequire, stripTypeScriptTypes } from "node:module";
+import { createServer } from "node:http";
 import {
   OLD_TV_KEYFRAMES, sampleOldTvPose, sampleOldTv, sampleOldTvPreview,
   fromStudioSettings, isAtRest,
@@ -124,6 +125,13 @@ const studioDemo = sampleStudioOldTvPreview(0.4, studioSettings);
 check(studioDemo.phase === "enter" && shouldUseOldTvCanvas(studioDemo), "Studio demo preview uses its own entrance clock");
 check(sampleStudioOldTvPreview(1.2, studioSettings).phase === "hold", "Studio demo preview restores original image after one entrance");
 
+// ------------------------------------------------------------------ Editor wiring regressions
+const editor = readFileSync(new URL("../components/studio/StudioVideoEditor.tsx", import.meta.url), "utf8");
+check(/<img crossOrigin="anonymous"[^\n]*src=\{renderedSrc\}/.test(editor), "element photos load in CORS mode");
+check(/<video crossOrigin="anonymous"[^\n]*data-element-video-id/.test(editor), "element videos load in CORS mode");
+check(editor.includes('console.error("Old TV preview failed"'), "preview errors are reported");
+check(editor.split('if (status === "unavailable") throw').length === 3, "preview and export reject a skipped effect");
+
 // ------------------------------------------------------------------ Real canvas tests
 
 const chromium = (() => {
@@ -198,11 +206,43 @@ if (!chromium) {
     const noGl = new OldTvRenderer((w, h) => { const c = make(w, h), g = c.getContext.bind(c);
       c.getContext = (k, o) => k === 'webgl2' ? null : g(k, o); return c; });
     out.push(['no WebGL falls back to original', diff(draw(at(0.6), element, { renderer: noGl }), rest) <= 3]);
+    const boxed = draw(at(0.6), { x: 0, y: 0, width: 200, height: 200 }, { w: 200, h: 200, project: { width: 200, height: 200 }, fit: "contain" });
+    const tight = draw(at(0.6), { x: 50, y: 0, width: 100, height: 200 }, { w: 200, h: 200, project: { width: 100, height: 200 } });
+    out.push(["effect follows picture, not letterbox", diff(boxed, tight) <= 1]);
+    const status = (r, t) => r.render({ ctx: make(220, 300).getContext("2d"), source: art, sourceWidth: 200, sourceHeight: 400, element, canvas: { width: 220, height: 300 }, sample: at(t) });
+    out.push(["render status", status(R, 0.5) === "animated" && status(R, 3) === "static" && status(noGl, 0.5) === "unavailable"]);
     out.push(['element unchanged', JSON.stringify(element) === before]);
     R.dispose();
     out.push(['rebuilds after dispose', diff(draw(at(3)), rest) === 0 && inked(draw(at(0.6))) > 0]);
     return out;
   })()`);
+  // Cross-origin media test, analogous to signed storage URLs.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const serve = () => new Promise<ReturnType<typeof createServer>>((resolve) => {
+    const server = createServer((req, res) => {
+      const isImage = req.url!.startsWith("/a.png");
+      res.writeHead(200, { "content-type": isImage ? "image/png" : "text/html", "access-control-allow-origin": "*" });
+      res.end(isImage ? png : "<html></html>");
+    });
+    server.listen(0, "127.0.0.1", () => resolve(server));
+  });
+  const [site, storage] = [await serve(), await serve()];
+  const port = (server: typeof site) => (server.address() as { port: number }).port;
+  await page.goto(`http://127.0.0.1:${port(site)}/`);
+  await page.addScriptTag({ content: code });
+  results.push(...(await page.evaluate(`(async () => {
+    const render = async (cors) => {
+      const image = new Image(); if (cors) image.crossOrigin = "anonymous";
+      image.src = "http://127.0.0.1:${port(storage)}/a.png?" + cors; await image.decode();
+      const c = document.createElement("canvas"); c.width = c.height = 20;
+      try { return new OldTvRenderer().render({ ctx: c.getContext("2d"), source: image, sourceWidth: 1, sourceHeight: 1,
+        element: { x: 0, y: 0, width: 20, height: 20 }, canvas: { width: 20, height: 20 }, sample: sampleOldTvPreview(0.6) }); }
+      catch (error) { return error.name; }
+    };
+    return [["cross-origin without CORS rejected", await render(false) === "SecurityError"],
+      ["cross-origin with CORS animates", await render(true) === "animated"]];
+  })()`) as Array<[string, boolean]>));
+  site.close(); storage.close();
   await browser.close();
   for (const [name, ok] of results) check(ok, name);
   console.log(`All ${count} checks passed, including ${results.length} Chromium pixel checks.`);
