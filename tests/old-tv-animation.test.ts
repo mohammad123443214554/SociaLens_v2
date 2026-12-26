@@ -130,7 +130,15 @@ const editor = readFileSync(new URL("../components/studio/StudioVideoEditor.tsx"
 check(/<img crossOrigin="anonymous"[^\n]*src=\{renderedSrc\}/.test(editor), "element photos load in CORS mode");
 check(/<video crossOrigin="anonymous"[^\n]*data-element-video-id/.test(editor), "element videos load in CORS mode");
 check(editor.includes('console.error("Old TV preview failed"'), "preview errors are reported");
-check(editor.split('if (status === "unavailable") throw').length === 4, "preview and export reject a skipped effect");
+const oldTvPreviewStart = editor.indexOf("// Old TV uses the measured WebGL2 renderer");
+const oldTvPreviewEnd = editor.indexOf("// Prism Wave uses the measured WebGL2 renderer", oldTvPreviewStart);
+const oldTvPreviewSource = editor.slice(oldTvPreviewStart, oldTvPreviewEnd);
+check(oldTvPreviewSource.includes('status === "unavailable"'), "Old TV preview rejects an unavailable renderer");
+
+const oldTvExportStart = editor.indexOf('const oldTvSample = getElementOldTvSample(element, timelineTime)');
+const oldTvExportEnd = editor.indexOf('const animationSample = getElementAnimationSample(element, timelineTime)', oldTvExportStart);
+const oldTvExportSource = editor.slice(oldTvExportStart, oldTvExportEnd);
+check((oldTvExportSource.match(/status === "unavailable"/g) || []).length === 2, "Old TV image and video exports reject unavailable renderer");
 
 // ------------------------------------------------------------------ Real canvas tests
 
