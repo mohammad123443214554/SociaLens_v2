@@ -576,7 +576,8 @@ function StudioRecoloredImage({ src, replacements, alt, className, style }: { sr
     image.src = src
     return () => { active = false }
   }, [src, replacements])
-  return <img src={renderedSrc} alt={alt} draggable={false} className={className} style={style} />
+  // WebGL requires CORS-enabled pixels; retry normally if storage denies CORS.
+  return <img crossOrigin="anonymous" onError={event => { const node = event.currentTarget; if (node.hasAttribute("crossorigin")) { node.removeAttribute("crossorigin"); node.src = renderedSrc } }} src={renderedSrc} alt={alt} draggable={false} className={className} style={style} />
 }
 
 async function loadObjectEraserImageElement(src: string): Promise<HTMLImageElement> {
@@ -962,6 +963,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [oldTvCanvasReadyIds, setOldTvCanvasReadyIds] = useState<Set<string>>(() => new Set())
   const whipPreviewScratchCanvases = useRef<Map<string, [HTMLCanvasElement, HTMLCanvasElement]>>(new Map())
   const oldTvPreviewRendererRef = useRef<OldTvRenderer | null>(null)
+  const [oldTvPreviewError, setOldTvPreviewError] = useState<string | null>(null)
   const [hydrated, setHydrated] = useState(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveSequence = useRef(0)
@@ -4076,13 +4078,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
 
         // Like Whip Slide, measure the visible parent: the overlay canvas is
         // display:none until its first successful frame and would report 0x0.
-        const viewportBounds = viewport?.getBoundingClientRect()
-        const layerBounds = canvas.closest('[data-element-layer-id]')?.getBoundingClientRect()
-        const previewSize = getWhipSlidePreviewPixelSize(
-          viewportBounds?.width || viewport?.clientWidth || layerBounds?.width || 0,
-          viewportBounds?.height || viewport?.clientHeight || layerBounds?.height || 0,
-          window.devicePixelRatio || 1,
-        )
+        // Use untransformed layout dimensions; the bounding rect includes rotation.
+        const layoutWidth = viewport?.clientWidth || 0
+        const layoutHeight = viewport?.clientHeight || 0
+        const previewSize = getWhipSlidePreviewPixelSize(layoutWidth, layoutHeight, window.devicePixelRatio || 1)
         if (!previewSize) {
           canvas.style.display = 'none'
           continue
@@ -4105,7 +4104,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         const crop = element.kind === 'image'
           ? { x: sourceWidth * left, y: sourceHeight * top, width: sourceWidth * (1 - left - right), height: sourceHeight * (1 - top - bottom) }
           : undefined
-        const previewScale = (viewportBounds?.width || viewport?.clientWidth || 0) / Math.max(1, exportWidth)
+        const previewScale = layoutWidth / Math.max(1, exportWidth)
         const exportWidthForElement = (element.width * (1 - left - right) / 100) * exportWidth
         const exportHeightForElement = (element.height * (1 - top - bottom) / 100) * exportHeight
         const cornerRadius = Math.min(
@@ -4115,7 +4114,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
 
         try {
           const renderer = oldTvPreviewRendererRef.current ??= new OldTvRenderer()
-          renderer.render({
+          const status = renderer.render({
             ctx: context,
             source,
             sourceWidth,
@@ -4137,9 +4136,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) }
               : undefined,
           })
-          canvas.style.display = 'block'
+          if (status === "unavailable") throw new Error("WebGL2 is not available in this browser.")
+          setOldTvPreviewError(null)
+          canvas.style.display = "block"
           setOldTvCanvasReadyIds(current => current.has(element.id) ? current : new Set(current).add(element.id))
-        } catch {
+        } catch (cause) {
+          console.error("Old TV preview failed", cause)
+          setOldTvPreviewError(cause instanceof Error ? cause.message : "Unknown rendering error")
           context.clearRect(0, 0, width, height)
           canvas.style.display = 'none'
           setOldTvCanvasReadyIds(current => {
@@ -4567,7 +4570,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 width: sourceWidth * (1 - left - right),
                 height: sourceHeight * (1 - top - bottom),
               }
-              exportOldTvRenderer.render({
+              const status = exportOldTvRenderer.render({
                 ctx,
                 source,
                 sourceWidth,
@@ -4580,6 +4583,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 filter: getElementAdjustmentFilter(element.adjustments),
                 drawOverlay: drawOldTvOverlay,
               })
+              if (status === "unavailable") throw new Error("Old TV needs WebGL2, which this browser could not provide.")
             } else {
               const video = exportElementVideos.get(element.id)
               if (!video) continue
@@ -4587,7 +4591,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
               if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
               if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) continue
-              exportOldTvRenderer.render({
+              const status = exportOldTvRenderer.render({
                 ctx,
                 source: video,
                 sourceWidth: video.videoWidth,
@@ -4601,6 +4605,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 tint: element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
                 drawOverlay: drawOldTvOverlay,
               })
+              if (status === "unavailable") throw new Error("Old TV needs WebGL2, which this browser could not provide.")
             }
             continue
           }
@@ -6108,7 +6113,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                     <label className="min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>Delay</span><span className="tabular-nums text-fuchsia-200">{(animation.delayMs! / 1000).toFixed(2)}s</span></span><input aria-label="Element animation delay" type="range" min="0" max="3000" step="50" value={animation.delayMs} onChange={event => updateSelectedElementAnimationSettings({ delayMs: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
                     <label className="min-w-0 text-[9px] text-slate-300 col-span-2"><span className="flex justify-between"><span>Speed</span><span className="tabular-nums text-fuchsia-200">{animation.speed!.toFixed(2)}x</span></span><input aria-label="Element animation speed" type="range" min="0.25" max="3" step="0.05" value={animation.speed} onChange={event => updateSelectedElementAnimationSettings({ speed: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
                   </div>
-                  <p className="mt-2 text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'The measured Whip Slide moves from right to left with a horizontal stretch, mirrored slices and directional smear.' : isOldTv ? 'The measured Old TV CRT turns on from a tiny dot, opens with curvature and RGB fringing, flashes, then returns to the original image.' : 'The measured Zoom Swing motion curve stays consistent. Duration and speed only change its playback timing.'}</p>
+                  <p className="mt-2 text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'The measured Whip Slide moves from right to left with a horizontal stretch, mirrored slices and directional smear.' : isOldTv ? 'The measured Old TV CRT turns on from a tiny dot, opens with curvature and RGB fringing, flashes, then returns to the original image.' : 'The measured Zoom Swing motion curve stays consistent. Duration and speed only change its playback timing.'}</p>{isOldTv && oldTvPreviewError && <p role="alert" className="mt-2 text-[9px] leading-4 text-rose-300">Old TV could not render: {oldTvPreviewError}</p>}
                   <label className="mt-2 flex items-start gap-2 rounded-lg border border-fuchsia-400/15 bg-fuchsia-500/[0.05] px-2.5 py-2 text-[9px] font-medium text-slate-200">
                     <input type="checkbox" aria-label="Also animate at end" checked={selectedElement.animateAtEnd === true} onChange={event => setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animateAtEnd: event.target.checked } : item))} className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-fuchsia-500" />
                     <span><span className="block font-semibold text-fuchsia-100">Also animate at end</span><span className="mt-0.5 block text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'Plays the Whip Slide motion in reverse as the element leaves the timeline.' : isOldTv ? 'Reverses the CRT switch-on as the element leaves the timeline.' : 'Plays the same Zoom motion in reverse as the element leaves the timeline.'}</span></span>
@@ -6347,7 +6352,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                         {Math.abs(element.adjustments?.clarity || 0) > 0 && (element.adjustments?.clarity || 0) < 0 ? <feGaussianBlur in="sharpResult" stdDeviation={Math.abs(element.adjustments?.clarity || 0) / 35} result="detailResult" /> : <><feGaussianBlur in="sharpResult" stdDeviation="2.4" result="clarityBlur" /><feComposite in="sharpResult" in2="clarityBlur" operator="arithmetic" k2={1 + Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} k3={-Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} result="detailResult" /></>}
                         {(element.adjustments?.outline || 0)!==0 && <><feMorphology in="SourceAlpha" operator="dilate" radius={Math.max(1,Math.abs(element.adjustments?.outline||0)/12)} result="expandedAlpha" /><feComposite in="expandedAlpha" in2="SourceAlpha" operator="out" result="outlineMask" /><feFlood floodColor={(element.adjustments?.outline||0)>0?'#000000':'#ffffff'} result="outlineColor" /><feComposite in="outlineColor" in2="outlineMask" operator="in" result="outlinePaint" /></>}
                         {(element.adjustments?.frame || 0)>0 && <><feMorphology in="SourceAlpha" operator="erode" radius={Math.max(1,(element.adjustments?.frame||0)/12)} result="innerAlpha" /><feComposite in="SourceAlpha" in2="innerAlpha" operator="out" result="frameMask" /><feFlood floodColor="#ffffff" result="frameColor" /><feComposite in="frameColor" in2="frameMask" operator="in" result="framePaint" /></>}
-                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' }} />{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: elementClipPath }}><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div>}
+                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' }} />{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: elementClipPath }}><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video crossOrigin="anonymous" onError={event => { const node = event.currentTarget; if (node.hasAttribute("crossorigin")) { node.removeAttribute("crossorigin"); node.load() } }} src={element.url} data-element-video-id={element.id> playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div>}
                     {element.strokeStyle && element.strokeStyle !== 'none' && (element.strokeWeight ?? 0) > 0 && (() => {
                       const previewCanvasWidth = canvasRef.current?.clientWidth || 0
                       const previewCanvasHeight = canvasRef.current?.clientHeight || 0
