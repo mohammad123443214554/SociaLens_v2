@@ -130,7 +130,7 @@ const editor = readFileSync(new URL("../components/studio/StudioVideoEditor.tsx"
 check(/<img crossOrigin="anonymous"[^\n]*src=\{renderedSrc\}/.test(editor), "element photos load in CORS mode");
 check(/<video crossOrigin="anonymous"[^\n]*data-element-video-id/.test(editor), "element videos load in CORS mode");
 check(editor.includes('console.error("Old TV preview failed"'), "preview errors are reported");
-check(editor.split('if (status === "unavailable") throw').length === 3, "preview and export reject a skipped effect");
+check(editor.split('if (status === "unavailable") throw').length === 4, "preview and export reject a skipped effect");
 
 // ------------------------------------------------------------------ Real canvas tests
 
