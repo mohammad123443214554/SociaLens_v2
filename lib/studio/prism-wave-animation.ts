@@ -129,7 +129,7 @@ export type PrismWaveCanvas = HTMLCanvasElement | OffscreenCanvas;
 type PrismWaveContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export type PrismWaveRenderStatus = "hidden" | "static" | "animated" | "unavailable";
 export interface PrismWaveDrawInput {
-  ctx: PrismWaveContext;
+  ctx: CanvasRenderingContext2D;
   source: CanvasImageSource;
   sourceWidth: number;
   sourceHeight: number;
@@ -140,7 +140,7 @@ export interface PrismWaveDrawInput {
   fit?: "fill" | "contain";
   filter?: string;
   tint?: { color: string; strength: number };
-  drawOverlay?: (ctx: PrismWaveContext, element: PrismWaveElement) => void;
+  drawOverlay?: (ctx: CanvasRenderingContext2D, element: PrismWaveElement) => void;
 }
 
 const VERTEX_SHADER = `#version 300 es
