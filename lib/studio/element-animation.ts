@@ -10,6 +10,7 @@ import {
   type FrameSample,
 } from './zoom-swing-animation.ts'
 import { WHIP_DEFAULTS, sampleWhipSlide, type WhipSample } from './whip-slide-animation.ts'
+import { PRISM_WAVE_DEFAULTS, samplePrismWave, samplePrismWavePreview, type PrismWaveSample } from './prism-wave-animation.ts'
 import {
   fromStudioSettings,
   sampleOldTv,
@@ -49,6 +50,31 @@ export const STUDIO_ELEMENT_WHIP: TextAnimationDefinition = {
   compositing: 'replace',
   keyframes: [{ at: 0 }, { at: 1 }],
 }
+
+/** Original chromatic wave transition, implemented as a deterministic GPU shader. */
+export const STUDIO_ELEMENT_PRISM_WAVE: TextAnimationDefinition = {
+  id: 'prism-wave',
+  name: 'Prism Wave',
+  description: 'A diagonal chromatic wave that bends the image and separates its colours as it sweeps across.',
+  category: 'Popular',
+  mode: 'loop',
+  defaultDurationMs: 700,
+  defaultEasing: 'linear',
+  compositing: 'replace',
+  keyframes: [{ at: 0 }, { at: 1 }],
+}
+
+export const STUDIO_ELEMENT_PRISM_WAVE_DEFAULTS = normalizeTextAnimationSettings({
+  animationId: STUDIO_ELEMENT_PRISM_WAVE.id,
+  durationMs: STUDIO_ELEMENT_PRISM_WAVE.defaultDurationMs,
+  delayMs: 0,
+  repeatCount: 1,
+  direction: 'normal',
+  easing: 'linear',
+  speed: 1,
+  intensity: 1,
+  enabled: true,
+})
 
 /** Canva Old TV CRT switch-on, measured from the supplied 30 fps recording. */
 export const STUDIO_ELEMENT_OLD_TV: TextAnimationDefinition = {
@@ -96,9 +122,11 @@ export function getStudioElementPreviewDurationMs(
   layerDurationSeconds: number,
 ): number {
   const normalized = normalizeTextAnimationSettings(settings)
-  const defaultDurationMs = normalized.animationId === STUDIO_ELEMENT_OLD_TV.id
-    ? STUDIO_ELEMENT_OLD_TV.defaultDurationMs
-    : normalized.animationId === STUDIO_ELEMENT_ZOOM.id
+  const defaultDurationMs = normalized.animationId === STUDIO_ELEMENT_PRISM_WAVE.id
+    ? STUDIO_ELEMENT_PRISM_WAVE.defaultDurationMs
+    : normalized.animationId === STUDIO_ELEMENT_OLD_TV.id
+      ? STUDIO_ELEMENT_OLD_TV.defaultDurationMs
+      : normalized.animationId === STUDIO_ELEMENT_ZOOM.id
       ? STUDIO_ELEMENT_ZOOM.defaultDurationMs
       : STUDIO_ELEMENT_WHIP.defaultDurationMs
   const layerDuration = Number.isFinite(layerDurationSeconds) ? Math.max(0, layerDurationSeconds) : 0
@@ -217,6 +245,62 @@ export function sampleStudioOldTvPreview(
 /** The CRT overlay replaces the source only while a measured pose is active. */
 export function shouldUseOldTvCanvas(sample: OldTvSample | null | undefined): boolean {
   return Boolean(sample?.visible && sample.pose && (sample.phase === 'enter' || sample.phase === 'exit'))
+}
+
+/** Timeline sampler shared by the editor preview, playback and export. */
+export function sampleStudioPrismWaveFrame(input: {
+  settings?: Partial<TextAnimationSettings> | null
+  animateAtEnd?: boolean
+  entranceOnly?: boolean
+  timelineTimeSeconds: number
+  layerStartSeconds: number
+  layerDurationSeconds: number
+}): PrismWaveSample | null {
+  const normalized = normalizeTextAnimationSettings(input.settings)
+  if (!normalized.enabled || normalized.animationId !== STUDIO_ELEMENT_PRISM_WAVE.id) return null
+  const layerStart = Math.max(0, Number.isFinite(input.layerStartSeconds) ? input.layerStartSeconds : 0)
+  const layerDuration = Math.max(0, Number.isFinite(input.layerDurationSeconds) ? input.layerDurationSeconds : 0)
+  if (layerDuration <= 0) return { visible: false, phase: 'hidden', progress: null }
+  return samplePrismWave(
+    input.timelineTimeSeconds,
+    { start: layerStart, duration: layerDuration },
+    {
+      mode: input.animateAtEnd === true && input.entranceOnly !== true ? 'both' : 'enter',
+      duration: (normalized.durationMs ?? STUDIO_ELEMENT_PRISM_WAVE.defaultDurationMs) / 1000,
+      delay: (normalized.delayMs ?? 0) / 1000,
+      speed: normalized.speed ?? 1,
+      intensity: normalized.intensity ?? 1,
+      fps: 30,
+    },
+  )
+}
+
+/** Private-clock demo preview always plays just the entrance. */
+export function sampleStudioPrismWavePreview(
+  elapsedSeconds: number,
+  settings?: Partial<TextAnimationSettings> | null,
+): PrismWaveSample {
+  const normalized = normalizeTextAnimationSettings({
+    ...settings,
+    animationId: STUDIO_ELEMENT_PRISM_WAVE.id,
+    durationMs: settings?.durationMs ?? STUDIO_ELEMENT_PRISM_WAVE.defaultDurationMs,
+    delayMs: settings?.delayMs ?? 0,
+    speed: settings?.speed ?? 1,
+    intensity: settings?.intensity ?? 1,
+    enabled: true,
+  })
+  return samplePrismWavePreview(elapsedSeconds, {
+    duration: (normalized.durationMs ?? STUDIO_ELEMENT_PRISM_WAVE.defaultDurationMs) / 1000,
+    delay: (normalized.delayMs ?? 0) / 1000,
+    speed: normalized.speed ?? 1,
+    intensity: normalized.intensity ?? 1,
+    fps: 30,
+  })
+}
+
+/** The dedicated GPU canvas is only needed while the wave is crossing the image. */
+export function shouldUsePrismWaveCanvas(sample: PrismWaveSample | null | undefined): boolean {
+  return Boolean(sample?.visible && sample.progress !== null && (sample.phase === 'enter' || sample.phase === 'exit'))
 }
 
 export const STUDIO_ELEMENT_ZOOM_DEFAULTS = normalizeTextAnimationSettings({
