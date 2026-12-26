@@ -291,6 +291,9 @@ export interface OldTvDrawInput {
   drawOverlay?: (ctx: Ctx, element: OldTvElement) => void;
 }
 
+/** Reports what a render call actually produced. */
+export type OldTvRenderStatus = "hidden" | "static" | "animated" | "unavailable";
+
 /** Reuse one instance per preview or export pipeline. */
 export class OldTvRenderer {
   private readonly createCanvas: (w: number, h: number) => CanvasLike;
@@ -392,8 +395,8 @@ export class OldTvRenderer {
     return gl.isContextLost() ? null : target;
   }
 
-  /** Draws one frame. If WebGL is unavailable, the original element is drawn instead. */
-  render(input: OldTvDrawInput): void {
+  /** Draws one frame and reports when WebGL could not render the effect. */
+  render(input: OldTvDrawInput): OldTvRenderStatus {
     const { ctx, source, element: el, canvas, sample } = input;
     const ratio = input.pixelRatio ?? 1;
     positive(el.width, "element.width");
@@ -418,15 +421,9 @@ export class OldTvRenderer {
     if (input.fit !== undefined && input.fit !== "fill" && input.fit !== "contain") {
       throw new RangeError("fit must be fill or contain");
     }
-    if (!sample.visible) return;
+    if (!sample.visible) return "hidden";
 
-    // 1. Element content (crop, corner radius) in its own pixel buffer. Capped at 4096.
-    const k = Math.min(ratio, 4096 / Math.max(el.width, el.height));
-    const w = Math.max(1, Math.round(el.width * k)), h = Math.max(1, Math.round(el.height * k));
-    this.buffer ??= this.createCanvas(w, h);
-    if (this.buffer.width !== w || this.buffer.height !== h) { this.buffer.width = w; this.buffer.height = h; }
-    const b = this.buffer.getContext("2d") as Ctx | null;
-    if (!b) throw new Error("2D canvas unavailable");
+    // 1. Render only the picture's visible rectangle, not the full letterboxed box.
     const crop = el.crop ?? { x: 0, y: 0, width: input.sourceWidth, height: input.sourceHeight };
     finite(crop.x, "crop.x");
     finite(crop.y, "crop.y");
@@ -435,29 +432,25 @@ export class OldTvRenderer {
     if (crop.x < 0 || crop.y < 0 || crop.x + crop.width > input.sourceWidth + 1e-6 || crop.y + crop.height > input.sourceHeight + 1e-6) {
       throw new RangeError("crop must fit inside the source dimensions");
     }
+    let pw = el.width, ph = el.height;
+    if (input.fit === "contain") {
+      const aspect = crop.width / crop.height;
+      if (aspect > el.width / el.height) ph = el.width / aspect;
+      else pw = el.height * aspect;
+    }
+    const k = Math.min(ratio, 4096 / Math.max(el.width, el.height));
+    const w = Math.max(1, Math.round(pw * k)), h = Math.max(1, Math.round(ph * k));
+    this.buffer ??= this.createCanvas(w, h);
+    if (this.buffer.width !== w || this.buffer.height !== h) { this.buffer.width = w; this.buffer.height = h; }
+    const b = this.buffer.getContext("2d") as Ctx | null;
+    if (!b) throw new Error("2D canvas unavailable");
     b.clearRect(0, 0, w, h);
     b.save();
-    roundedPath(b, 0, 0, w, h, ((el.cornerRadius ?? 0) * w) / el.width);
+    roundedPath(b, ((pw - el.width) / 2) * k, ((ph - el.height) / 2) * k, el.width * k, el.height * k, (el.cornerRadius ?? 0) * k);
     b.clip();
     b.imageSmoothingQuality = "high";
     b.filter = input.filter || "none";
-    if (input.fit === "contain") {
-      // Match the editor's <img>/<video object-fit="contain"> instead of
-      // stretching portraits or landscapes into a differently shaped element.
-      const sourceAspect = crop.width / crop.height;
-      const targetAspect = w / h;
-      let dx = 0, dy = 0, dw = w, dh = h;
-      if (sourceAspect > targetAspect) {
-        dh = w / sourceAspect;
-        dy = (h - dh) / 2;
-      } else {
-        dw = h * sourceAspect;
-        dx = (w - dw) / 2;
-      }
-      b.drawImage(source, crop.x, crop.y, crop.width, crop.height, dx, dy, dw, dh);
-    } else {
-      b.drawImage(source, crop.x, crop.y, crop.width, crop.height, 0, 0, w, h);
-    }
+    b.drawImage(source, crop.x, crop.y, crop.width, crop.height, 0, 0, w, h);
     b.filter = "none";
     if (input.tint && input.tint.strength > 0) {
       b.save();
@@ -470,7 +463,9 @@ export class OldTvRenderer {
     b.restore();
 
     // 2. Effect (skipped when the element is at rest).
-    const image: CanvasLike = (sample.pose && !isAtRest(sample.pose) && this.applyEffect(w, h, sample.pose)) || this.buffer;
+    const wanted = sample.pose && !isAtRest(sample.pose) ? sample.pose : null
+    const effect = wanted ? this.applyEffect(w, h, wanted) : null
+    const image: CanvasLike = effect ?? this.buffer;
 
     // 3. Composite, clipped to the canvas and the element's own box.
     ctx.save();
@@ -485,8 +480,9 @@ export class OldTvRenderer {
     roundedPath(ctx, -el.width / 2, -el.height / 2, el.width, el.height, el.cornerRadius ?? 0);
     ctx.clip();
     ctx.globalAlpha *= Math.min(1, Math.max(0, el.opacity ?? 1));
-    ctx.drawImage(image, -el.width / 2, -el.height / 2, el.width, el.height);
+    ctx.drawImage(image, -pw / 2, -ph / 2, pw, ph);
     input.drawOverlay?.(ctx, el);
     ctx.restore();
+    return wanted ? (effect ? "animated" : "unavailable") : "static";
   }
 }
