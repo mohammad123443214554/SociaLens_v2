@@ -1,8 +1,8 @@
 /**
  * Prism Wave — a deterministic, expanding chromatic ripple transition for Studio elements.
  *
- * The effect sweeps a diagonal wave across an image/video, bending its pixels
- * and separating the RGB channels around the moving wavefront. Sampling is
+ * A turbulent chromatic ripple expands through an image/video, bending its pixels
+ * and separating RGB channels along the moving wavefront. Sampling is
  * driven only by absolute timeline time, so the same renderer serves preview,
  * playback and the recorded video export.
  */
