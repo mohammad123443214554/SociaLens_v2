@@ -281,7 +281,7 @@ const FRAGMENT_SHADER = [
   "  float horizontalEdgeGuard = smoothstep(0.0, 0.10, localUv.x)",
   "                           * smoothstep(0.0, 0.10, 1.0 - localUv.x);",
   "",
-  "  vec2 radial = vec2(p.x / max(aspect, 0.0001), p.y);
+  "  vec2 radial = vec2(p.x / max(aspect, 0.0001), p.y);",
   "  float radialLength = length(radial);",
   "  vec2 direction = radialLength > 0.0001 ? radial / radialLength : vec2(0.0, -1.0);",
   "  vec2 tangent = vec2(-direction.y, direction.x);",
