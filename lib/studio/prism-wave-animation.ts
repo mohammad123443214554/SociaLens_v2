@@ -468,7 +468,7 @@ export class PrismWaveRenderer {
       gl.RGBA,
       gl.RGBA,
       gl.UNSIGNED_BYTE,
-      this.buffer! as TexImageSource,
+      this.buffer! as HTMLCanvasElement,
     );
     gl.uniform4f(
       this.uniforms.imageBounds!,
