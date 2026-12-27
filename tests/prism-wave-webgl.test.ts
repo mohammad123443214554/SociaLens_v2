@@ -100,6 +100,17 @@ test("Prism Wave WebGL2 shader compiles and preserves full-frame pixels", async 
       gl.uniform4f(bounds, 0, 0, 1, 1);
       gl.uniform1f(intensity, 1);
 
+      // WebGL readPixels rows are bottom-up; Canvas/source test bytes are top-down.
+      // Compare in the same orientation to distinguish real shader changes from row order.
+      const toReadbackOrder = (pixels: Uint8Array, width: number, height: number) => {
+        const ordered = new Uint8Array(pixels.length);
+        const rowBytes = width * 4;
+        for (let y = 0; y < height; y++) {
+          const sourceStart = (height - 1 - y) * rowBytes;
+          ordered.set(pixels.subarray(sourceStart, sourceStart + rowBytes), y * rowBytes);
+        }
+        return ordered;
+      };
       const maxDiff = (a: Uint8Array, b: Uint8Array) => {
         let result = 0;
         for (let i = 0; i < a.length; i++) result = Math.max(result, Math.abs(a[i]! - b[i]!));
@@ -145,17 +156,18 @@ test("Prism Wave WebGL2 shader compiles and preserves full-frame pixels", async 
           gl.readPixels(0, 0, width!, height!, gl.RGBA, gl.UNSIGNED_BYTE, output);
           return output;
         };
+        const expectedReadback = toReadbackOrder(sourcePixels, width!, height!);
         const start = render(0);
         const middle = render(0.5);
         const end = render(1);
         let alphaMismatch = 0;
-        for (let i = 3; i < sourcePixels.length; i += 4) {
-          if (sourcePixels[i] !== middle[i]) alphaMismatch++;
+        for (let i = 3; i < expectedReadback.length; i += 4) {
+          if (expectedReadback[i] !== middle[i]) alphaMismatch++;
         }
         summaries.push({
           width: width!, height: height!,
-          changed: changedPixels(sourcePixels, middle),
-          endpointDiff: Math.max(maxDiff(sourcePixels, start), maxDiff(sourcePixels, end)),
+          changed: changedPixels(expectedReadback, middle),
+          endpointDiff: Math.max(maxDiff(expectedReadback, start), maxDiff(expectedReadback, end)),
           alphaMismatch,
         });
       }
@@ -163,6 +175,7 @@ test("Prism Wave WebGL2 shader compiles and preserves full-frame pixels", async 
       return { summaries, error, version: gl.getParameter(gl.VERSION) };
     }, { vertexSource, fragmentSource });
 
+    console.log("Prism Wave WebGL2 pixel measurements:", JSON.stringify(result));
     if (result.error !== 0) throw new Error("WebGL reported error " + result.error);
     for (const item of result.summaries) {
       if (item.changed < 100) throw new Error(`Wave was not visible at ${item.width}x${item.height}: ${item.changed} changed pixels`);
