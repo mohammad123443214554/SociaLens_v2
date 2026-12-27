@@ -86,6 +86,12 @@ check(editor.includes('if (status === "unavailable") throw new Error("Prism Wave
 const renderer = readFileSync(new URL("../lib/studio/prism-wave-animation.ts", import.meta.url), "utf8");
 check(renderer.includes("gl.TRIANGLE_STRIP, 0, 4"), "renderer uses an explicit full-screen quad");
 check(renderer.includes("textureSize(image, 0)"), "shader calculates texel-safe UV margins");
+
+check(renderer.includes("float noiseLarge = fbm(") && renderer.includes("float noiseSmall = fbm("), "shader uses layered moving FBM turbulence");
+check(renderer.includes("float waveFront = mix(-0.035, 1.075, easedProgress)"), "wavefront expands through the full source");
+check(renderer.includes("float innerRidge") && renderer.includes("float outerRidge"), "wave contains layered companion ridges");
+check(renderer.includes("float dodge = clamp(waveBand * 0.48"), "wave uses a controlled glow-dodge crest");
+check(renderer.includes("uniform sampler2D image;") && !renderer.includes("u_texB"), "effect keeps the original single image instead of dissolving between images");
 check(renderer.includes("ctx.drawImage(image, -element.width / 2, -element.height / 2, element.width, element.height)"), "shader output composites at the full element size");
 check(renderer.includes("boundsMin + redLocal * boundsSize") && renderer.includes("boundsMin + blueLocal * boundsSize"), "RGB split is bounded to the original picture");
 console.log("Prism Wave: " + count + " checks passed.");
