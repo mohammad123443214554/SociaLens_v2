@@ -239,8 +239,8 @@ const FRAGMENT_SHADER = [
   "  vec2 boundsMin = imageBounds.xy;",
   "  vec2 boundsSize = imageBounds.zw;",
   "  vec2 localUv = clamp((uv - boundsMin) / boundsSize, vec2(0.0), vec2(1.0));",
-  "  vec2 contentPixels = max(boundsSize * vec2(textureSize(image, 0)), vec2(1.0));
-  vec2 halfTexel = 0.5 / contentPixels;",
+  "  vec2 contentPixels = max(boundsSize * vec2(textureSize(image, 0)), vec2(1.0));",
+  "  vec2 halfTexel = 0.5 / contentPixels;",
   "  vec2 safeMin = halfTexel;",
   "  vec2 safeMax = vec2(1.0) - halfTexel;",
   "",
