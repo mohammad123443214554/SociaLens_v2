@@ -91,6 +91,8 @@ check(renderer.includes("float noiseLarge = fbm(") && renderer.includes("float n
 check(renderer.includes("float waveFront = mix(-0.035, 1.075, easedProgress)"), "wavefront expands through the full source");
 check(renderer.includes("float innerRidge") && renderer.includes("float outerRidge"), "wave contains layered companion ridges");
 check(renderer.includes("float dodge = clamp(waveBand * 0.48"), "wave uses a controlled glow-dodge crest");
+check(renderer.includes("horizontalEdgeGuard = smoothstep(0.0, 0.10, localUv.x)") && renderer.includes("1.0 - localUv.x"), "left and right edges get a smooth protection zone");
+check(renderer.includes(") * horizontalEdgeGuard;") && renderer.includes("color = mix(original.rgb, color, horizontalEdgeGuard)"), "displacement, chroma and colour fade back to the original at both sides");
 check(renderer.includes("uniform sampler2D image;") && !renderer.includes("u_texB"), "effect keeps the original single image instead of dissolving between images");
 check(renderer.includes("ctx.drawImage(image, -element.width / 2, -element.height / 2, element.width, element.height)"), "shader output composites at the full element size");
 check(renderer.includes("boundsMin + redLocal * boundsSize") && renderer.includes("boundsMin + blueLocal * boundsSize"), "RGB split is bounded to the original picture");
