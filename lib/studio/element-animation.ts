@@ -55,7 +55,7 @@ export const STUDIO_ELEMENT_WHIP: TextAnimationDefinition = {
 export const STUDIO_ELEMENT_PRISM_WAVE: TextAnimationDefinition = {
   id: 'prism-wave',
   name: 'Prism Wave',
-  description: 'A diagonal chromatic wave that bends the image and separates its colours as it sweeps across.',
+  description: 'A curved, multi-ripple chromatic wave sweeps across the full picture with bounded RGB fringing and a luminous colour crest.',
   category: 'Popular',
   mode: 'loop',
   defaultDurationMs: 700,

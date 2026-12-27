@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import {
-  PRISM_WAVE_DEFAULTS, samplePrismWave, samplePrismWavePreview,
+  PRISM_WAVE_DEFAULTS, getPrismWaveFitRect, samplePrismWave, samplePrismWavePreview,
 } from "../lib/studio/prism-wave-animation.ts";
 import {
   STUDIO_ELEMENT_PRISM_WAVE, getStudioElementPreviewDurationMs,
@@ -18,7 +18,27 @@ function near(a: number, b: number, message: string, epsilon = 1e-6): void {
 
 check(STUDIO_ELEMENT_PRISM_WAVE.id === "prism-wave", "stable animation id");
 check(STUDIO_ELEMENT_PRISM_WAVE.name === "Prism Wave", "user-facing name");
+
 check(PRISM_WAVE_DEFAULTS.duration === 0.7, "reference 0.7 second duration");
+
+// Geometry regression: all source aspect ratios stay inside a full-size
+// element frame. The output canvas must never shrink to the picture rectangle.
+const portraitFit = getPrismWaveFitRect(400, 400, 900, 1600, "contain");
+near(portraitFit.x, 87.5, "portrait content is centered horizontally");
+near(portraitFit.y, 0, "portrait content touches top and bottom");
+near(portraitFit.width, 225, "portrait source keeps its aspect ratio");
+near(portraitFit.height, 400, "portrait source fills frame height");
+const landscapeFit = getPrismWaveFitRect(600, 900, 1600, 900, "contain");
+near(landscapeFit.x, 0, "landscape content touches left and right");
+near(landscapeFit.y, 281.25, "landscape content is centered vertically");
+near(landscapeFit.width, 600, "landscape width is preserved");
+near(landscapeFit.height, 337.5, "landscape aspect ratio is preserved");
+const squareFit = getPrismWaveFitRect(500, 300, 1000, 1000, "contain");
+near(squareFit.x, 100, "square source gets symmetric horizontal margins");
+near(squareFit.y, 0, "square source fills height");
+const fillFit = getPrismWaveFitRect(600, 400, 900, 1600, "fill");
+check(fillFit.x === 0 && fillFit.y === 0 && fillFit.width === 600 && fillFit.height === 400, "fill uses the complete element frame");
+
 
 const timing = { start: 2, duration: 5 };
 const entering = samplePrismWave(2, timing);
@@ -61,5 +81,11 @@ const editor = readFileSync(new URL("../components/studio/StudioVideoEditor.tsx"
 check(editor.includes("new PrismWaveRenderer()"), "dedicated preview and export renderers are connected");
 check(editor.includes('data-element-prism-wave-canvas'), "image/video overlay canvas is mounted");
 check(editor.includes("exportPrismWaveRenderer.render"), "MP4 export renders the shader effect");
+check(editor.includes("data-element-prism-wave-canvas"), "preview mounts a full-element canvas");
 check(editor.includes('if (status === "unavailable") throw new Error("Prism Wave'), "export rejects a skipped effect");
+const renderer = readFileSync(new URL("../lib/studio/prism-wave-animation.ts", import.meta.url), "utf8");
+check(renderer.includes("gl.TRIANGLE_STRIP, 0, 4"), "renderer uses an explicit full-screen quad");
+check(renderer.includes("textureSize(image, 0)"), "shader calculates texel-safe UV margins");
+check(renderer.includes("ctx.drawImage(image, -element.width / 2, -element.height / 2, element.width, element.height)"), "shader output composites at the full element size");
+check(renderer.includes("boundsMin + redLocal * boundsSize") && renderer.includes("boundsMin + blueLocal * boundsSize"), "RGB split is bounded to the original picture");
 console.log("Prism Wave: " + count + " checks passed.");

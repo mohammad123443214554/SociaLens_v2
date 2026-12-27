@@ -116,6 +116,7 @@ export function samplePrismWavePreview(
   );
 }
 
+
 export interface PrismWaveElement {
   x: number; y: number; width: number; height: number;
   rotation?: number;
@@ -143,48 +144,150 @@ export interface PrismWaveDrawInput {
   drawOverlay?: (ctx: CanvasRenderingContext2D, element: PrismWaveElement) => void;
 }
 
-const VERTEX_SHADER = `#version 300 es
-out vec2 uv;
-void main() {
-  vec2 point = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-  uv = vec2(point.x, 1.0 - point.y);
-  gl_Position = vec4(point * 2.0 - 1.0, 0.0, 1.0);
-}`;
+export interface PrismWaveFitRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
-const FRAGMENT_SHADER = `#version 300 es
-precision highp float;
-in vec2 uv;
-out vec4 outputColor;
-uniform sampler2D image;
-uniform vec2 size;
-uniform float progress;
-uniform float intensity;
+/**
+ * Calculate the actual picture rectangle inside an element frame.
+ * The backing canvas always stays the full element size; contain merely
+ * letterboxes the picture inside that frame instead of shrinking the output.
+ */
+export function getPrismWaveFitRect(
+  frameWidth: number,
+  frameHeight: number,
+  sourceWidth: number,
+  sourceHeight: number,
+  fit: "fill" | "contain" = "contain",
+): PrismWaveFitRect {
+  positive(frameWidth, "frameWidth");
+  positive(frameHeight, "frameHeight");
+  positive(sourceWidth, "sourceWidth");
+  positive(sourceHeight, "sourceHeight");
+  if (fit === "fill") return { x: 0, y: 0, width: frameWidth, height: frameHeight };
+  const scale = Math.min(frameWidth / sourceWidth, frameHeight / sourceHeight);
+  const width = sourceWidth * scale;
+  const height = sourceHeight * scale;
+  return {
+    x: (frameWidth - width) / 2,
+    y: (frameHeight - height) / 2,
+    width,
+    height,
+  };
+}
 
-void main() {
-  vec4 original = texture(image, uv);
-  if (original.a <= 0.0001) {
-    outputColor = vec4(0.0);
-    return;
-  }
+const VERTEX_SHADER = [
+  "#version 300 es",
+  "in vec2 position;",
+  "out vec2 uv;",
+  "void main() {",
+  "  uv = vec2(position.x * 0.5 + 0.5, 0.5 - position.y * 0.5);",
+  "  gl_Position = vec4(position, 0.0, 1.0);",
+  "}",
+].join("\n");
 
-  // A diagonal wavefront sweeps from the left edge to the right edge.
-  float axis = uv.x * 0.78 + (1.0 - uv.y) * 0.22;
-  float front = progress * 1.40 - 0.20;
-  float distanceToWave = axis - front;
-  float band = exp(-pow(distanceToWave / 0.115, 2.0));
-  float ripple = sin(distanceToWave * 42.0) * band * 0.010 * intensity;
-
-  vec2 warped = clamp(uv + vec2(ripple * 0.38, ripple), vec2(0.0), vec2(1.0));
-  vec2 split = vec2(0.0075, 0.0018) * band * intensity;
-  float redChannel = texture(image, clamp(warped + split, vec2(0.0), vec2(1.0))).r;
-  float greenChannel = texture(image, warped).g;
-  float blueChannel = texture(image, clamp(warped - split, vec2(0.0), vec2(1.0))).b;
-
-  float spectralGlow = max(0.0, 1.0 - abs(distanceToWave) * 8.0) * band * 0.11 * intensity;
-  vec3 chromatic = vec3(redChannel, greenChannel, blueChannel);
-  chromatic += vec3(0.32, 0.62, 1.0) * spectralGlow * original.a;
-  outputColor = vec4(clamp(chromatic, 0.0, 1.0), original.a);
-}`;
+const FRAGMENT_SHADER = [
+  "#version 300 es",
+  "precision highp float;",
+  "in vec2 uv;",
+  "out vec4 outputColor;",
+  "uniform sampler2D image;",
+  "uniform vec4 imageBounds;",
+  "uniform float progress;",
+  "uniform float intensity;",
+  "",
+  "float hash21(vec2 p) {",
+  "  vec3 p3 = fract(vec3(p.xyx) * 0.1031);",
+  "  p3 += dot(p3, p3.yzx + 33.33);",
+  "  return fract((p3.x + p3.y) * p3.z);",
+  "}",
+  "",
+  "float valueNoise(vec2 p) {",
+  "  vec2 i = floor(p);",
+  "  vec2 f = fract(p);",
+  "  vec2 u = f * f * (3.0 - 2.0 * f);",
+  "  float a = hash21(i);",
+  "  float b = hash21(i + vec2(1.0, 0.0));",
+  "  float c = hash21(i + vec2(0.0, 1.0));",
+  "  float d = hash21(i + vec2(1.0, 1.0));",
+  "  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);",
+  "}",
+  "",
+  "float fbm(vec2 p) {",
+  "  float value = 0.0;",
+  "  float amplitude = 0.5;",
+  "  for (int i = 0; i < 3; i++) {",
+  "    value += amplitude * valueNoise(p);",
+  "    p *= 2.03;",
+  "    amplitude *= 0.5;",
+  "  }",
+  "  return value;",
+  "}",
+  "",
+  "void main() {",
+  "  vec4 original = texture(image, uv);",
+  "  if (original.a <= 0.0001) {",
+  "    outputColor = vec4(0.0);",
+  "    return;",
+  "  }",
+  "",
+  "  // Work in the fitted picture's own UV space. The outer element frame",
+  "  // remains untouched, including contain-letterbox margins.",
+  "  vec2 boundsMin = imageBounds.xy;",
+  "  vec2 boundsSize = imageBounds.zw;",
+  "  vec2 localUv = clamp((uv - boundsMin) / boundsSize, vec2(0.0), vec2(1.0));",
+  "  vec2 contentPixels = max(boundsSize * vec2(textureSize(image, 0)), vec2(1.0));
+  vec2 halfTexel = 0.5 / contentPixels;",
+  "  vec2 safeMin = halfTexel;",
+  "  vec2 safeMax = vec2(1.0) - halfTexel;",
+  "",
+  "  // Curved, noise-warped wavefront that travels horizontally through",
+  "  // the complete picture. The turbulence fades at both endpoints.",
+  "  float easedProgress = clamp(progress, 0.0, 1.0);",
+  "  float noiseA = fbm(localUv * vec2(3.2, 5.1) + vec2(easedProgress * 1.7, -easedProgress * 0.6));",
+  "  float noiseB = fbm(localUv * vec2(7.4, 10.0) + vec2(-easedProgress * 2.2, easedProgress * 1.3));",
+  "  float endpointFade = smoothstep(0.0, 0.08, easedProgress) * (1.0 - smoothstep(0.92, 1.0, easedProgress));",
+  "  float curve = 0.095 * sin((localUv.y - 0.5) * 6.2831853 * 1.15)",
+  "              + 0.028 * sin(localUv.y * 18.8495559 + easedProgress * 3.1415926);",
+  "  float organicWarp = ((noiseA - 0.5) * 0.075 + (noiseB - 0.5) * 0.026) * endpointFade;",
+  "  float waveAxis = localUv.x * 0.80 + (1.0 - localUv.y) * 0.20 + curve + organicWarp;",
+  "  float waveFront = mix(-0.28, 1.28, easedProgress);",
+  "  float delta = waveAxis - waveFront;",
+  "  float envelope = exp(-(delta * delta) / (2.0 * 0.092 * 0.092)) * endpointFade;",
+  "  float ripple = 0.72 + 0.28 * cos(delta * 74.0 + noiseB * 5.5);",
+  "  float band = envelope * ripple;",
+  "",
+  "  // Small UV displacement and RGB split are clamped to the original",
+  "  // picture bounds; neither side of the source can slide out of frame.",
+  "  vec2 waveNormal = normalize(vec2(1.0, -0.18 + 0.10 * cos(localUv.y * 6.2831853)));",
+  "  float oscillation = sin(delta * 88.0 + noiseB * 7.0);",
+  "  vec2 distortion = waveNormal * (oscillation * 0.018 * band * intensity);",
+  "  distortion += vec2(0.0, sin(localUv.x * 25.0 + easedProgress * 12.0) * 0.006 * band * intensity);",
+  "  vec2 warpedLocal = clamp(localUv + distortion, safeMin, safeMax);",
+  "  vec2 warpedUv = boundsMin + warpedLocal * boundsSize;",
+  "  vec2 splitLocal = waveNormal * (0.018 * band * intensity);",
+  "  vec2 redLocal = clamp(warpedLocal - splitLocal, safeMin, safeMax);",
+  "  vec2 blueLocal = clamp(warpedLocal + splitLocal, safeMin, safeMax);",
+  "  float redChannel = texture(image, boundsMin + redLocal * boundsSize).r;",
+  "  float greenChannel = texture(image, warpedUv).g;",
+  "  float blueChannel = texture(image, boundsMin + blueLocal * boundsSize).b;",
+  "",
+  "  // Iridescent cyan-to-magenta energy sits on the moving crest only.",
+  "  float paletteMix = 0.5 + 0.5 * sin(localUv.y * 5.2 + noiseA * 3.0 + easedProgress * 2.4);",
+  "  vec3 cyan = vec3(0.10, 0.88, 1.00);",
+  "  vec3 magenta = vec3(1.00, 0.16, 0.72);",
+  "  vec3 spectrum = mix(cyan, magenta, paletteMix);",
+  "  float crest = exp(-(delta * delta) / (2.0 * 0.026 * 0.026)) * endpointFade;",
+  "  float glow = band * 0.16 * intensity;",
+  "  vec3 chromatic = vec3(redChannel, greenChannel, blueChannel);",
+  "  chromatic += spectrum * glow;",
+  "  chromatic += vec3(0.80, 0.92, 1.00) * crest * 0.10 * intensity;",
+  "  outputColor = vec4(clamp(chromatic, 0.0, 1.0), original.a);",
+  "}",
+].join("\n");
 
 const defaultCanvas = (width: number, height: number): PrismWaveCanvas => {
   if (typeof document !== "undefined") {
@@ -206,12 +309,15 @@ function roundedPath(
   else ctx.rect(x, y, width, height);
 }
 
-/** Reusable WebGL2 renderer. Never silently substitutes a still frame for an animated frame. */
+/** A single reusable WebGL2 pass for preview, playback and final video recording. */
 export class PrismWaveRenderer {
   private readonly createCanvas: (width: number, height: number) => PrismWaveCanvas;
   private buffer: PrismWaveCanvas | null = null;
   private target: PrismWaveCanvas | null = null;
   private gl: WebGL2RenderingContext | null = null;
+  private program: WebGLProgram | null = null;
+  private vao: WebGLVertexArrayObject | null = null;
+  private quadBuffer: WebGLBuffer | null = null;
   private texture: WebGLTexture | null = null;
   private uniforms: Record<string, WebGLUniformLocation | null> = {};
 
@@ -220,8 +326,18 @@ export class PrismWaveRenderer {
   }
 
   dispose(): void {
-    this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    const gl = this.gl;
+    if (gl && !gl.isContextLost()) {
+      if (this.texture) gl.deleteTexture(this.texture);
+      if (this.quadBuffer) gl.deleteBuffer(this.quadBuffer);
+      if (this.vao) gl.deleteVertexArray(this.vao);
+      if (this.program) gl.deleteProgram(this.program);
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
     this.gl = null;
+    this.program = null;
+    this.vao = null;
+    this.quadBuffer = null;
     this.texture = null;
     this.target = null;
     this.buffer = null;
@@ -232,7 +348,10 @@ export class PrismWaveRenderer {
     if (this.gl && !this.gl.isContextLost()) return true;
     this.target = this.createCanvas(1, 1);
     const gl = this.target.getContext("webgl2", {
-      alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true,
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: false,
+      preserveDrawingBuffer: true,
     }) as WebGL2RenderingContext | null;
     if (!gl) return false;
 
@@ -269,53 +388,100 @@ export class PrismWaveRenderer {
 
     gl.useProgram(program);
     const vao = gl.createVertexArray();
-    if (!vao) {
+    const quadBuffer = gl.createBuffer();
+    const texture = gl.createTexture();
+    if (!vao || !quadBuffer || !texture) {
+      if (vao) gl.deleteVertexArray(vao);
+      if (quadBuffer) gl.deleteBuffer(quadBuffer);
+      if (texture) gl.deleteTexture(texture);
       gl.deleteProgram(program);
       return false;
     }
     gl.bindVertexArray(vao);
-    for (const name of ["image", "size", "progress", "intensity"]) {
-      this.uniforms[name] = gl.getUniformLocation(program, name);
-    }
-    gl.uniform1i(this.uniforms.image!, 0);
-    gl.activeTexture(gl.TEXTURE0);
-    const texture = gl.createTexture();
-    if (!texture) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+      gl.STATIC_DRAW,
+    );
+    const position = gl.getAttribLocation(program, "position");
+    if (position < 0) {
+      gl.deleteTexture(texture);
+      gl.deleteBuffer(quadBuffer);
       gl.deleteVertexArray(vao);
       gl.deleteProgram(program);
       return false;
     }
+    gl.enableVertexAttribArray(position);
+    gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.uniform1i(gl.getUniformLocation(program, "image"), 0);
+
+    this.program = program;
+    this.vao = vao;
+    this.quadBuffer = quadBuffer;
     this.texture = texture;
     this.gl = gl;
+    this.uniforms = {
+      imageBounds: gl.getUniformLocation(program, "imageBounds"),
+      progress: gl.getUniformLocation(program, "progress"),
+      intensity: gl.getUniformLocation(program, "intensity"),
+    };
+    if (!this.uniforms.imageBounds || !this.uniforms.progress || !this.uniforms.intensity) {
+      this.dispose();
+      return false;
+    }
     return true;
   }
 
-  private applyEffect(width: number, height: number, sample: PrismWaveSample, intensity: number): PrismWaveCanvas | null {
+  private applyEffect(
+    width: number,
+    height: number,
+    sample: PrismWaveSample,
+    intensity: number,
+    bounds: PrismWaveFitRect,
+  ): PrismWaveCanvas | null {
     if (!this.init()) return null;
     const gl = this.gl!;
     const target = this.target!;
     if (target.width !== width) target.width = width;
     if (target.height !== height) target.height = height;
+
     gl.viewport(0, 0, width, height);
+    gl.useProgram(this.program);
+    gl.bindVertexArray(this.vao);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     for (let attempt = 0; attempt < 8; attempt++) {
       if (gl.getError() === gl.NO_ERROR) break;
     }
     gl.texImage2D(
-      gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE,
-      this.buffer! as HTMLCanvasElement,
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      this.buffer! as TexImageSource,
     );
-    gl.uniform2f(this.uniforms.size!, width, height);
+    gl.uniform4f(
+      this.uniforms.imageBounds!,
+      bounds.x / width,
+      bounds.y / height,
+      bounds.width / width,
+      bounds.height / height,
+    );
     gl.uniform1f(this.uniforms.progress!, clamp(sample.progress ?? 1, 0, 1));
     gl.uniform1f(this.uniforms.intensity!, clamp(intensity, 0.1, 2));
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return gl.isContextLost() || gl.getError() !== gl.NO_ERROR ? null : target;
   }
 
@@ -323,10 +489,16 @@ export class PrismWaveRenderer {
     const { ctx, source, element, canvas, sample } = input;
     const ratio = input.pixelRatio ?? 1;
     for (const [value, name] of [
-      [element.width, "element.width"], [element.height, "element.height"],
-      [canvas.width, "canvas.width"], [canvas.height, "canvas.height"],
-      [input.sourceWidth, "sourceWidth"], [input.sourceHeight, "sourceHeight"], [ratio, "pixelRatio"],
-    ] as Array<[number, string]>) positive(value, name);
+      [element.width, "element.width"],
+      [element.height, "element.height"],
+      [canvas.width, "canvas.width"],
+      [canvas.height, "canvas.height"],
+      [input.sourceWidth, "sourceWidth"],
+      [input.sourceHeight, "sourceHeight"],
+      [ratio, "pixelRatio"],
+    ] as Array<[number, string]>) {
+      positive(value, name);
+    }
     finite(element.x, "element.x");
     finite(element.y, "element.y");
     finite(element.rotation ?? 0, "element.rotation");
@@ -339,7 +511,9 @@ export class PrismWaveRenderer {
     if (input.tint && (!Number.isFinite(input.tint.strength) || input.tint.strength < 0 || input.tint.strength > 1)) {
       throw new RangeError("tint.strength must be between 0 and 1");
     }
-    if (!["fill", "contain", undefined].includes(input.fit)) throw new RangeError("fit must be fill or contain");
+    if (![ "fill", "contain", undefined ].includes(input.fit)) {
+      throw new RangeError("fit must be fill or contain");
+    }
     if (!sample.visible) return "hidden";
 
     const crop = element.crop ?? { x: 0, y: 0, width: input.sourceWidth, height: input.sourceHeight };
@@ -351,51 +525,75 @@ export class PrismWaveRenderer {
       crop.x < 0 || crop.y < 0 ||
       crop.x + crop.width > input.sourceWidth + 1e-6 ||
       crop.y + crop.height > input.sourceHeight + 1e-6
-    ) throw new RangeError("crop must fit inside the source dimensions");
-
-    let pictureWidth = element.width;
-    let pictureHeight = element.height;
-    if (input.fit === "contain") {
-      const aspect = crop.width / crop.height;
-      if (aspect > element.width / element.height) pictureHeight = element.width / aspect;
-      else pictureWidth = element.height * aspect;
+    ) {
+      throw new RangeError("crop must fit inside the source dimensions");
     }
+
+    // Keep the working surface equal to the full element box on every frame.
+    // Only the source picture is letterboxed inside it when fit="contain".
     const scale = Math.min(ratio, 4096 / Math.max(element.width, element.height));
-    const width = Math.max(1, Math.round(pictureWidth * scale));
-    const height = Math.max(1, Math.round(pictureHeight * scale));
+    const width = Math.max(1, Math.round(element.width * scale));
+    const height = Math.max(1, Math.round(element.height * scale));
+    const sourceRect = getPrismWaveFitRect(
+      width,
+      height,
+      crop.width,
+      crop.height,
+      input.fit ?? "fill",
+    );
+    const cornerRadius = Math.max(0, element.cornerRadius ?? 0) * scale;
+
     this.buffer ??= this.createCanvas(width, height);
     if (this.buffer.width !== width) this.buffer.width = width;
     if (this.buffer.height !== height) this.buffer.height = height;
-
     const bufferContext = this.buffer.getContext("2d") as PrismWaveContext | null;
     if (!bufferContext) throw new Error("2D canvas unavailable");
+
     bufferContext.clearRect(0, 0, width, height);
     bufferContext.save();
     roundedPath(
       bufferContext,
-      ((pictureWidth - element.width) / 2) * scale,
-      ((pictureHeight - element.height) / 2) * scale,
-      element.width * scale,
-      element.height * scale,
-      (element.cornerRadius ?? 0) * scale,
+      sourceRect.x,
+      sourceRect.y,
+      sourceRect.width,
+      sourceRect.height,
+      cornerRadius,
     );
     bufferContext.clip();
     bufferContext.imageSmoothingQuality = "high";
     bufferContext.filter = input.filter || "none";
-    bufferContext.drawImage(source, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
+    bufferContext.drawImage(
+      source,
+      crop.x,
+      crop.y,
+      crop.width,
+      crop.height,
+      sourceRect.x,
+      sourceRect.y,
+      sourceRect.width,
+      sourceRect.height,
+    );
     bufferContext.filter = "none";
     if (input.tint && input.tint.strength > 0) {
       bufferContext.save();
       bufferContext.globalCompositeOperation = "color";
-      bufferContext.globalAlpha = input.tint.strength;
+      bufferContext.globalAlpha = clamp(input.tint.strength, 0, 1);
       bufferContext.fillStyle = input.tint.color;
-      bufferContext.fillRect(0, 0, width, height);
+      bufferContext.fillRect(sourceRect.x, sourceRect.y, sourceRect.width, sourceRect.height);
       bufferContext.restore();
     }
     bufferContext.restore();
 
     const animated = sample.progress !== null && (sample.phase === "enter" || sample.phase === "exit");
-    const effect = animated ? this.applyEffect(width, height, sample, sample.intensity ?? PRISM_WAVE_DEFAULTS.intensity) : null;
+    const effect = animated
+      ? this.applyEffect(
+          width,
+          height,
+          sample,
+          sample.intensity ?? PRISM_WAVE_DEFAULTS.intensity,
+          sourceRect,
+        )
+      : null;
     const image: PrismWaveCanvas = effect ?? this.buffer;
 
     ctx.save();
@@ -407,10 +605,18 @@ export class PrismWaveRenderer {
     const tan = (degrees = 0) => Math.tan((degrees * Math.PI) / 180);
     ctx.transform(1, tan(element.skewY), tan(element.skewX), 1, 0, 0);
     ctx.scale(element.flipX ? -1 : 1, element.flipY ? -1 : 1);
-    roundedPath(ctx, -element.width / 2, -element.height / 2, element.width, element.height, element.cornerRadius ?? 0);
+    roundedPath(
+      ctx,
+      -element.width / 2,
+      -element.height / 2,
+      element.width,
+      element.height,
+      element.cornerRadius ?? 0,
+    );
     ctx.clip();
     ctx.globalAlpha *= clamp(element.opacity ?? 1, 0, 1);
-    ctx.drawImage(image, -pictureWidth / 2, -pictureHeight / 2, pictureWidth, pictureHeight);
+    // Draw the full element-sized surface, not a smaller picture-sized quad.
+    ctx.drawImage(image, -element.width / 2, -element.height / 2, element.width, element.height);
     input.drawOverlay?.(ctx, element);
     ctx.restore();
 
