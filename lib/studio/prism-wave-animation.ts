@@ -1,8 +1,8 @@
 /**
  * Prism Wave — a deterministic, expanding chromatic ripple transition for Studio elements.
  *
- * A turbulent chromatic ripple expands through an image/video, bending its pixels
- * and separating RGB channels along the moving wavefront. Sampling is
+ * A turbulent chromatic ripple expands through an image/video while its horizontal
+ * edge guard preserves the original left/right boundaries on every frame. Sampling is
  * driven only by absolute timeline time, so the same renderer serves preview,
  * playback and the recorded video export.
  */
@@ -276,18 +276,23 @@ const FRAGMENT_SHADER = [
   "  float waveBand = (primary * (0.70 + 0.30 * ripple)",
   "                  + innerRidge * 0.19 + outerRidge * 0.13) * edgeGate;",
   "",
-  "  vec2 radial = vec2(p.x / max(aspect, 0.0001), p.y);",
+  "  // Protect both horizontal sides: the effect fades to the untouched source",
+  "  // before it reaches either border, so no edge pixels are pulled inward.",
+  "  float horizontalEdgeGuard = smoothstep(0.0, 0.10, localUv.x)",
+  "                           * smoothstep(0.0, 0.10, 1.0 - localUv.x);",
+  "",
+  "  vec2 radial = vec2(p.x / max(aspect, 0.0001), p.y);
   "  float radialLength = length(radial);",
   "  vec2 direction = radialLength > 0.0001 ? radial / radialLength : vec2(0.0, -1.0);",
   "  vec2 tangent = vec2(-direction.y, direction.x);",
   "  float flow = sin(noiseSmall * 18.0 + delta * 78.0 + easedProgress * 8.0);",
-  "  vec2 displacement = direction * (waveBand * 0.056 * intensity)",
-  "                    + tangent * (waveBand * flow * 0.014 * intensity);",
+  "  vec2 displacement = (direction * (waveBand * 0.056 * intensity)",
+  "                    + tangent * (waveBand * flow * 0.014 * intensity)) * horizontalEdgeGuard;",
   "  vec2 warpedLocal = clamp(localUv - displacement, safeMin, safeMax);",
   "",
   "  // Separate colour channels around the moving crest, while clamping every",
   "  // tap to the source picture so the left/right/top/bottom edges never vanish.",
-  "  float chroma = waveBand * 0.018 * intensity;",
+  "  float chroma = waveBand * 0.018 * intensity * horizontalEdgeGuard;",
   "  vec2 redLocal = clamp(warpedLocal - direction * chroma, safeMin, safeMax);",
   "  vec2 blueLocal = clamp(warpedLocal + direction * chroma, safeMin, safeMax);",
   "  vec2 greenUv = boundsMin + warpedLocal * boundsSize;",
@@ -311,6 +316,9 @@ const FRAGMENT_SHADER = [
   "  color += spectrum * (hotCrest * 0.34 + sideCrest * 0.20) * intensity;",
   "  color += spectrum * (waveBand * 0.055 * intensity);",
   "",
+  "  // Blend back to the exact source near the left/right edges. This also",
+  "  // protects RGB/glow changes, not only geometric displacement.",
+  "  color = mix(original.rgb, color, horizontalEdgeGuard);",
   "  outputColor = vec4(clamp(color, 0.0, 1.0), original.a);",
   "}",
 ].join("\n");
