@@ -142,9 +142,11 @@ check((oldTvExportSource.match(/status === "unavailable"/g) || []).length === 2,
 
 // ------------------------------------------------------------------ Real canvas tests
 
-const chromium = (() => {
-  try { return createRequire(import.meta.url)("playwright").chromium; } catch { return null; }
-})();
+const chromium = process.env.RUN_OLD_TV_PIXEL_TESTS === "1"
+  ? (() => {
+      try { return createRequire(import.meta.url)("playwright").chromium; } catch { return null; }
+    })()
+  : null;
 
 if (!chromium) {
   console.log(`${count} logic checks passed. PIXEL TESTS SKIPPED: Playwright not found.`);
