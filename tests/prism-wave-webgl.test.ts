@@ -129,7 +129,7 @@ test("Prism Wave WebGL2 shader compiles and preserves full-frame pixels", async 
       };
 
       const cases = [[256, 256], [160, 256], [256, 160]];
-      const summaries: Array<{ width: number; height: number; changed: number; endpointDiff: number; alphaMismatch: number }> = [];
+      const summaries: Array<{ width: number; height: number; changed: number; endpointDiff: number; alphaMismatch: number; sideEdgeMaxDiff: number }> = [];
       for (const [width, height] of cases) {
         canvas.width = width!;
         canvas.height = height!;
@@ -164,11 +164,32 @@ test("Prism Wave WebGL2 shader compiles and preserves full-frame pixels", async 
         for (let i = 3; i < expectedReadback.length; i += 4) {
           if (expectedReadback[i] !== middle[i]) alphaMismatch++;
         }
+
+        // Across the whole animation, the extreme left/right pixel columns
+        // must remain the original image. This catches the user's side-cropping bug.
+        let sideEdgeMaxDiff = 0;
+        for (const frameProgress of [0.12, 0.28, 0.5, 0.72, 0.88]) {
+          const frame = render(frameProgress);
+          for (let y = 0; y < height!; y++) {
+            for (const x of [0, width! - 1]) {
+              const pixel = (y * width! + x) * 4;
+              if (expectedReadback[pixel + 3] === 0) continue;
+              for (let channel = 0; channel < 3; channel++) {
+                sideEdgeMaxDiff = Math.max(
+                  sideEdgeMaxDiff,
+                  Math.abs(expectedReadback[pixel + channel]! - frame[pixel + channel]!),
+                );
+              }
+            }
+          }
+        }
+
         summaries.push({
           width: width!, height: height!,
           changed: changedPixels(expectedReadback, middle),
           endpointDiff: Math.max(maxDiff(expectedReadback, start), maxDiff(expectedReadback, end)),
           alphaMismatch,
+          sideEdgeMaxDiff,
         });
       }
       const error = gl.getError();
@@ -181,8 +202,9 @@ test("Prism Wave WebGL2 shader compiles and preserves full-frame pixels", async 
       if (item.changed < 100) throw new Error(`Wave was not visible at ${item.width}x${item.height}: ${item.changed} changed pixels`);
       if (item.endpointDiff > 1) throw new Error(`Wave did not settle back to original at ${item.width}x${item.height}`);
       if (item.alphaMismatch !== 0) throw new Error(`Wave changed the source alpha at ${item.width}x${item.height}`);
+      if (item.sideEdgeMaxDiff > 2) throw new Error(`Wave cut left/right edge pixels at ${item.width}x${item.height}: max diff ${item.sideEdgeMaxDiff}`);
     }
-    console.log("Prism Wave WebGL2 pixel checks passed:", JSON.stringify(result));
+    console.log("Prism Wave WebGL2 pixel checks passed, including protected left/right edges:", JSON.stringify(result));
   } finally {
     await browser.close();
   }
