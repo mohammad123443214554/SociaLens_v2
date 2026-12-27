@@ -11,13 +11,18 @@ try {
 }
 
 function shaderSource(source: string, name: string): string {
-  const match = source.match(new RegExp(
-    "const " + name + " = \\[([\\s\\S]*?)\\]\\.join\\(\\\"\\\\n\\\"\\);",
-  ));
-  if (!match) throw new Error("Could not locate " + name);
-  const lines = [...match[1]!.matchAll(/^\\s*("(?:\\\\.|[^"\\\\])*")\\s*,?\\s*$/gm)];
-  if (lines.length === 0) throw new Error("Could not parse " + name);
-  return lines.map(([literal]) => JSON.parse(literal!)).join("\n");
+  const declaration = "const " + name + " = [";
+  const start = source.indexOf(declaration);
+  if (start < 0) throw new Error("Could not locate " + name);
+  const bodyStart = start + declaration.length;
+  const end = source.indexOf('].join("\\n");', bodyStart);
+  if (end < 0) throw new Error("Could not find the end of " + name);
+  const encodedLines = source.slice(bodyStart, end).split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .map((line) => line.endsWith(",") ? line.slice(0, -1) : line);
+  if (encodedLines.length === 0) throw new Error("Could not parse " + name);
+  return encodedLines.map((literal) => JSON.parse(literal) as string).join("\n");
 }
 
 test("Prism Wave WebGL2 shader compiles and preserves full-frame pixels", async (t) => {
@@ -123,10 +128,11 @@ test("Prism Wave WebGL2 shader compiles and preserves full-frame pixels", async 
           for (let x = 0; x < width!; x++) {
             const index = (y * width! + x) * 4;
             const checker = ((Math.floor(x / 12) + Math.floor(y / 12)) % 2) * 72;
-            sourcePixels[index] = Math.round((x / Math.max(1, width! - 1)) * 175 + checker);
-            sourcePixels[index + 1] = Math.round((y / Math.max(1, height! - 1)) * 175 + checker * 0.5);
-            sourcePixels[index + 2] = 230 - Math.round((x / Math.max(1, width! - 1)) * 125);
-            sourcePixels[index + 3] = (x < 8 && y < 8) ? 0 : 255;
+            const transparent = x < 8 && y < 8;
+            sourcePixels[index] = transparent ? 0 : Math.round((x / Math.max(1, width! - 1)) * 175 + checker);
+            sourcePixels[index + 1] = transparent ? 0 : Math.round((y / Math.max(1, height! - 1)) * 175 + checker * 0.5);
+            sourcePixels[index + 2] = transparent ? 0 : 230 - Math.round((x / Math.max(1, width! - 1)) * 125);
+            sourcePixels[index + 3] = transparent ? 0 : 255;
           }
         }
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
