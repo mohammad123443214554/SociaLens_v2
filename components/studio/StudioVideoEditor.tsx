@@ -9,11 +9,10 @@ import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { StudioAIParticleLoader } from './StudioAIParticleLoader'
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName, createThreeDCustomizedAssetName, isThreeDCustomizedAssetName, createAnimeCustomizedAssetName, isAnimeCustomizedAssetName, createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName, createTextArtCustomizedAssetName, isTextArtCustomizedAssetName, createOneLineCustomizedAssetName, isOneLineCustomizedAssetName, createRealisticCustomizedAssetName, isRealisticCustomizedAssetName } from '@/lib/studio/sketch-customize'
 import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationSettings } from '@/lib/studio/animation-engine'
-import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, STUDIO_ELEMENT_OLD_TV, STUDIO_ELEMENT_OLD_TV_DEFAULTS, STUDIO_ELEMENT_PRISM_WAVE, STUDIO_ELEMENT_PRISM_WAVE_DEFAULTS, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, shouldUseOldTvCanvas, shouldUsePrismWaveCanvas, sampleStudioElementFrame, sampleStudioWhipFrame, sampleStudioOldTvFrame, sampleStudioOldTvPreview, sampleStudioPrismWaveFrame, sampleStudioPrismWavePreview } from '@/lib/studio/element-animation'
+import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, STUDIO_ELEMENT_OLD_TV, STUDIO_ELEMENT_OLD_TV_DEFAULTS, STUDIO_ELEMENT_PHONK_IMPACT, STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, shouldUseOldTvCanvas, sampleStudioElementFrame, sampleStudioWhipFrame, sampleStudioOldTvFrame, sampleStudioOldTvPreview } from '@/lib/studio/element-animation'
 import { drawAnimatedElement } from '@/lib/studio/zoom-swing-animation'
 import { drawWhipSlide, getWhipSlidePreviewPixelSize } from '@/lib/studio/whip-slide-animation'
 import { OldTvRenderer } from '@/lib/studio/old-tv-animation'
-import { PrismWaveRenderer } from '@/lib/studio/prism-wave-animation'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
 import { EXIT_ANIMATIONS } from '@/lib/studio/exit-animations'
 import { BOUNCE_ELASTIC_ANIMATIONS } from '@/lib/studio/bounce-elastic-animations'
@@ -962,12 +961,9 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const elementAnimationPreviewRequest = useRef<number | null>(null)
   const [whipCanvasReadyIds, setWhipCanvasReadyIds] = useState<Set<string>>(() => new Set())
   const [oldTvCanvasReadyIds, setOldTvCanvasReadyIds] = useState<Set<string>>(() => new Set())
-  const [prismWaveCanvasReadyIds, setPrismWaveCanvasReadyIds] = useState<Set<string>>(() => new Set())
   const whipPreviewScratchCanvases = useRef<Map<string, [HTMLCanvasElement, HTMLCanvasElement]>>(new Map())
   const oldTvPreviewRendererRef = useRef<OldTvRenderer | null>(null)
   const [oldTvPreviewError, setOldTvPreviewError] = useState<string | null>(null)
-  const prismWavePreviewRendererRef = useRef<PrismWaveRenderer | null>(null)
-  const [prismWavePreviewError, setPrismWavePreviewError] = useState<string | null>(null)
   const [hydrated, setHydrated] = useState(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveSequence = useRef(0)
@@ -2835,14 +2831,23 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     if (!definition) return null
     return sampleTextAnimation({ definition, settings: { ...layer.animation, animationId: definition.id, durationMs: layer.animation?.durationMs || definition.defaultDurationMs, enabled: true }, timelineTimeSeconds: timelineTime, layerStartSeconds: layer.timelineStart, layerDurationSeconds: layer.timelineDuration })
   }
-  const getElementAnimationSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => sampleStudioElementFrame({
-    settings: layer.animation,
-    animateAtEnd: layer.animateAtEnd,
-    entranceOnly,
-    timelineTimeSeconds: timelineTime,
-    layerStartSeconds: layer.timelineStart,
-    layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
-  })
+  const getElementAnimationSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => {
+    const cropLeft = layer.kind === 'image' ? Math.min(0.95, Math.max(0, layer.cropLeft || 0)) : 0
+    const cropRight = layer.kind === 'image' ? Math.min(0.95 - cropLeft, Math.max(0, layer.cropRight || 0)) : 0
+    const cropTop = layer.kind === 'image' ? Math.min(0.95, Math.max(0, layer.cropTop || 0)) : 0
+    const cropBottom = layer.kind === 'image' ? Math.min(0.95 - cropTop, Math.max(0, layer.cropBottom || 0)) : 0
+    const visibleWidth = layer.width * (1 - cropLeft - cropRight) * exportWidth
+    const visibleHeight = layer.height * (1 - cropTop - cropBottom) * exportHeight
+    return sampleStudioElementFrame({
+      settings: layer.animation,
+      animateAtEnd: layer.animateAtEnd,
+      entranceOnly,
+      timelineTimeSeconds: timelineTime,
+      layerStartSeconds: layer.timelineStart,
+      layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
+      elementAspect: visibleWidth / Math.max(1, visibleHeight),
+    })
+  }
   const getElementWhipSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => sampleStudioWhipFrame({
     settings: layer.animation,
     animateAtEnd: layer.animateAtEnd,
@@ -2854,14 +2859,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const getElementOldTvSample = (layer: ElementLayer, timelineTime: number) => sampleStudioOldTvFrame({
     settings: layer.animation,
     animateAtEnd: layer.animateAtEnd,
-    timelineTimeSeconds: timelineTime,
-    layerStartSeconds: layer.timelineStart,
-    layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
-  })
-  const getElementPrismWaveSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => sampleStudioPrismWaveFrame({
-    settings: layer.animation,
-    animateAtEnd: layer.animateAtEnd,
-    entranceOnly,
     timelineTimeSeconds: timelineTime,
     layerStartSeconds: layer.timelineStart,
     layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
@@ -3854,12 +3851,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     }
     oldTvPreviewRendererRef.current?.dispose()
     oldTvPreviewRendererRef.current = null
-    prismWavePreviewRendererRef.current?.dispose()
-    prismWavePreviewRendererRef.current = null
   }, [])
 
   useEffect(() => {
-    if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PRISM_WAVE.id].includes(selectedElement.animation?.animationId || '')) return
+    if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id].includes(selectedElement.animation?.animationId || '')) return
     let frame = 0
     const previewDuration = getStudioElementPreviewDurationMs(
       selectedElement.animation,
@@ -4172,151 +4167,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return () => window.cancelAnimationFrame(frame)
   }, [elements, playhead, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId, playing])
 
-  // Prism Wave uses the measured WebGL2 renderer for both the private demo clock
-  // and normal project playback. It never changes the project's playhead.
-  useEffect(() => {
-    const prismWaveElements = elements.filter(item => item.animation?.animationId === STUDIO_ELEMENT_PRISM_WAVE.id)
-    if (!prismWaveElements.length) return
-    let frame = 0
-    const redraw = () => {
-      for (const element of prismWaveElements) {
-        const canvas = Array.from(document.querySelectorAll<HTMLCanvasElement>('canvas[data-element-prism-wave-canvas]'))
-          .find(node => node.dataset.elementPrismWaveCanvas === element.id)
-        if (!canvas) continue
-        const previewOnly = isElementAnimationPreviewing && selectedElementId === element.id
-        if (!previewOnly && !playing) {
-          canvas.style.display = 'none'
-          setPrismWaveCanvasReadyIds(current => {
-            if (!current.has(element.id)) return current
-            const next = new Set(current)
-            next.delete(element.id)
-            return next
-          })
-          continue
-        }
-        const sample = previewOnly
-          ? sampleStudioPrismWavePreview(elementAnimationPreviewTime / 1000, element.animation)
-          : getElementPrismWaveSample(element, playhead)
-        if (!shouldUsePrismWaveCanvas(sample)) {
-          canvas.style.display = 'none'
-          setPrismWaveCanvasReadyIds(current => {
-            if (!current.has(element.id)) return current
-            const next = new Set(current)
-            next.delete(element.id)
-            return next
-          })
-          continue
-        }
-        const viewport = canvas.parentElement
-        const source = viewport?.querySelector('img, video') as HTMLImageElement | HTMLVideoElement | null
-        if (!source) {
-          canvas.style.display = 'none'
-          setPrismWaveCanvasReadyIds(current => {
-            if (!current.has(element.id)) return current
-            const next = new Set(current)
-            next.delete(element.id)
-            return next
-          })
-          continue
-        }
-        const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.videoWidth
-        const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.videoHeight
-        const sourceReady = source instanceof HTMLImageElement
-          ? source.complete && source.naturalWidth > 0
-          : source.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && source.videoWidth > 0
-        if (!sourceReady || !sourceWidth || !sourceHeight) {
-          canvas.style.display = 'none'
-          setPrismWaveCanvasReadyIds(current => {
-            if (!current.has(element.id)) return current
-            const next = new Set(current)
-            next.delete(element.id)
-            return next
-          })
-          continue
-        }
-
-        // Like Whip Slide, measure the visible parent: the overlay canvas is
-        // display:none until its first successful frame and would report 0x0.
-        // Use untransformed layout dimensions; the bounding rect includes rotation.
-        const layoutWidth = viewport?.clientWidth || 0
-        const layoutHeight = viewport?.clientHeight || 0
-        const previewSize = getWhipSlidePreviewPixelSize(layoutWidth, layoutHeight, window.devicePixelRatio || 1)
-        if (!previewSize) {
-          canvas.style.display = 'none'
-          continue
-        }
-        const { ratio, width, height } = previewSize
-        if (canvas.width !== width) canvas.width = width
-        if (canvas.height !== height) canvas.height = height
-        const context = canvas.getContext('2d')
-        if (!context) {
-          canvas.style.display = 'none'
-          continue
-        }
-        context.setTransform(1, 0, 0, 1, 0, 0)
-        context.clearRect(0, 0, width, height)
-
-        const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
-        const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
-        const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
-        const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
-        const crop = element.kind === 'image'
-          ? { x: sourceWidth * left, y: sourceHeight * top, width: sourceWidth * (1 - left - right), height: sourceHeight * (1 - top - bottom) }
-          : undefined
-        const previewScale = layoutWidth / Math.max(1, exportWidth)
-        const exportWidthForElement = (element.width * (1 - left - right) / 100) * exportWidth
-        const exportHeightForElement = (element.height * (1 - top - bottom) / 100) * exportHeight
-        const cornerRadius = Math.min(
-          Math.max(0, Number(element.cornerRadius) || 0),
-          Math.min(exportWidthForElement, exportHeightForElement) / 2,
-        ) * previewScale * ratio
-
-        try {
-          const renderer = prismWavePreviewRendererRef.current ??= new PrismWaveRenderer()
-          const status = renderer.render({
-            ctx: context,
-            source,
-            sourceWidth,
-            sourceHeight,
-            element: {
-              x: 0, y: 0, width, height,
-              flipX: element.flipX === true,
-              flipY: element.flipY === true,
-              cornerRadius,
-              opacity: 1,
-              crop,
-            },
-            canvas: { width, height },
-            sample: sample!,
-            pixelRatio: 1,
-            fit: 'contain',
-            filter: getElementAdjustmentFilter(element.adjustments),
-            tint: element.kind === 'video' && element.color
-              ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) }
-              : undefined,
-          })
-          if (status === "unavailable") throw new Error("WebGL2 is not available in this browser.")
-          setPrismWavePreviewError(null)
-          canvas.style.display = "block"
-          setPrismWaveCanvasReadyIds(current => current.has(element.id) ? current : new Set(current).add(element.id))
-        } catch (cause) {
-          console.error("Prism Wave preview failed", cause)
-          setPrismWavePreviewError(cause instanceof Error ? cause.message : "Unknown rendering error")
-          context.clearRect(0, 0, width, height)
-          canvas.style.display = 'none'
-          setPrismWaveCanvasReadyIds(current => {
-            if (!current.has(element.id)) return current
-            const next = new Set(current)
-            next.delete(element.id)
-            return next
-          })
-        }
-      }
-    }
-    frame = window.requestAnimationFrame(redraw)
-    return () => window.cancelAnimationFrame(frame)
-  }, [elements, playhead, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId, playing])
-
   const startSelectedElementAnimationPreview = (elementId: string) => {
     if (elementAnimationPreviewRequest.current !== null) {
       cancelAnimationFrame(elementAnimationPreviewRequest.current)
@@ -4330,12 +4180,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       return next
     })
     setOldTvCanvasReadyIds(current => {
-      if (!current.has(elementId)) return current
-      const next = new Set(current)
-      next.delete(elementId)
-      return next
-    })
-    setPrismWaveCanvasReadyIds(current => {
       if (!current.has(elementId)) return current
       const next = new Set(current)
       next.delete(elementId)
@@ -4366,12 +4210,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       ? STUDIO_ELEMENT_WHIP.id
       : selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
         ? STUDIO_ELEMENT_OLD_TV.id
-        : selectedElement.animation?.animationId === STUDIO_ELEMENT_PRISM_WAVE.id ? STUDIO_ELEMENT_PRISM_WAVE.id : STUDIO_ELEMENT_ZOOM.id
+        : selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT.id : STUDIO_ELEMENT_ZOOM.id
     const defaults = animationId === STUDIO_ELEMENT_WHIP.id
       ? STUDIO_ELEMENT_WHIP_DEFAULTS
       : animationId === STUDIO_ELEMENT_OLD_TV.id
         ? STUDIO_ELEMENT_OLD_TV_DEFAULTS
-        : animationId === STUDIO_ELEMENT_PRISM_WAVE.id ? STUDIO_ELEMENT_PRISM_WAVE_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
+        : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
     setElements(items => items.map(item => item.id === selectedElement.id ? {
       ...item,
       animation: normalizeTextAnimationSettings({
@@ -4386,17 +4230,17 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
 
   const applySelectedElementAnimation = (animationId: string) => {
-    if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PRISM_WAVE.id].includes(animationId)) return
+    if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id].includes(animationId)) return
     const defaults = animationId === STUDIO_ELEMENT_WHIP.id
       ? STUDIO_ELEMENT_WHIP_DEFAULTS
       : animationId === STUDIO_ELEMENT_OLD_TV.id
         ? STUDIO_ELEMENT_OLD_TV_DEFAULTS
-        : animationId === STUDIO_ELEMENT_PRISM_WAVE.id ? STUDIO_ELEMENT_PRISM_WAVE_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
+        : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
     const definition = animationId === STUDIO_ELEMENT_WHIP.id
       ? STUDIO_ELEMENT_WHIP
       : animationId === STUDIO_ELEMENT_OLD_TV.id
         ? STUDIO_ELEMENT_OLD_TV
-        : animationId === STUDIO_ELEMENT_PRISM_WAVE.id ? STUDIO_ELEMENT_PRISM_WAVE : STUDIO_ELEMENT_ZOOM
+        : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT : STUDIO_ELEMENT_ZOOM
     const previous = selectedElement.animation?.animationId === animationId ? selectedElement.animation : defaults
     const settings = normalizeTextAnimationSettings({
       ...defaults,
@@ -4414,7 +4258,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     setElements(items => items.map(item => item.id === selectedElement.id ? {
       ...item,
       animation: settings,
-      animateAtEnd: animationId === STUDIO_ELEMENT_PRISM_WAVE.id ? true : item.animateAtEnd,
+      animateAtEnd: animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? true : item.animateAtEnd,
     } : item))
     setActivePanel('element-animation')
     startSelectedElementAnimationPreview(selectedElement.id)
@@ -4511,7 +4355,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     const exportElementRecoloredCanvases = new Map<string, HTMLCanvasElement>()
       const exportElementAdjustedCanvases = new Map<string, HTMLCanvasElement>()
     const exportOldTvRenderer = new OldTvRenderer()
-    const exportPrismWaveRenderer = new PrismWaveRenderer()
     const elementAnimationScratchCanvases = new Map<string, HTMLCanvasElement>()
     const createElementAnimationScratch = (elementId: string, width: number, height: number) => {
       let surface = elementAnimationScratchCanvases.get(elementId)
@@ -4699,91 +4542,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 tint: element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
                 drawOverlay: drawWhipOverlay,
               })
-            }
-            continue
-          }
-          const prismWaveSample = getElementPrismWaveSample(element, timelineTime)
-          if (prismWaveSample) {
-            if (!prismWaveSample.visible) continue
-            const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
-            const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
-            const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
-            const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
-            const visibleWidth = width * (1 - left - right)
-            const visibleHeight = height * (1 - top - bottom)
-            const geometry = {
-              x: x + width * left,
-              y: y + height * top,
-              width: visibleWidth,
-              height: visibleHeight,
-              rotation: element.rotation || 0,
-              skewX: element.skewX || 0,
-              skewY: element.skewY || 0,
-              flipX: element.flipX === true,
-              flipY: element.flipY === true,
-              opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100,
-              cornerRadius: Math.max(0, Math.min(100, Number(element.cornerRadius) || 0)),
-            }
-            const drawOldTvOverlay = (overlayContext: CanvasRenderingContext2D) => {
-              drawElementStroke(overlayContext, element, -visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight)
-              if (element.kind === 'image') {
-                const outline = Math.max(0, Math.min(100, element.adjustments?.outline || 0))
-                const frame = Math.max(0, Math.min(100, element.adjustments?.frame || 0))
-                if (outline > 0 || frame > 0) {
-                  overlayContext.strokeStyle = 'rgba(255,255,255,' + (Math.max(outline, frame) / 100) + ')'
-                  overlayContext.lineWidth = Math.max(1, Math.max(outline, frame) / 12)
-                  overlayContext.strokeRect(-visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight)
-                }
-              }
-            }
-            const canvasSize = { width: canvas.width, height: canvas.height }
-            if (element.kind === 'image') {
-              const source = exportElementAdjustedCanvases.get(element.id) || exportElementRecoloredCanvases.get(element.id) || exportElementImages.get(element.id)
-              if (!source) continue
-              const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.width
-              const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.height
-              const sourceCrop = {
-                x: sourceWidth * left,
-                y: sourceHeight * top,
-                width: sourceWidth * (1 - left - right),
-                height: sourceHeight * (1 - top - bottom),
-              }
-              const status = exportPrismWaveRenderer.render({
-                ctx,
-                source,
-                sourceWidth,
-                sourceHeight,
-                element: { ...geometry, crop: sourceCrop },
-                canvas: canvasSize,
-                sample: prismWaveSample,
-                pixelRatio: 1,
-                fit: 'contain',
-                filter: getElementAdjustmentFilter(element.adjustments),
-                drawOverlay: drawOldTvOverlay,
-              })
-              if (status === "unavailable") throw new Error("Prism Wave needs WebGL2, which this browser could not provide.")
-            } else {
-              const video = exportElementVideos.get(element.id)
-              if (!video) continue
-              const target = Math.min(element.trimEnd, element.trimStart + elapsed)
-              if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
-              if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
-              if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) continue
-              const status = exportPrismWaveRenderer.render({
-                ctx,
-                source: video,
-                sourceWidth: video.videoWidth,
-                sourceHeight: video.videoHeight,
-                element: geometry,
-                canvas: canvasSize,
-                sample: prismWaveSample,
-                pixelRatio: 1,
-                fit: 'contain',
-                filter: getElementAdjustmentFilter(element.adjustments),
-                tint: element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
-                drawOverlay: drawOldTvOverlay,
-              })
-              if (status === "unavailable") throw new Error("Prism Wave needs WebGL2, which this browser could not provide.")
             }
             continue
           }
@@ -5279,7 +5037,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       exportVideos.forEach(video => { video.pause(); video.removeAttribute('src'); video.load() })
       exportElementVideos.forEach(video => { video.pause(); video.removeAttribute('src'); video.load() })
       exportOldTvRenderer.dispose()
-      exportPrismWaveRenderer.dispose()
       if (audioContext) await audioContext.close().catch(() => undefined)
       exportStream?.getTracks().forEach(track => track.stop())
       exportStream = null
@@ -6363,11 +6120,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               {(() => {
                 const isWhipSlide = selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id
                 const isOldTv = selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
-                const isPrismWave = selectedElement.animation?.animationId === STUDIO_ELEMENT_PRISM_WAVE.id
-                const definition = isWhipSlide ? STUDIO_ELEMENT_WHIP : isOldTv ? STUDIO_ELEMENT_OLD_TV : isPrismWave ? STUDIO_ELEMENT_PRISM_WAVE : STUDIO_ELEMENT_ZOOM
-                const defaults = isWhipSlide ? STUDIO_ELEMENT_WHIP_DEFAULTS : isOldTv ? STUDIO_ELEMENT_OLD_TV_DEFAULTS : isPrismWave ? STUDIO_ELEMENT_PRISM_WAVE_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
+                const isPhonkImpact = selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id
+                const definition = isWhipSlide ? STUDIO_ELEMENT_WHIP : isOldTv ? STUDIO_ELEMENT_OLD_TV : isPhonkImpact ? STUDIO_ELEMENT_PHONK_IMPACT : STUDIO_ELEMENT_ZOOM
+                const defaults = isWhipSlide ? STUDIO_ELEMENT_WHIP_DEFAULTS : isOldTv ? STUDIO_ELEMENT_OLD_TV_DEFAULTS : isPhonkImpact ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
                 const animation = normalizeTextAnimationSettings(selectedElement.animation?.animationId === definition.id ? selectedElement.animation : defaults)
-                const hasAnimation = selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id || isWhipSlide || isOldTv || isPrismWave
+                const hasAnimation = selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id || isWhipSlide || isOldTv || isPhonkImpact
                 return <section className="rounded-xl border border-fuchsia-400/20 bg-gradient-to-br from-violet-500/[0.10] to-fuchsia-500/[0.07] p-3">
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div><div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-fuchsia-300" /><h3 className="text-[11px] font-bold text-white">Motion controls</h3></div><p className="mt-1 text-[8px] text-slate-500">Per element layer</p></div>
@@ -6378,10 +6135,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                     <label className="min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>Delay</span><span className="tabular-nums text-fuchsia-200">{(animation.delayMs! / 1000).toFixed(2)}s</span></span><input aria-label="Element animation delay" type="range" min="0" max="3000" step="50" value={animation.delayMs} onChange={event => updateSelectedElementAnimationSettings({ delayMs: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
                     <label className="min-w-0 text-[9px] text-slate-300 col-span-2"><span className="flex justify-between"><span>Speed</span><span className="tabular-nums text-fuchsia-200">{animation.speed!.toFixed(2)}x</span></span><input aria-label="Element animation speed" type="range" min="0.25" max="3" step="0.05" value={animation.speed} onChange={event => updateSelectedElementAnimationSettings({ speed: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
                   </div>
-                  <p className="mt-2 text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'The measured Whip Slide moves from right to left with a horizontal stretch, mirrored slices and directional smear.' : isOldTv ? 'The measured Old TV CRT turns on from a tiny dot, opens with curvature and RGB fringing, flashes, then returns to the original image.' : isPrismWave ? 'A curved chromatic wave sweeps across the full picture with layered ripples, controlled RGB separation and a glowing colour crest. Source framing stays fixed; Both enter and exit are enabled by default.' : 'The measured Zoom Swing motion curve stays consistent. Duration and speed only change its playback timing.'}</p>{isOldTv && oldTvPreviewError && <p role="alert" className="mt-2 text-[9px] leading-4 text-rose-300">Old TV could not render: {oldTvPreviewError}</p>}{isPrismWave && prismWavePreviewError && <p role="alert" className="mt-2 text-[9px] leading-4 text-rose-300">Prism Wave could not render: {prismWavePreviewError}</p>}
+                  <p className="mt-2 text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'The measured Whip Slide moves from right to left with a horizontal stretch, mirrored slices and directional smear.' : isOldTv ? 'The Old TV CRT turns on from a tiny dot, opens with curvature and RGB fringing, then returns to the original image.' : isPhonkImpact ? 'A phonk-style punch-in pop, controlled bass-impact shake and motion blur. The complete image stays inside the element frame.' : 'The measured Zoom Swing motion curve stays consistent. Duration and speed only change its playback timing.'}</p>{isOldTv && oldTvPreviewError && <p role="alert" className="mt-2 text-[9px] leading-4 text-rose-300">Old TV could not render: {oldTvPreviewError}</p>}
                   <label className="mt-2 flex items-start gap-2 rounded-lg border border-fuchsia-400/15 bg-fuchsia-500/[0.05] px-2.5 py-2 text-[9px] font-medium text-slate-200">
                     <input type="checkbox" aria-label="Also animate at end" checked={selectedElement.animateAtEnd === true} onChange={event => setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animateAtEnd: event.target.checked } : item))} className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-fuchsia-500" />
-                    <span><span className="block font-semibold text-fuchsia-100">Also animate at end</span><span className="mt-0.5 block text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'Plays the Whip Slide motion in reverse as the element leaves the timeline.' : isOldTv ? 'Reverses the CRT switch-on as the element leaves the timeline.' : isPrismWave ? 'Runs the chromatic wave in reverse as the element leaves the timeline.' : 'Plays the same Zoom motion in reverse as the element leaves the timeline.'}</span></span>
+                    <span><span className="block font-semibold text-fuchsia-100">Also animate at end</span><span className="mt-0.5 block text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'Plays the Whip Slide motion in reverse as the element leaves the timeline.' : isOldTv ? 'Reverses the CRT switch-on as the element leaves the timeline.' : isPhonkImpact ? 'Reverses the punch and impact shake as the element leaves the timeline.' : 'Plays the same Zoom motion in reverse as the element leaves the timeline.'}</span></span>
                   </label>
                 </section>
               })()}
@@ -6440,18 +6197,18 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   </button>
                   <button
                     type="button"
-                    title="Preview Prism Wave"
-                    aria-label="Preview Prism Wave chromatic animation on canvas"
-                    aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_PRISM_WAVE.id}
-                    onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_PRISM_WAVE.id)}
-                    className={'group flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-xl border p-2 transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_PRISM_WAVE.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}
+                    title="Preview Phonk Impact"
+                    aria-label="Preview Phonk Impact punch and shake animation on canvas"
+                    aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id}
+                    onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_PHONK_IMPACT.id)}
+                    className={'group flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-xl border p-2 transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}
                   >
                     <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629] transition group-hover:bg-[#171d35]">
                       <svg viewBox="0 0 76 66" aria-hidden="true" className="h-full w-full">
-                        <defs><linearGradient id="prism-wave-preview-gradient" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#22d3ee"/><stop offset=".48" stopColor="#c084fc"/><stop offset="1" stopColor="#f472b6"/></linearGradient></defs>
-                        <rect x="10" y="9" width="56" height="48" rx="5" fill="#8b5cf6" fillOpacity=".10" stroke="#c084fc" strokeWidth="1.4"/>
-                        <path d="M15 22c8-8 13 8 21 0s13 8 25 0M15 32c8-8 13 8 21 0s13 8 25 0M15 42c8-8 13 8 21 0s13 8 25 0" fill="none" stroke="url(#prism-wave-preview-gradient)" strokeWidth="2.5" strokeLinecap="round"/>
-                        <path d="M37 12v42" stroke="#fff" strokeOpacity=".75" strokeWidth="1.2" strokeDasharray="2 3"/>
+                        <rect x="11" y="8" width="54" height="50" rx="5" fill="#8b5cf6" fillOpacity=".10" stroke="#c084fc" strokeWidth="1.4"/>
+                        <rect x="18" y="14" width="40" height="38" rx="3" fill="#c084fc" fillOpacity=".14" stroke="#e879f9" strokeWidth="1.2"/>
+                        <path d="M38 12 28 31h9l-3 17 15-23h-10l5-13z" fill="#f0abfc" stroke="#fff" strokeWidth="1" strokeLinejoin="round"/>
+                        <path d="M7 22h8m-4-4 4 4-4 4M69 44h-8m4-4-4 4 4 4" fill="none" stroke="#22d3ee" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
                       </svg>
                     </span>
                   </button>
@@ -6598,8 +6355,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   const selected = selectedElementId === element.id
                   const isWhipSlide = element.animation?.animationId === STUDIO_ELEMENT_WHIP.id
                   const isOldTv = element.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
-                  const isPrismWave = element.animation?.animationId === STUDIO_ELEMENT_PRISM_WAVE.id
-                  const elementLeft = element.x + element.width * cropLeft
+                                    const elementLeft = element.x + element.width * cropLeft
                   const elementTop = element.y + element.height * cropTop
                   const elementWidth = element.width * cropWidth
                   const elementHeight = element.height * cropHeight
@@ -6623,16 +6379,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       : getElementOldTvSample(element, elementTimelineTime)
                     : null
                   const showOldTvCanvas = isOldTv && shouldUseOldTvCanvas(elementOldTvSample) && oldTvCanvasReadyIds.has(element.id)
-                  const elementPrismWaveSample = isPrismWave && (elementPreviewOnly || playing)
-                    ? elementPreviewOnly
-                      ? sampleStudioPrismWavePreview(elementAnimationPreviewTime / 1000, element.animation)
-                      : getElementPrismWaveSample(element, elementTimelineTime)
-                    : null
-                  const showPrismWaveCanvas = isPrismWave && shouldUsePrismWaveCanvas(elementPrismWaveSample) && prismWaveCanvasReadyIds.has(element.id)
-                  const showElementSource = !showWhipSlideCanvas && !hideWhipSlideSource && !showOldTvCanvas && !showPrismWaveCanvas
-                  const elementAnimationTransform = elementAnimationSample?.visible
-                    ? 'translate3d(0,' + (elementAnimationSample.pose.offsetY * exportElementHeight * previewScale) + 'px,0) scale(' + elementAnimationSample.pose.scale + ')'
-                    : undefined
+                  const elementAnimationBlur = Math.max(0, elementAnimationSample?.pose.blur ?? 0) * exportElementHeight * previewScale
+                   const elementAnimationTransform = elementAnimationSample?.visible
+                     ? 'translate3d(' + ((elementAnimationSample.pose.offsetX ?? 0) * exportElementWidth * previewScale) + 'px,' + (elementAnimationSample.pose.offsetY * exportElementHeight * previewScale) + 'px,0) rotate(' + (elementAnimationSample.pose.rotationDeg ?? 0) + 'deg) scale(' + elementAnimationSample.pose.scale + ')'
+                     : undefined
                   const resizeHandle = 'absolute z-30 h-3 w-3 rounded-full border-2 border-white bg-sky-400 shadow-md touch-none'
                   const cropHandle = 'absolute z-20 rounded-full border border-white bg-fuchsia-500 shadow-lg touch-none'
                   return <div key={element.id} data-element-layer-id={element.id} onPointerDown={event => beginElementDrag(event, element, 'move')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} onClick={event => { event.stopPropagation(); setSelectedElementId(element.id); setSelectedTextId(null); setSelectedId(null) }} className={'absolute z-10 cursor-move touch-none ' + (selected ? 'border border-sky-300 shadow-[0_0_0_1px_rgba(56,189,248,.35)]' : 'hover:outline hover:outline-1 hover:outline-white/40')} style={{ ...getElementAdjustmentFrame(element.adjustments), left: elementLeft + '%', top: elementTop + '%', width: elementWidth + '%', height: elementHeight + '%', transform: 'perspective(900px) rotate('+(element.rotation||0)+'deg) skew('+(element.skewX||0)+'deg,'+(element.skewY||0)+'deg)', transformOrigin: 'center center' }}>
@@ -6641,7 +6391,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                         {Math.abs(element.adjustments?.clarity || 0) > 0 && (element.adjustments?.clarity || 0) < 0 ? <feGaussianBlur in="sharpResult" stdDeviation={Math.abs(element.adjustments?.clarity || 0) / 35} result="detailResult" /> : <><feGaussianBlur in="sharpResult" stdDeviation="2.4" result="clarityBlur" /><feComposite in="sharpResult" in2="clarityBlur" operator="arithmetic" k2={1 + Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} k3={-Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} result="detailResult" /></>}
                         {(element.adjustments?.outline || 0)!==0 && <><feMorphology in="SourceAlpha" operator="dilate" radius={Math.max(1,Math.abs(element.adjustments?.outline||0)/12)} result="expandedAlpha" /><feComposite in="expandedAlpha" in2="SourceAlpha" operator="out" result="outlineMask" /><feFlood floodColor={(element.adjustments?.outline||0)>0?'#000000':'#ffffff'} result="outlineColor" /><feComposite in="outlineColor" in2="outlineMask" operator="in" result="outlinePaint" /></>}
                         {(element.adjustments?.frame || 0)>0 && <><feMorphology in="SourceAlpha" operator="erode" radius={Math.max(1,(element.adjustments?.frame||0)/12)} result="innerAlpha" /><feComposite in="SourceAlpha" in2="innerAlpha" operator="out" result="frameMask" /><feFlood floodColor="#ffffff" result="frameColor" /><feComposite in="frameColor" in2="frameMask" operator="in" result="framePaint" /></>}
-                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' }} />{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}{isPrismWave && <canvas data-element-prism-wave-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showPrismWaveCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: elementClipPath }}><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video crossOrigin="anonymous" onError={event => { const node = event.currentTarget; if (node.hasAttribute("crossorigin")) { node.removeAttribute("crossorigin"); node.load() } }} src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}{isPrismWave && <canvas data-element-prism-wave-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showPrismWaveCanvas ? 'block' : 'none' }} />}</div></div></div>}
+                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' + (elementAnimationBlur > 0 ? ' blur(' + elementAnimationBlur + 'px)' : '') }} />{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: elementClipPath }}><div className="absolute inset-0 overflow-hidden" style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video crossOrigin="anonymous" onError={event => { const node = event.currentTarget; if (node.hasAttribute("crossorigin")) { node.removeAttribute("crossorigin"); node.load() } }} src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments)+(elementAnimationBlur>0?' blur('+elementAnimationBlur+'px)':''),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div>}
                     {element.strokeStyle && element.strokeStyle !== 'none' && (element.strokeWeight ?? 0) > 0 && (() => {
                       const previewCanvasWidth = canvasRef.current?.clientWidth || 0
                       const previewCanvasHeight = canvasRef.current?.clientHeight || 0
