@@ -281,7 +281,7 @@ const FRAGMENT_SHADER = [
   "  float horizontalEdgeGuard = smoothstep(0.0, 0.10, localUv.x)",
   "                           * smoothstep(0.0, 0.10, 1.0 - localUv.x);",
   "",
-  // Preserve the exact source pixel at its original UV for every frame.
+  "  // Preserve the exact source pixel at its original UV for every frame.",
   "  // The rainbow crest is composited over this base; no RGB channel is",
   "  // resampled from a neighbouring coordinate, so neither side can be cut.",
   "  vec3 color = original.rgb;",
