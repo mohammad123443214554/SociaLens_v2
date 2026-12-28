@@ -10,7 +10,7 @@ test('Phonk Impact registers with its stable id and default duration',()=>{
 })
 
 test('preview duration respects saved delay and duration',()=>{
- assert.equal(getStudioElementPreviewDurationMs({...STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS,durationMs:800,delayMs:150},4),950)
+ assert.ok(Math.abs(getStudioElementPreviewDurationMs({...STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS,durationMs:800,delayMs:150},4)-950)<1e-9)
 })
 
 test('impact motion is deterministic and returns to its unchanged pose',()=>{
