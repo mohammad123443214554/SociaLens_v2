@@ -6379,6 +6379,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       : getElementOldTvSample(element, elementTimelineTime)
                     : null
                   const showOldTvCanvas = isOldTv && shouldUseOldTvCanvas(elementOldTvSample) && oldTvCanvasReadyIds.has(element.id)
+                   const showElementSource = !showWhipSlideCanvas && !hideWhipSlideSource && !showOldTvCanvas
                   const elementAnimationBlur = Math.max(0, elementAnimationSample?.pose.blur ?? 0) * exportElementHeight * previewScale
                    const elementAnimationTransform = elementAnimationSample?.visible
                      ? 'translate3d(' + ((elementAnimationSample.pose.offsetX ?? 0) * exportElementWidth * previewScale) + 'px,' + (elementAnimationSample.pose.offsetY * exportElementHeight * previewScale) + 'px,0) rotate(' + (elementAnimationSample.pose.rotationDeg ?? 0) + 'deg) scale(' + elementAnimationSample.pose.scale + ')'
