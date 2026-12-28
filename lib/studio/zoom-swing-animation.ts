@@ -60,6 +60,12 @@ export interface Pose {
   scale: number;
   /** Vertical content offset, as a fraction of element height (+ = down). */
   offsetY: number;
+  /** Horizontal content offset, as a fraction of element width (+ = right). */
+  offsetX?: number;
+  /** Local content rotation in degrees around the element centre. */
+  rotationDeg?: number;
+  /** Additional blur as a fraction of element height. */
+  blur?: number;
 }
 export interface ElementTiming { start: number; duration: number }
 export type Phase = "hidden" | "entrance" | "hold" | "exit";
@@ -401,10 +407,15 @@ function drawPose(input: DrawInput, pose: Pose): void {
     ctx.clip();
   }
 
-  ctx.translate(0, pose.offsetY * element.height);
+  ctx.translate((pose.offsetX ?? 0) * element.width, pose.offsetY * element.height);
+  ctx.rotate(((pose.rotationDeg ?? 0) * Math.PI) / 180);
   ctx.scale(pose.scale, pose.scale);
   ctx.scale(element.flipX ? -1 : 1, element.flipY ? -1 : 1);
-  ctx.filter = input.filter || "none";
+  const blurPixels = Math.max(0, pose.blur ?? 0) * element.height;
+  const baseFilter = input.filter && input.filter !== "none" ? input.filter : "";
+  ctx.filter = blurPixels > 0
+    ? (baseFilter ? baseFilter + " " : "") + "blur(" + blurPixels + "px)"
+    : (input.filter || "none");
 
   const crop = element.crop ?? { x: 0, y: 0, width: input.sourceWidth, height: input.sourceHeight };
   ctx.drawImage(

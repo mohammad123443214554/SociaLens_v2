@@ -10,7 +10,7 @@ import {
   type FrameSample,
 } from './zoom-swing-animation.ts'
 import { WHIP_DEFAULTS, sampleWhipSlide, type WhipSample } from './whip-slide-animation.ts'
-import { PRISM_WAVE_DEFAULTS, samplePrismWave, samplePrismWavePreview, type PrismWaveSample } from './prism-wave-animation.ts'
+import { samplePhonkImpactAt } from './phonk-impact-animation.ts'
 import {
   fromStudioSettings,
   sampleOldTv,
@@ -51,29 +51,16 @@ export const STUDIO_ELEMENT_WHIP: TextAnimationDefinition = {
   keyframes: [{ at: 0 }, { at: 1 }],
 }
 
-/** Original chromatic wave transition, implemented as a deterministic GPU shader. */
-export const STUDIO_ELEMENT_PRISM_WAVE: TextAnimationDefinition = {
-  id: 'prism-wave',
-  name: 'Prism Wave',
-  description: 'An expanding, noise-warped chromatic ripple with liquid distortion, spectral fringing and a luminous moving crest.',
-  category: 'Popular',
-  mode: 'loop',
-  defaultDurationMs: 700,
-  defaultEasing: 'linear',
-  compositing: 'replace',
-  keyframes: [{ at: 0 }, { at: 1 }],
+/** Phonk-style punch, controlled bass shake and motion blur. */
+export const STUDIO_ELEMENT_PHONK_IMPACT: TextAnimationDefinition = {
+  id:'phonk-impact', name:'Phonk Impact',
+  description:'A sharp punch-in pop, controlled bass shake and motion blur with frame-safe geometry.',
+  category:'Popular', mode:'loop', defaultDurationMs:720, defaultEasing:'linear',
+  compositing:'replace', keyframes:[{at:0},{at:1}],
 }
-
-export const STUDIO_ELEMENT_PRISM_WAVE_DEFAULTS = normalizeTextAnimationSettings({
-  animationId: STUDIO_ELEMENT_PRISM_WAVE.id,
-  durationMs: STUDIO_ELEMENT_PRISM_WAVE.defaultDurationMs,
-  delayMs: 0,
-  repeatCount: 1,
-  direction: 'normal',
-  easing: 'linear',
-  speed: 1,
-  intensity: 1,
-  enabled: true,
+export const STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS = normalizeTextAnimationSettings({
+  animationId:STUDIO_ELEMENT_PHONK_IMPACT.id, durationMs:STUDIO_ELEMENT_PHONK_IMPACT.defaultDurationMs,
+  delayMs:0, repeatCount:1, direction:'normal', easing:'linear', speed:1, intensity:1, enabled:true,
 })
 
 /** Canva Old TV CRT switch-on, measured from the supplied 30 fps recording. */
@@ -122,13 +109,13 @@ export function getStudioElementPreviewDurationMs(
   layerDurationSeconds: number,
 ): number {
   const normalized = normalizeTextAnimationSettings(settings)
-  const defaultDurationMs = normalized.animationId === STUDIO_ELEMENT_PRISM_WAVE.id
-    ? STUDIO_ELEMENT_PRISM_WAVE.defaultDurationMs
+  const defaultDurationMs = normalized.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id
+    ? STUDIO_ELEMENT_PHONK_IMPACT.defaultDurationMs
     : normalized.animationId === STUDIO_ELEMENT_OLD_TV.id
       ? STUDIO_ELEMENT_OLD_TV.defaultDurationMs
       : normalized.animationId === STUDIO_ELEMENT_ZOOM.id
-      ? STUDIO_ELEMENT_ZOOM.defaultDurationMs
-      : STUDIO_ELEMENT_WHIP.defaultDurationMs
+        ? STUDIO_ELEMENT_ZOOM.defaultDurationMs
+        : STUDIO_ELEMENT_WHIP.defaultDurationMs
   const layerDuration = Number.isFinite(layerDurationSeconds) ? Math.max(0, layerDurationSeconds) : 0
   const delaySeconds = Math.min(
     Math.max(0, (normalized.delayMs || 0) / 1000),
@@ -247,62 +234,6 @@ export function shouldUseOldTvCanvas(sample: OldTvSample | null | undefined): bo
   return Boolean(sample?.visible && sample.pose && (sample.phase === 'enter' || sample.phase === 'exit'))
 }
 
-/** Timeline sampler shared by the editor preview, playback and export. */
-export function sampleStudioPrismWaveFrame(input: {
-  settings?: Partial<TextAnimationSettings> | null
-  animateAtEnd?: boolean
-  entranceOnly?: boolean
-  timelineTimeSeconds: number
-  layerStartSeconds: number
-  layerDurationSeconds: number
-}): PrismWaveSample | null {
-  const normalized = normalizeTextAnimationSettings(input.settings)
-  if (!normalized.enabled || normalized.animationId !== STUDIO_ELEMENT_PRISM_WAVE.id) return null
-  const layerStart = Math.max(0, Number.isFinite(input.layerStartSeconds) ? input.layerStartSeconds : 0)
-  const layerDuration = Math.max(0, Number.isFinite(input.layerDurationSeconds) ? input.layerDurationSeconds : 0)
-  if (layerDuration <= 0) return { visible: false, phase: 'hidden', progress: null }
-  return samplePrismWave(
-    input.timelineTimeSeconds,
-    { start: layerStart, duration: layerDuration },
-    {
-      mode: input.animateAtEnd === true && input.entranceOnly !== true ? 'both' : 'enter',
-      duration: (normalized.durationMs ?? STUDIO_ELEMENT_PRISM_WAVE.defaultDurationMs) / 1000,
-      delay: (normalized.delayMs ?? 0) / 1000,
-      speed: normalized.speed ?? 1,
-      intensity: normalized.intensity ?? 1,
-      fps: 30,
-    },
-  )
-}
-
-/** Private-clock demo preview always plays just the entrance. */
-export function sampleStudioPrismWavePreview(
-  elapsedSeconds: number,
-  settings?: Partial<TextAnimationSettings> | null,
-): PrismWaveSample {
-  const normalized = normalizeTextAnimationSettings({
-    ...settings,
-    animationId: STUDIO_ELEMENT_PRISM_WAVE.id,
-    durationMs: settings?.durationMs ?? STUDIO_ELEMENT_PRISM_WAVE.defaultDurationMs,
-    delayMs: settings?.delayMs ?? 0,
-    speed: settings?.speed ?? 1,
-    intensity: settings?.intensity ?? 1,
-    enabled: true,
-  })
-  return samplePrismWavePreview(elapsedSeconds, {
-    duration: (normalized.durationMs ?? STUDIO_ELEMENT_PRISM_WAVE.defaultDurationMs) / 1000,
-    delay: (normalized.delayMs ?? 0) / 1000,
-    speed: normalized.speed ?? 1,
-    intensity: normalized.intensity ?? 1,
-    fps: 30,
-  })
-}
-
-/** The dedicated GPU canvas is only needed while the wave is crossing the image. */
-export function shouldUsePrismWaveCanvas(sample: PrismWaveSample | null | undefined): boolean {
-  return Boolean(sample?.visible && sample.progress !== null && (sample.phase === 'enter' || sample.phase === 'exit'))
-}
-
 export const STUDIO_ELEMENT_ZOOM_DEFAULTS = normalizeTextAnimationSettings({
   animationId: STUDIO_ELEMENT_ZOOM.id,
   durationMs: STUDIO_ELEMENT_ZOOM.defaultDurationMs,
@@ -324,9 +255,20 @@ export function sampleStudioElementFrame(input: {
   layerStartSeconds: number
   layerDurationSeconds: number
   motionBlur?: boolean
+  elementAspect?: number
 }): FrameSample | null {
   const normalized = normalizeTextAnimationSettings(input.settings)
-  if (!normalized.enabled || normalized.animationId !== STUDIO_ELEMENT_ZOOM.id) return null
+  if (!normalized.enabled) return null
+  if (normalized.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id) {
+    return samplePhonkImpactAt(input.timelineTimeSeconds,
+      { start: Math.max(0, input.layerStartSeconds), duration: Math.max(0, input.layerDurationSeconds) },
+      { duration:(normalized.durationMs || STUDIO_ELEMENT_PHONK_IMPACT.defaultDurationMs)/1000,
+        delay:(normalized.delayMs || 0)/1000, speed:normalized.speed || 1,
+        intensity:normalized.intensity ?? 1, animateAtEnd:input.animateAtEnd,
+        entranceOnly:input.entranceOnly, elementAspect:input.elementAspect ?? 1,
+        motionBlur:input.motionBlur !== false })
+  }
+  if (normalized.animationId !== STUDIO_ELEMENT_ZOOM.id) return null
 
   const layerStart = Math.max(0, Number.isFinite(input.layerStartSeconds) ? input.layerStartSeconds : 0)
   const layerDuration = Math.max(0, Number.isFinite(input.layerDurationSeconds) ? input.layerDurationSeconds : 0)
