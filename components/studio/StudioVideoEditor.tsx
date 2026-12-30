@@ -222,14 +222,14 @@ function getCanvasBoundaryClipPath(
   rotation = 0,
   skewX = 0,
   skewY = 0,
+  allowLayerOverflow = false,
 ): string | undefined {
   if (!canvasWidth || !canvasHeight || !width || !height) return undefined
 
   // The artwork is transformed around its own centre. Convert the canvas
-  // rectangle back into the element's local coordinate space, then intersect
-  // it with the element bounds. This keeps the artwork clipped to the canvas
-  // even when the element is rotated or skewed, while leaving its selection
-  // frame and handles outside the clip.
+  // rectangle back into the element's local coordinate space. Normal elements
+  // also intersect with their layer bounds; Phonk zoom skips only that layer
+  // intersection so the canvas remains the clipping boundary.
   const radians = rotation * Math.PI / 180
   const cosine = Math.cos(radians)
   const sine = Math.sin(radians)
@@ -275,28 +275,33 @@ function getCanvasBoundaryClipPath(
     polygon = output
   }
 
-  clip(point => point.x >= 0, (start, end) => {
-    const t = (0 - start.x) / (end.x - start.x)
-    return { x: 0, y: start.y + (end.y - start.y) * t }
-  })
-  clip(point => point.x <= elementWidth, (start, end) => {
-    const t = (elementWidth - start.x) / (end.x - start.x)
-    return { x: elementWidth, y: start.y + (end.y - start.y) * t }
-  })
-  clip(point => point.y >= 0, (start, end) => {
-    const t = (0 - start.y) / (end.y - start.y)
-    return { x: start.x + (end.x - start.x) * t, y: 0 }
-  })
-  clip(point => point.y <= elementHeight, (start, end) => {
-    const t = (elementHeight - start.y) / (end.y - start.y)
-    return { x: start.x + (end.x - start.x) * t, y: elementHeight }
-  })
+  if (!allowLayerOverflow) {
+    clip(point => point.x >= 0, (start, end) => {
+      const t = (0 - start.x) / (end.x - start.x)
+      return { x: 0, y: start.y + (end.y - start.y) * t }
+    })
+    clip(point => point.x <= elementWidth, (start, end) => {
+      const t = (elementWidth - start.x) / (end.x - start.x)
+      return { x: elementWidth, y: start.y + (end.y - start.y) * t }
+    })
+    clip(point => point.y >= 0, (start, end) => {
+      const t = (0 - start.y) / (end.y - start.y)
+      return { x: start.x + (end.x - start.x) * t, y: 0 }
+    })
+    clip(point => point.y <= elementHeight, (start, end) => {
+      const t = (elementHeight - start.y) / (end.y - start.y)
+      return { x: start.x + (end.x - start.x) * t, y: elementHeight }
+    })
+  }
 
   if (polygon.length < 3) return 'polygon(0 0, 0 0, 0 0)'
-  const points = polygon.map(point =>
-    (Math.max(0, Math.min(100, point.x / elementWidth * 100))).toFixed(4) + '% ' +
-    (Math.max(0, Math.min(100, point.y / elementHeight * 100))).toFixed(4) + '%'
-  )
+  const points = polygon.map(point => {
+    const localX = point.x / elementWidth * 100
+    const localY = point.y / elementHeight * 100
+    const xPercent = allowLayerOverflow ? localX : Math.max(0, Math.min(100, localX))
+    const yPercent = allowLayerOverflow ? localY : Math.max(0, Math.min(100, localY))
+    return xPercent.toFixed(4) + '% ' + yPercent.toFixed(4) + '%'
+  })
   return 'polygon(' + points.join(', ') + ')'
 }
 
@@ -6363,7 +6368,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   const elementTop = element.y + element.height * cropTop
                   const elementWidth = element.width * cropWidth
                   const elementHeight = element.height * cropHeight
-                  const elementClipPath = getCanvasBoundaryClipPath(elementLeft, elementTop, elementWidth, elementHeight, canvasRef.current?.clientWidth || 0, canvasRef.current?.clientHeight || 0, element.rotation || 0, element.skewX || 0, element.skewY || 0)
+                  const elementClipPath = getCanvasBoundaryClipPath(elementLeft, elementTop, elementWidth, elementHeight, canvasRef.current?.clientWidth || 0, canvasRef.current?.clientHeight || 0, element.rotation || 0, element.skewX || 0, element.skewY || 0, isPhonkImpact)
                   const previewCanvasWidth = canvasRef.current?.clientWidth || 0
                   const previewScale = previewCanvasWidth / Math.max(1, exportWidth)
                   const exportElementWidth = elementWidth / 100 * exportWidth
@@ -6392,12 +6397,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   const resizeHandle = 'absolute z-30 h-3 w-3 rounded-full border-2 border-white bg-sky-400 shadow-md touch-none'
                   const cropHandle = 'absolute z-20 rounded-full border border-white bg-fuchsia-500 shadow-lg touch-none'
                   return <div key={element.id} data-element-layer-id={element.id} onPointerDown={event => beginElementDrag(event, element, 'move')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} onClick={event => { event.stopPropagation(); setSelectedElementId(element.id); setSelectedTextId(null); setSelectedId(null) }} className={'absolute z-10 cursor-move touch-none ' + (selected ? 'border border-sky-300 shadow-[0_0_0_1px_rgba(56,189,248,.35)]' : 'hover:outline hover:outline-1 hover:outline-white/40')} style={{ ...getElementAdjustmentFrame(element.adjustments), left: elementLeft + '%', top: elementTop + '%', width: elementWidth + '%', height: elementHeight + '%', transform: 'perspective(900px) rotate('+(element.rotation||0)+'deg) skew('+(element.skewX||0)+'deg,'+(element.skewY||0)+'deg)', transformOrigin: 'center center' }}>
-                    {element.kind === 'image' ? <div className={'pointer-events-none absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ clipPath: isPhonkImpact ? 'none' : elementClipPath }}><svg aria-hidden="true" className="absolute h-0 w-0 overflow-hidden"><defs><filter id={getElementDetailFilterId(element.id)} colorInterpolationFilters="sRGB" x="-10%" y="-10%" width="120%" height="120%">
+                    {element.kind === 'image' ? <div className={'pointer-events-none absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ clipPath: elementClipPath }}><svg aria-hidden="true" className="absolute h-0 w-0 overflow-hidden"><defs><filter id={getElementDetailFilterId(element.id)} colorInterpolationFilters="sRGB" x="-10%" y="-10%" width="120%" height="120%">
                         {Math.abs(element.adjustments?.sharpness || 0) > 0 && (element.adjustments?.sharpness || 0) < 0 ? <feGaussianBlur in="SourceGraphic" stdDeviation={Math.abs(element.adjustments?.sharpness || 0) / 42} result="sharpResult" /> : <><feGaussianBlur in="SourceGraphic" stdDeviation="0.9" result="fineBlur" /><feComposite in="SourceGraphic" in2="fineBlur" operator="arithmetic" k2={1 + Math.max(0, element.adjustments?.sharpness || 0) / 100 * 2.2} k3={-Math.max(0, element.adjustments?.sharpness || 0) / 100 * 2.2} result="sharpResult" /></>}
                         {Math.abs(element.adjustments?.clarity || 0) > 0 && (element.adjustments?.clarity || 0) < 0 ? <feGaussianBlur in="sharpResult" stdDeviation={Math.abs(element.adjustments?.clarity || 0) / 35} result="detailResult" /> : <><feGaussianBlur in="sharpResult" stdDeviation="2.4" result="clarityBlur" /><feComposite in="sharpResult" in2="clarityBlur" operator="arithmetic" k2={1 + Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} k3={-Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} result="detailResult" /></>}
                         {(element.adjustments?.outline || 0)!==0 && <><feMorphology in="SourceAlpha" operator="dilate" radius={Math.max(1,Math.abs(element.adjustments?.outline||0)/12)} result="expandedAlpha" /><feComposite in="expandedAlpha" in2="SourceAlpha" operator="out" result="outlineMask" /><feFlood floodColor={(element.adjustments?.outline||0)>0?'#000000':'#ffffff'} result="outlineColor" /><feComposite in="outlineColor" in2="outlineMask" operator="in" result="outlinePaint" /></>}
                         {(element.adjustments?.frame || 0)>0 && <><feMorphology in="SourceAlpha" operator="erode" radius={Math.max(1,(element.adjustments?.frame||0)/12)} result="innerAlpha" /><feComposite in="SourceAlpha" in2="innerAlpha" operator="out" result="frameMask" /><feFlood floodColor="#ffffff" result="frameColor" /><feComposite in="frameColor" in2="frameMask" operator="in" result="framePaint" /></>}
-                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' + (elementAnimationBlur > 0 ? ' blur(' + elementAnimationBlur + 'px)' : '') }} />{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className={'pointer-events-none absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ clipPath: isPhonkImpact ? 'none' : elementClipPath }}><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video crossOrigin="anonymous" onError={event => { const node = event.currentTarget; if (node.hasAttribute("crossorigin")) { node.removeAttribute("crossorigin"); node.load() } }} src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments)+(elementAnimationBlur>0?' blur('+elementAnimationBlur+'px)':''),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div>}
+                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' + (elementAnimationBlur > 0 ? ' blur(' + elementAnimationBlur + 'px)' : '') }} />{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className={'pointer-events-none absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ clipPath: elementClipPath }}><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video crossOrigin="anonymous" onError={event => { const node = event.currentTarget; if (node.hasAttribute("crossorigin")) { node.removeAttribute("crossorigin"); node.load() } }} src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments)+(elementAnimationBlur>0?' blur('+elementAnimationBlur+'px)':''),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div>}
                     {element.strokeStyle && element.strokeStyle !== 'none' && (element.strokeWeight ?? 0) > 0 && (() => {
                       const previewCanvasWidth = canvasRef.current?.clientWidth || 0
                       const previewCanvasHeight = canvasRef.current?.clientHeight || 0
