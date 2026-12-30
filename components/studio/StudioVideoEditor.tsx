@@ -6358,6 +6358,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   const selected = selectedElementId === element.id
                   const isWhipSlide = element.animation?.animationId === STUDIO_ELEMENT_WHIP.id
                   const isOldTv = element.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
+                  const isPhonkImpact = element.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id
                                     const elementLeft = element.x + element.width * cropLeft
                   const elementTop = element.y + element.height * cropTop
                   const elementWidth = element.width * cropWidth
