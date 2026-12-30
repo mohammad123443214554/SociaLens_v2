@@ -9,10 +9,11 @@ import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { StudioAIParticleLoader } from './StudioAIParticleLoader'
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName, createThreeDCustomizedAssetName, isThreeDCustomizedAssetName, createAnimeCustomizedAssetName, isAnimeCustomizedAssetName, createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName, createTextArtCustomizedAssetName, isTextArtCustomizedAssetName, createOneLineCustomizedAssetName, isOneLineCustomizedAssetName, createRealisticCustomizedAssetName, isRealisticCustomizedAssetName } from '@/lib/studio/sketch-customize'
 import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationSettings } from '@/lib/studio/animation-engine'
-import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, STUDIO_ELEMENT_OLD_TV, STUDIO_ELEMENT_OLD_TV_DEFAULTS, STUDIO_ELEMENT_PHONK_IMPACT, STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, shouldUseOldTvCanvas, sampleStudioElementFrame, sampleStudioWhipFrame, sampleStudioOldTvFrame, sampleStudioOldTvPreview } from '@/lib/studio/element-animation'
+import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, STUDIO_ELEMENT_OLD_TV, STUDIO_ELEMENT_OLD_TV_DEFAULTS, STUDIO_ELEMENT_PHONK_IMPACT, STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS, STUDIO_ELEMENT_RIPPLE, STUDIO_ELEMENT_RIPPLE_DEFAULTS, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, shouldUseOldTvCanvas, shouldUseRippleCanvas, sampleStudioElementFrame, sampleStudioWhipFrame, sampleStudioOldTvFrame, sampleStudioOldTvPreview, sampleStudioRippleFrame, sampleStudioRipplePreview } from '@/lib/studio/element-animation'
 import { drawAnimatedElement } from '@/lib/studio/zoom-swing-animation'
 import { drawWhipSlide, getWhipSlidePreviewPixelSize } from '@/lib/studio/whip-slide-animation'
 import { OldTvRenderer } from '@/lib/studio/old-tv-animation'
+import { RippleRenderer } from '@/lib/studio/ripple-animation'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
 import { EXIT_ANIMATIONS } from '@/lib/studio/exit-animations'
 import { BOUNCE_ELASTIC_ANIMATIONS } from '@/lib/studio/bounce-elastic-animations'
@@ -966,9 +967,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const elementAnimationPreviewRequest = useRef<number | null>(null)
   const [whipCanvasReadyIds, setWhipCanvasReadyIds] = useState<Set<string>>(() => new Set())
   const [oldTvCanvasReadyIds, setOldTvCanvasReadyIds] = useState<Set<string>>(() => new Set())
+  const [rippleCanvasReadyIds, setRippleCanvasReadyIds] = useState<Set<string>>(() => new Set())
   const whipPreviewScratchCanvases = useRef<Map<string, [HTMLCanvasElement, HTMLCanvasElement]>>(new Map())
   const oldTvPreviewRendererRef = useRef<OldTvRenderer | null>(null)
+  const ripplePreviewRendererRef = useRef<RippleRenderer | null>(null)
   const [oldTvPreviewError, setOldTvPreviewError] = useState<string | null>(null)
+  const [ripplePreviewError, setRipplePreviewError] = useState<string | null>(null)
   const [hydrated, setHydrated] = useState(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveSequence = useRef(0)
@@ -2868,6 +2872,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     layerStartSeconds: layer.timelineStart,
     layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
   })
+  const getElementRippleSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => sampleStudioRippleFrame({
+    settings: layer.animation,
+    animateAtEnd: layer.animateAtEnd,
+    entranceOnly,
+    timelineTimeSeconds: timelineTime,
+    layerStartSeconds: layer.timelineStart,
+    layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
+  })
   const getFormattedText = (layer: TextLayer) => {
     const value = layer.uppercase ? layer.text.toLocaleUpperCase() : layer.text
     if (layer.listStyle === 'bullet') return value.split(/\n/).map(line => line ? '• ' + line : line).join('\n')
@@ -3856,10 +3868,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     }
     oldTvPreviewRendererRef.current?.dispose()
     oldTvPreviewRendererRef.current = null
+    ripplePreviewRendererRef.current?.dispose()
+    ripplePreviewRendererRef.current = null
+    ripplePreviewRendererRef.current?.dispose()
+    ripplePreviewRendererRef.current = null
   }, [])
 
   useEffect(() => {
-    if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id].includes(selectedElement.animation?.animationId || '')) return
+    if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id, STUDIO_ELEMENT_RIPPLE.id].includes(selectedElement.animation?.animationId || '')) return
     let frame = 0
     const previewDuration = getStudioElementPreviewDurationMs(
       selectedElement.animation,
@@ -4172,6 +4188,111 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return () => window.cancelAnimationFrame(frame)
   }, [elements, playhead, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId, playing])
 
+  // Ripple uses the same WebGL2 renderer in the isolated demo preview and
+  // normal project playback. The project playhead is only read during playback.
+  useEffect(() => {
+    const rippleElements = elements.filter(element => element.animation?.animationId === STUDIO_ELEMENT_RIPPLE.id)
+    if (!rippleElements.length) return
+    let frame = 0
+    const redraw = () => {
+      for (const element of rippleElements) {
+        const canvas = Array.from(document.querySelectorAll<HTMLCanvasElement>('canvas[data-element-ripple-canvas]'))
+          .find(node => node.dataset.elementRippleCanvas === element.id)
+        if (!canvas) continue
+        const previewOnly = isElementAnimationPreviewing && selectedElementId === element.id
+        if (!previewOnly && !playing) {
+          canvas.style.display = 'none'
+          setRippleCanvasReadyIds(current => {
+            if (!current.has(element.id)) return current
+            const next = new Set(current); next.delete(element.id); return next
+          })
+          continue
+        }
+        const sample = previewOnly
+          ? sampleStudioRipplePreview(elementAnimationPreviewTime / 1000, element.animation)
+          : getElementRippleSample(element, playhead)
+        if (!shouldUseRippleCanvas(sample)) {
+          canvas.style.display = 'none'
+          setRippleCanvasReadyIds(current => {
+            if (!current.has(element.id)) return current
+            const next = new Set(current); next.delete(element.id); return next
+          })
+          continue
+        }
+        const viewport = canvas.parentElement
+        const source = viewport?.querySelector('img, video') as HTMLImageElement | HTMLVideoElement | null
+        if (!source) { canvas.style.display = 'none'; continue }
+        const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.videoWidth
+        const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.videoHeight
+        const sourceReady = source instanceof HTMLImageElement
+          ? source.complete && source.naturalWidth > 0
+          : source.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && source.videoWidth > 0
+        if (!sourceReady || !sourceWidth || !sourceHeight) { canvas.style.display = 'none'; continue }
+
+        // The overlay canvas is display:none until its first successful frame.
+        // Measure the untransformed parent rather than its rotated bounding box.
+        const layoutWidth = viewport?.clientWidth || 0
+        const layoutHeight = viewport?.clientHeight || 0
+        const previewSize = getWhipSlidePreviewPixelSize(layoutWidth, layoutHeight, window.devicePixelRatio || 1)
+        if (!previewSize) { canvas.style.display = 'none'; continue }
+        const { ratio, width, height } = previewSize
+        if (canvas.width !== width) canvas.width = width
+        if (canvas.height !== height) canvas.height = height
+        const context = canvas.getContext('2d')
+        if (!context) { canvas.style.display = 'none'; continue }
+        context.setTransform(1,0,0,1,0,0)
+        context.clearRect(0,0,width,height)
+
+        const left = element.kind === 'image' ? Math.min(0.95,Math.max(0,element.cropLeft||0)) : 0
+        const right = element.kind === 'image' ? Math.min(0.95-left,Math.max(0,element.cropRight||0)) : 0
+        const top = element.kind === 'image' ? Math.min(0.95,Math.max(0,element.cropTop||0)) : 0
+        const bottom = element.kind === 'image' ? Math.min(0.95-top,Math.max(0,element.cropBottom||0)) : 0
+        const crop = element.kind === 'image'
+          ? {x:sourceWidth*left,y:sourceHeight*top,width:sourceWidth*(1-left-right),height:sourceHeight*(1-top-bottom)}
+          : undefined
+        const visibleExportWidth = (element.width*(1-left-right)/100)*exportWidth
+        const visibleExportHeight = (element.height*(1-top-bottom)/100)*exportHeight
+        const previewScale = layoutWidth/Math.max(1,visibleExportWidth)
+        const cornerRadius = Math.min(
+          Math.max(0,Number(element.cornerRadius)||0),
+          Math.min(visibleExportWidth,visibleExportHeight)/2,
+        )*previewScale*ratio
+
+        try {
+          const renderer = ripplePreviewRendererRef.current ??= new RippleRenderer()
+          const status = renderer.render({
+            ctx:context,source,sourceWidth,sourceHeight,
+            element:{
+              x:0,y:0,width,height,
+              flipX:element.flipX===true,flipY:element.flipY===true,
+              cornerRadius,opacity:1,crop,
+            },
+            canvas:{width,height},sample:sample!,
+            pixelRatio:1,fit:'contain',
+            filter:getElementAdjustmentFilter(element.adjustments),
+            tint:element.kind==='video'&&element.color
+              ? {color:element.color,strength:Math.min(1,Math.max(0,element.colorStrength??0.72))}
+              : undefined,
+          })
+          if(status==='unavailable') throw new Error('Ripple needs WebGL2, which this browser could not provide.')
+          setRipplePreviewError(null)
+          canvas.style.display='block'
+          setRippleCanvasReadyIds(current=>current.has(element.id)?current:new Set(current).add(element.id))
+        } catch(cause) {
+          setRipplePreviewError(cause instanceof Error?cause.message:'Ripple preview could not be rendered.')
+          context.clearRect(0,0,width,height)
+          canvas.style.display='none'
+          setRippleCanvasReadyIds(current=>{
+            if(!current.has(element.id))return current
+            const next=new Set(current);next.delete(element.id);return next
+          })
+        }
+      }
+    }
+    frame=window.requestAnimationFrame(redraw)
+    return ()=>window.cancelAnimationFrame(frame)
+  },[elements,playhead,isElementAnimationPreviewing,elementAnimationPreviewTime,selectedElementId,playing,exportWidth,exportHeight])
+
   const startSelectedElementAnimationPreview = (elementId: string) => {
     if (elementAnimationPreviewRequest.current !== null) {
       cancelAnimationFrame(elementAnimationPreviewRequest.current)
@@ -4190,6 +4311,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       next.delete(elementId)
       return next
     })
+    setRippleCanvasReadyIds(current => {
+      if (!current.has(elementId)) return current
+      const next = new Set(current)
+      next.delete(elementId)
+      return next
+    })
+    setRipplePreviewError(null)
     // A demo preview has its own clock. Pause project playback, but never seek
     // or advance the visible timeline playhead.
     if (playing) {
@@ -4211,16 +4339,20 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
 
   const updateSelectedElementAnimationSettings = (patch: Partial<TextAnimationSettings>) => {
     if (!selectedElement) return
-    const animationId = selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id
-      ? STUDIO_ELEMENT_WHIP.id
-      : selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
-        ? STUDIO_ELEMENT_OLD_TV.id
-        : selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT.id : STUDIO_ELEMENT_ZOOM.id
-    const defaults = animationId === STUDIO_ELEMENT_WHIP.id
-      ? STUDIO_ELEMENT_WHIP_DEFAULTS
-      : animationId === STUDIO_ELEMENT_OLD_TV.id
-        ? STUDIO_ELEMENT_OLD_TV_DEFAULTS
-        : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
+    const animationId = selectedElement.animation?.animationId === STUDIO_ELEMENT_RIPPLE.id
+      ? STUDIO_ELEMENT_RIPPLE.id
+      : selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id
+        ? STUDIO_ELEMENT_WHIP.id
+        : selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
+          ? STUDIO_ELEMENT_OLD_TV.id
+          : selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT.id : STUDIO_ELEMENT_ZOOM.id
+    const defaults = animationId === STUDIO_ELEMENT_RIPPLE.id
+      ? STUDIO_ELEMENT_RIPPLE_DEFAULTS
+      : animationId === STUDIO_ELEMENT_WHIP.id
+        ? STUDIO_ELEMENT_WHIP_DEFAULTS
+        : animationId === STUDIO_ELEMENT_OLD_TV.id
+          ? STUDIO_ELEMENT_OLD_TV_DEFAULTS
+          : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
     setElements(items => items.map(item => item.id === selectedElement.id ? {
       ...item,
       animation: normalizeTextAnimationSettings({
@@ -4235,17 +4367,21 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
 
   const applySelectedElementAnimation = (animationId: string) => {
-    if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id].includes(animationId)) return
-    const defaults = animationId === STUDIO_ELEMENT_WHIP.id
-      ? STUDIO_ELEMENT_WHIP_DEFAULTS
-      : animationId === STUDIO_ELEMENT_OLD_TV.id
-        ? STUDIO_ELEMENT_OLD_TV_DEFAULTS
-        : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
-    const definition = animationId === STUDIO_ELEMENT_WHIP.id
-      ? STUDIO_ELEMENT_WHIP
-      : animationId === STUDIO_ELEMENT_OLD_TV.id
-        ? STUDIO_ELEMENT_OLD_TV
-        : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT : STUDIO_ELEMENT_ZOOM
+    if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id, STUDIO_ELEMENT_RIPPLE.id].includes(animationId)) return
+    const defaults = animationId === STUDIO_ELEMENT_RIPPLE.id
+      ? STUDIO_ELEMENT_RIPPLE_DEFAULTS
+      : animationId === STUDIO_ELEMENT_WHIP.id
+        ? STUDIO_ELEMENT_WHIP_DEFAULTS
+        : animationId === STUDIO_ELEMENT_OLD_TV.id
+          ? STUDIO_ELEMENT_OLD_TV_DEFAULTS
+          : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
+    const definition = animationId === STUDIO_ELEMENT_RIPPLE.id
+      ? STUDIO_ELEMENT_RIPPLE
+      : animationId === STUDIO_ELEMENT_WHIP.id
+        ? STUDIO_ELEMENT_WHIP
+        : animationId === STUDIO_ELEMENT_OLD_TV.id
+          ? STUDIO_ELEMENT_OLD_TV
+          : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT : STUDIO_ELEMENT_ZOOM
     const previous = selectedElement.animation?.animationId === animationId ? selectedElement.animation : defaults
     const settings = normalizeTextAnimationSettings({
       ...defaults,
@@ -4361,6 +4497,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     const exportElementRecoloredCanvases = new Map<string, HTMLCanvasElement>()
       const exportElementAdjustedCanvases = new Map<string, HTMLCanvasElement>()
     const exportOldTvRenderer = new OldTvRenderer()
+    const exportRippleRenderer = new RippleRenderer()
     const elementAnimationScratchCanvases = new Map<string, HTMLCanvasElement>()
     const createElementAnimationScratch = (elementId: string, width: number, height: number) => {
       let surface = elementAnimationScratchCanvases.get(elementId)
@@ -4548,6 +4685,73 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 tint: element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
                 drawOverlay: drawWhipOverlay,
               })
+            }
+            continue
+          }
+          const rippleSample = getElementRippleSample(element, timelineTime)
+          if (rippleSample) {
+            if (!rippleSample.visible) continue
+            const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
+            const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
+            const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
+            const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
+            const visibleWidth = width * (1 - left - right)
+            const visibleHeight = height * (1 - top - bottom)
+            const geometry = {
+              x: x + width * left, y: y + height * top,
+              width: visibleWidth, height: visibleHeight,
+              rotation: element.rotation || 0,
+              skewX: element.skewX || 0, skewY: element.skewY || 0,
+              flipX: element.flipX === true, flipY: element.flipY === true,
+              opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100,
+              cornerRadius: Math.max(0, Math.min(100, Number(element.cornerRadius) || 0)),
+            }
+            const drawRippleOverlay = (overlayContext: CanvasRenderingContext2D) => {
+              drawElementStroke(overlayContext, element, -visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight)
+              if (element.kind === 'image') {
+                const outline = Math.max(0, Math.min(100, element.adjustments?.outline || 0))
+                const frame = Math.max(0, Math.min(100, element.adjustments?.frame || 0))
+                if (outline > 0 || frame > 0) {
+                  overlayContext.strokeStyle = 'rgba(255,255,255,' + (Math.max(outline, frame) / 100) + ')'
+                  overlayContext.lineWidth = Math.max(1, Math.max(outline, frame) / 12)
+                  overlayContext.strokeRect(-visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight)
+                }
+              }
+            }
+            const canvasSize = { width: canvas.width, height: canvas.height }
+            if (element.kind === 'image') {
+              const source = exportElementAdjustedCanvases.get(element.id) || exportElementRecoloredCanvases.get(element.id) || exportElementImages.get(element.id)
+              if (!source) continue
+              const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.width
+              const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.height
+              const sourceCrop = {
+                x: sourceWidth * left, y: sourceHeight * top,
+                width: sourceWidth * (1 - left - right),
+                height: sourceHeight * (1 - top - bottom),
+              }
+              const status = exportRippleRenderer.render({
+                ctx, source, sourceWidth, sourceHeight,
+                element: { ...geometry, crop: sourceCrop },
+                canvas: canvasSize, sample: rippleSample, pixelRatio: 1, fit: 'contain',
+                filter: getElementAdjustmentFilter(element.adjustments),
+                drawOverlay: drawRippleOverlay,
+              })
+              if (status === 'unavailable') throw new Error('Ripple needs WebGL2, which this browser could not provide.')
+            } else {
+              const video = exportElementVideos.get(element.id)
+              if (!video) continue
+              const target = Math.min(element.trimEnd, element.trimStart + elapsed)
+              if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
+              if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
+              if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) continue
+              const status = exportRippleRenderer.render({
+                ctx, source: video, sourceWidth: video.videoWidth, sourceHeight: video.videoHeight,
+                element: geometry, canvas: canvasSize, sample: rippleSample, pixelRatio: 1, fit: 'contain',
+                filter: getElementAdjustmentFilter(element.adjustments),
+                tint: element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
+                drawOverlay: overlayContext => drawElementStroke(overlayContext, element, -visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight),
+              })
+              if (status === 'unavailable') throw new Error('Ripple needs WebGL2, which this browser could not provide.')
             }
             continue
           }
@@ -5043,6 +5247,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       exportVideos.forEach(video => { video.pause(); video.removeAttribute('src'); video.load() })
       exportElementVideos.forEach(video => { video.pause(); video.removeAttribute('src'); video.load() })
       exportOldTvRenderer.dispose()
+      exportRippleRenderer.dispose()
       if (audioContext) await audioContext.close().catch(() => undefined)
       exportStream?.getTracks().forEach(track => track.stop())
       exportStream = null
@@ -5887,7 +6092,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 <div className="mt-2 flex items-center justify-between"><span className="text-[8px] text-emerald-300">{faceRetouchAnalysis.faceCount} face{faceRetouchAnalysis.faceCount === 1 ? '' : 's'} detected</span><button type="button" onClick={() => void detectFaceRetouch()} disabled={faceRetouchBusy || faceRetouchRendering} className="text-[8px] font-semibold text-fuchsia-300 disabled:opacity-40">Redetect</button></div>
                 <section className="mt-3 rounded-lg border border-white/[0.07] bg-white/[0.025] p-3">
                   <h5 className="mb-2 text-[10px] font-bold text-slate-100">Eye colour</h5>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
                     {([{label:'Brown',color:'#70462a'},{label:'Blue',color:'#4b91c6'},{label:'Green',color:'#477b55'},{label:'Hazel',color:'#9a7948'}]).map(item => <button key={item.label} type="button" onClick={() => setFaceRetouchSettings(value => ({...value,eyeColor:item.color}))} className={'flex flex-col items-center gap-1 rounded-md border px-1 py-2 text-[8px] '+(faceRetouchSettings.eyeColor.toLowerCase()===item.color?'border-fuchsia-300/60 bg-fuchsia-500/10 text-white':'border-white/10 text-slate-300')}><span className="h-4 w-4 rounded-full border border-white/20" style={{backgroundColor:item.color}}/>{item.label}</button>)}
                   </div>
                   <label className="mt-3 flex items-center justify-between text-[9px] text-slate-300">Custom colour<input aria-label="Custom eye colour" type="color" value={faceRetouchSettings.eyeColor} onChange={event=>setFaceRetouchSettings(value=>({...value,eyeColor:event.target.value}))} className="h-8 w-12 cursor-pointer rounded border border-white/10 bg-transparent p-0.5"/></label>
@@ -5909,7 +6114,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 </section>
                 <section className="mt-2 rounded-lg border border-white/[0.07] bg-white/[0.025] p-3">
                   <h5 className="mb-2 text-[10px] font-bold text-slate-100">Hair colour</h5>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
                     {([{label:'Black',color:'#201b19'},{label:'White',color:'#e6e0d6'},{label:'Red',color:'#a33b2a'},{label:'Brown',color:'#754b32'}]).map(item => <button key={item.label} type="button" onClick={() => setFaceRetouchSettings(value => ({...value,hairColor:item.color}))} className={'flex flex-col items-center gap-1 rounded-md border px-1 py-2 text-[8px] '+(faceRetouchSettings.hairColor.toLowerCase()===item.color?'border-fuchsia-300/60 bg-fuchsia-500/10 text-white':'border-white/10 text-slate-300')}><span className="h-4 w-4 rounded-full border border-white/20" style={{backgroundColor:item.color}}/>{item.label}</button>)}
                   </div>
                   <label className="mt-3 flex items-center justify-between text-[9px] text-slate-300">Custom colour<input aria-label="Custom hair colour" type="color" value={faceRetouchSettings.hairColor} onChange={event=>setFaceRetouchSettings(value=>({...value,hairColor:event.target.value}))} className="h-8 w-12 cursor-pointer rounded border border-white/10 bg-transparent p-0.5"/></label>
@@ -6127,10 +6332,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 const isWhipSlide = selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id
                 const isOldTv = selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
                 const isPhonkImpact = selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id
-                const definition = isWhipSlide ? STUDIO_ELEMENT_WHIP : isOldTv ? STUDIO_ELEMENT_OLD_TV : isPhonkImpact ? STUDIO_ELEMENT_PHONK_IMPACT : STUDIO_ELEMENT_ZOOM
-                const defaults = isWhipSlide ? STUDIO_ELEMENT_WHIP_DEFAULTS : isOldTv ? STUDIO_ELEMENT_OLD_TV_DEFAULTS : isPhonkImpact ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
+                const isRipple = selectedElement.animation?.animationId === STUDIO_ELEMENT_RIPPLE.id
+                const definition = isRipple ? STUDIO_ELEMENT_RIPPLE : isWhipSlide ? STUDIO_ELEMENT_WHIP : isOldTv ? STUDIO_ELEMENT_OLD_TV : isPhonkImpact ? STUDIO_ELEMENT_PHONK_IMPACT : STUDIO_ELEMENT_ZOOM
+                const defaults = isRipple ? STUDIO_ELEMENT_RIPPLE_DEFAULTS : isWhipSlide ? STUDIO_ELEMENT_WHIP_DEFAULTS : isOldTv ? STUDIO_ELEMENT_OLD_TV_DEFAULTS : isPhonkImpact ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
                 const animation = normalizeTextAnimationSettings(selectedElement.animation?.animationId === definition.id ? selectedElement.animation : defaults)
-                const hasAnimation = selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id || isWhipSlide || isOldTv || isPhonkImpact
+                const hasAnimation = selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id || isWhipSlide || isOldTv || isPhonkImpact || isRipple
                 return <section className="rounded-xl border border-fuchsia-400/20 bg-gradient-to-br from-violet-500/[0.10] to-fuchsia-500/[0.07] p-3">
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div><div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-fuchsia-300" /><h3 className="text-[11px] font-bold text-white">Motion controls</h3></div><p className="mt-1 text-[8px] text-slate-500">Per element layer</p></div>
@@ -6140,18 +6346,18 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                     <label className="min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>Duration</span><span className="tabular-nums text-fuchsia-200">{(animation.durationMs! / 1000).toFixed(2)}s</span></span><input aria-label="Element animation duration" type="range" min="250" max="2500" step="50" value={animation.durationMs} onChange={event => updateSelectedElementAnimationSettings({ durationMs: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
                     <label className="min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>Delay</span><span className="tabular-nums text-fuchsia-200">{(animation.delayMs! / 1000).toFixed(2)}s</span></span><input aria-label="Element animation delay" type="range" min="0" max="3000" step="50" value={animation.delayMs} onChange={event => updateSelectedElementAnimationSettings({ delayMs: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
                     {isPhonkImpact && <label className="col-span-2 min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>Beat tempo</span><span className="tabular-nums text-fuchsia-200">{Math.round(animation.bpm || 160)} BPM</span></span><input aria-label="Phonk Beat tempo" type="range" min="80" max="220" step="1" value={animation.bpm || 160} onChange={event => updateSelectedElementAnimationSettings({ bpm: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>}
-                    {isPhonkImpact && <label className="col-span-2 min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>Intensity</span><span className="tabular-nums text-fuchsia-200">{(animation.intensity || 1).toFixed(2)}x</span></span><input aria-label="Phonk Beat intensity" type="range" min="0.25" max="2" step="0.05" value={animation.intensity || 1} onChange={event => updateSelectedElementAnimationSettings({ intensity: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>}
+                    {(isPhonkImpact || isRipple) && <label className="col-span-2 min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>{isRipple ? 'Ripple intensity' : 'Intensity'}</span><span className="tabular-nums text-fuchsia-200">{(animation.intensity ?? 1).toFixed(2)}x</span></span><input aria-label={isRipple ? 'Ripple intensity' : 'Phonk Beat intensity'} type="range" min="0" max="2" step="0.05" value={animation.intensity ?? 1} onChange={event => updateSelectedElementAnimationSettings({ intensity: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>}
                     <label className="min-w-0 text-[9px] text-slate-300 col-span-2"><span className="flex justify-between"><span>Speed</span><span className="tabular-nums text-fuchsia-200">{animation.speed!.toFixed(2)}x</span></span><input aria-label="Element animation speed" type="range" min="0.25" max="3" step="0.05" value={animation.speed} onChange={event => updateSelectedElementAnimationSettings({ speed: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
                   </div>
-                  <p className="mt-2 text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'The measured Whip Slide moves from right to left with a horizontal stretch, mirrored slices and directional smear.' : isOldTv ? 'The Old TV CRT turns on from a tiny dot, opens with curvature and RGB fringing, then returns to the original image.' : isPhonkImpact ? 'Beat-synced bounce zoom, impact shake, rotation and radial flash. Uses the original Montagem beat formulas; zoom expands beyond the layer box instead of cutting the photo at its sides.' : 'The measured Zoom Swing motion curve stays consistent. Duration and speed only change its playback timing.'}</p>{isOldTv && oldTvPreviewError && <p role="alert" className="mt-2 text-[9px] leading-4 text-rose-300">Old TV could not render: {oldTvPreviewError}</p>}
+                  <p className="mt-2 text-[8px] leading-4 text-slate-500">{isRipple ? 'Concentric water-like rings travel across the image, bend the actual photo/video pixels, and settle back to the original.' : isWhipSlide ? 'The measured Whip Slide moves from right to left with a horizontal stretch, mirrored slices and directional smear.' : isOldTv ? 'The Old TV CRT turns on from a tiny dot, opens with curvature and RGB fringing, then returns to the original image.' : isPhonkImpact ? 'Beat-synced bounce zoom, impact shake, rotation and radial flash. Uses the original Montagem beat formulas; zoom expands beyond the layer box instead of cutting the photo at its sides.' : 'The measured Zoom Swing motion curve stays consistent. Duration and speed only change its playback timing.'}</p>{isOldTv && oldTvPreviewError && <p role="alert" className="mt-2 text-[9px] leading-4 text-rose-300">Old TV could not render: {oldTvPreviewError}</p>}{isRipple && ripplePreviewError && <p role="alert" className="mt-2 text-[9px] leading-4 text-rose-300">Ripple could not render: {ripplePreviewError}</p>}
                   <label className="mt-2 flex items-start gap-2 rounded-lg border border-fuchsia-400/15 bg-fuchsia-500/[0.05] px-2.5 py-2 text-[9px] font-medium text-slate-200">
                     <input type="checkbox" aria-label="Also animate at end" checked={selectedElement.animateAtEnd === true} onChange={event => setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animateAtEnd: event.target.checked } : item))} className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-fuchsia-500" />
-                    <span><span className="block font-semibold text-fuchsia-100">Also animate at end</span><span className="mt-0.5 block text-[8px] leading-4 text-slate-500">{isWhipSlide ? 'Plays the Whip Slide motion in reverse as the element leaves the timeline.' : isOldTv ? 'Reverses the CRT switch-on as the element leaves the timeline.' : isPhonkImpact ? 'Plays the same beat-synced motion as the element leaves the timeline.' : 'Plays the same Zoom motion in reverse as the element leaves the timeline.'}</span></span>
+                    <span><span className="block font-semibold text-fuchsia-100">Also animate at end</span><span className="mt-0.5 block text-[8px] leading-4 text-slate-500">{isRipple ? 'Reverses the same concentric ripple as the element leaves the timeline.' : isWhipSlide ? 'Plays the Whip Slide motion in reverse as the element leaves the timeline.' : isOldTv ? 'Reverses the CRT switch-on as the element leaves the timeline.' : isPhonkImpact ? 'Plays the same beat-synced motion as the element leaves the timeline.' : 'Plays the same Zoom motion in reverse as the element leaves the timeline.'}</span></span>
                   </label>
                 </section>
               })()}
               <section className="rounded-xl">
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     title="Preview Zoom Swing"
@@ -6217,6 +6423,23 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                         <rect x="18" y="14" width="40" height="38" rx="3" fill="#c084fc" fillOpacity=".14" stroke="#e879f9" strokeWidth="1.2"/>
                         <path d="M38 12 28 31h9l-3 17 15-23h-10l5-13z" fill="#f0abfc" stroke="#fff" strokeWidth="1" strokeLinejoin="round"/>
                         <path d="M7 22h8m-4-4 4 4-4 4M69 44h-8m4-4-4 4 4 4" fill="none" stroke="#22d3ee" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                      </svg>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    title="Preview Ripple"
+                    aria-label="Preview Ripple concentric distortion animation on canvas"
+                    aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_RIPPLE.id}
+                    onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_RIPPLE.id)}
+                    className={'group flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-xl border p-2 transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_RIPPLE.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}
+                  >
+                    <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629] transition group-hover:bg-[#171d35]">
+                      <svg viewBox="0 0 76 66" aria-hidden="true" className="h-full w-full">
+                        <circle cx="38" cy="33" r="7" fill="#f0abfc" fillOpacity=".16" stroke="#f0abfc" strokeWidth="1.8"/>
+                        <circle cx="38" cy="33" r="16" fill="none" stroke="#c084fc" strokeWidth="1.8" opacity=".9"/>
+                        <circle cx="38" cy="33" r="25" fill="none" stroke="#e879f9" strokeWidth="1.8" opacity=".75"/>
+                        <circle cx="38" cy="33" r="32" fill="none" stroke="#22d3ee" strokeWidth="1.5" opacity=".55"/>
                       </svg>
                     </span>
                   </button>
@@ -6364,6 +6587,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   const isWhipSlide = element.animation?.animationId === STUDIO_ELEMENT_WHIP.id
                   const isOldTv = element.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
                   const isPhonkImpact = element.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id
+                  const isRipple = element.animation?.animationId === STUDIO_ELEMENT_RIPPLE.id
                                     const elementLeft = element.x + element.width * cropLeft
                   const elementTop = element.y + element.height * cropTop
                   const elementWidth = element.width * cropWidth
@@ -6388,7 +6612,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       : getElementOldTvSample(element, elementTimelineTime)
                     : null
                   const showOldTvCanvas = isOldTv && shouldUseOldTvCanvas(elementOldTvSample) && oldTvCanvasReadyIds.has(element.id)
-                   const showElementSource = !showWhipSlideCanvas && !hideWhipSlideSource && !showOldTvCanvas
+                  const elementRippleSample = isRipple && (elementPreviewOnly || playing)
+                    ? elementPreviewOnly
+                      ? sampleStudioRipplePreview(elementAnimationPreviewTime / 1000, element.animation)
+                      : getElementRippleSample(element, elementTimelineTime)
+                    : null
+                  const showRippleCanvas = isRipple && shouldUseRippleCanvas(elementRippleSample) && rippleCanvasReadyIds.has(element.id)
+                   const showElementSource = !showWhipSlideCanvas && !hideWhipSlideSource && !showOldTvCanvas && !showRippleCanvas
                   const elementAnimationBlur = Math.max(0, elementAnimationSample?.pose.blur ?? 0) * exportElementHeight * previewScale
                   const elementAnimationFlash = Math.max(0, Math.min(0.55, elementAnimationSample?.pose.flash ?? 0))
                    const elementAnimationTransform = elementAnimationSample?.visible
@@ -6402,7 +6632,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                         {Math.abs(element.adjustments?.clarity || 0) > 0 && (element.adjustments?.clarity || 0) < 0 ? <feGaussianBlur in="sharpResult" stdDeviation={Math.abs(element.adjustments?.clarity || 0) / 35} result="detailResult" /> : <><feGaussianBlur in="sharpResult" stdDeviation="2.4" result="clarityBlur" /><feComposite in="sharpResult" in2="clarityBlur" operator="arithmetic" k2={1 + Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} k3={-Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} result="detailResult" /></>}
                         {(element.adjustments?.outline || 0)!==0 && <><feMorphology in="SourceAlpha" operator="dilate" radius={Math.max(1,Math.abs(element.adjustments?.outline||0)/12)} result="expandedAlpha" /><feComposite in="expandedAlpha" in2="SourceAlpha" operator="out" result="outlineMask" /><feFlood floodColor={(element.adjustments?.outline||0)>0?'#000000':'#ffffff'} result="outlineColor" /><feComposite in="outlineColor" in2="outlineMask" operator="in" result="outlinePaint" /></>}
                         {(element.adjustments?.frame || 0)>0 && <><feMorphology in="SourceAlpha" operator="erode" radius={Math.max(1,(element.adjustments?.frame||0)/12)} result="innerAlpha" /><feComposite in="SourceAlpha" in2="innerAlpha" operator="out" result="frameMask" /><feFlood floodColor="#ffffff" result="frameColor" /><feComposite in="frameColor" in2="frameMask" operator="in" result="framePaint" /></>}
-                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' + (elementAnimationBlur > 0 ? ' blur(' + elementAnimationBlur + 'px)' : '') }} />{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className={'pointer-events-none absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ clipPath: elementClipPath }}><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video crossOrigin="anonymous" onError={event => { const node = event.currentTarget; if (node.hasAttribute("crossorigin")) { node.removeAttribute("crossorigin"); node.load() } }} src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments)+(elementAnimationBlur>0?' blur('+elementAnimationBlur+'px)':''),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}</div></div></div>}
+                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' + (elementAnimationBlur > 0 ? ' blur(' + elementAnimationBlur + 'px)' : '') }} />{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}{isRipple && <canvas data-element-ripple-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showRippleCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className={'pointer-events-none absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ clipPath: elementClipPath }}><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video crossOrigin="anonymous" onError={event => { const node = event.currentTarget; if (node.hasAttribute("crossorigin")) { node.removeAttribute("crossorigin"); node.load() } }} src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments)+(elementAnimationBlur>0?' blur('+elementAnimationBlur+'px)':''),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}{isRipple && <canvas data-element-ripple-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showRippleCanvas ? 'block' : 'none' }} />}</div></div></div>}
                     {element.strokeStyle && element.strokeStyle !== 'none' && (element.strokeWeight ?? 0) > 0 && (() => {
                       const previewCanvasWidth = canvasRef.current?.clientWidth || 0
                       const previewCanvasHeight = canvasRef.current?.clientHeight || 0
