@@ -6092,7 +6092,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 <div className="mt-2 flex items-center justify-between"><span className="text-[8px] text-emerald-300">{faceRetouchAnalysis.faceCount} face{faceRetouchAnalysis.faceCount === 1 ? '' : 's'} detected</span><button type="button" onClick={() => void detectFaceRetouch()} disabled={faceRetouchBusy || faceRetouchRendering} className="text-[8px] font-semibold text-fuchsia-300 disabled:opacity-40">Redetect</button></div>
                 <section className="mt-3 rounded-lg border border-white/[0.07] bg-white/[0.025] p-3">
                   <h5 className="mb-2 text-[10px] font-bold text-slate-100">Eye colour</h5>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-4 gap-2">
                     {([{label:'Brown',color:'#70462a'},{label:'Blue',color:'#4b91c6'},{label:'Green',color:'#477b55'},{label:'Hazel',color:'#9a7948'}]).map(item => <button key={item.label} type="button" onClick={() => setFaceRetouchSettings(value => ({...value,eyeColor:item.color}))} className={'flex flex-col items-center gap-1 rounded-md border px-1 py-2 text-[8px] '+(faceRetouchSettings.eyeColor.toLowerCase()===item.color?'border-fuchsia-300/60 bg-fuchsia-500/10 text-white':'border-white/10 text-slate-300')}><span className="h-4 w-4 rounded-full border border-white/20" style={{backgroundColor:item.color}}/>{item.label}</button>)}
                   </div>
                   <label className="mt-3 flex items-center justify-between text-[9px] text-slate-300">Custom colour<input aria-label="Custom eye colour" type="color" value={faceRetouchSettings.eyeColor} onChange={event=>setFaceRetouchSettings(value=>({...value,eyeColor:event.target.value}))} className="h-8 w-12 cursor-pointer rounded border border-white/10 bg-transparent p-0.5"/></label>
@@ -6114,7 +6114,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 </section>
                 <section className="mt-2 rounded-lg border border-white/[0.07] bg-white/[0.025] p-3">
                   <h5 className="mb-2 text-[10px] font-bold text-slate-100">Hair colour</h5>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-4 gap-2">
                     {([{label:'Black',color:'#201b19'},{label:'White',color:'#e6e0d6'},{label:'Red',color:'#a33b2a'},{label:'Brown',color:'#754b32'}]).map(item => <button key={item.label} type="button" onClick={() => setFaceRetouchSettings(value => ({...value,hairColor:item.color}))} className={'flex flex-col items-center gap-1 rounded-md border px-1 py-2 text-[8px] '+(faceRetouchSettings.hairColor.toLowerCase()===item.color?'border-fuchsia-300/60 bg-fuchsia-500/10 text-white':'border-white/10 text-slate-300')}><span className="h-4 w-4 rounded-full border border-white/20" style={{backgroundColor:item.color}}/>{item.label}</button>)}
                   </div>
                   <label className="mt-3 flex items-center justify-between text-[9px] text-slate-300">Custom colour<input aria-label="Custom hair colour" type="color" value={faceRetouchSettings.hairColor} onChange={event=>setFaceRetouchSettings(value=>({...value,hairColor:event.target.value}))} className="h-8 w-12 cursor-pointer rounded border border-white/10 bg-transparent p-0.5"/></label>
