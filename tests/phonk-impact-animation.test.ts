@@ -44,7 +44,7 @@ test('timeline applies delay, beat motion, settled hold, exit motion and hidden 
   const settings={...STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS,durationMs:1500,delayMs:200,bpm:160,speed:1,intensity:1,enabled:true}
   const sample=(time:number,animateAtEnd=true)=>sampleStudioElementFrame({settings,animateAtEnd,timelineTimeSeconds:time,layerStartSeconds:1,layerDurationSeconds:5,elementAspect:9/16})
   assert.equal(sample(1.1)?.phase,'hold')
-  const enter=sample(1.25)
+  const enter=sample(1.2)
   assert.equal(enter?.phase,'entrance')
   assert.equal(enter?.pose.allowOverflow,true)
   assert.equal(enter?.pose.flash,0.55)
