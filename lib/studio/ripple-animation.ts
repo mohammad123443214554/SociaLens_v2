@@ -155,8 +155,9 @@ export class RippleRenderer {
   if(input.tint&&input.tint.strength>0){b.save();b.globalCompositeOperation='color';b.globalAlpha=clamp(input.tint.strength,0,1);b.fillStyle=input.tint.color;b.fillRect(0,0,w,h);b.restore()}
   b.restore()
   const moving=sample.phase==='enter'||sample.phase==='exit'
-  const effect=moving?this.applyEffect(w,h,sample):null
-  if(moving&&!effect)return 'unavailable'
+  const animated=moving&&sample.pose.intensity>0
+  const effect=animated?this.applyEffect(w,h,sample):null
+  if(animated&&!effect)return 'unavailable'
   ctx.save();ctx.beginPath();ctx.rect(0,0,canvas.width,canvas.height);ctx.clip()
   ctx.translate(el.x+el.width/2,el.y+el.height/2);ctx.rotate(((el.rotation??0)*Math.PI)/180)
   const tan=(d=0)=>Math.tan((d*Math.PI)/180);ctx.transform(1,tan(el.skewY),tan(el.skewX),1,0,0)
@@ -164,6 +165,6 @@ export class RippleRenderer {
   ctx.globalAlpha*=clamp(el.opacity??1,0,1)
   ctx.drawImage((effect??this.buffer) as CanvasImageSource,-pw/2,-ph/2,pw,ph)
   input.drawOverlay?.(ctx,el);ctx.restore()
-  return moving?'animated':'static'
+  return animated?'animated':'static'
  }
 }

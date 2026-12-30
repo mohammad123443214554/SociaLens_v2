@@ -40,6 +40,8 @@ jobs:
         run: npm run typecheck
 
       - name: Studio animation engine tests
+        env:
+          RUN_RIPPLE_PIXEL_TESTS: "1"
         run: npm run test:studio-animation
 
       - name: Studio playback clock tests
