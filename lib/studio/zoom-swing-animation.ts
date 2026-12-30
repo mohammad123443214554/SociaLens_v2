@@ -66,6 +66,10 @@ export interface Pose {
   rotationDeg?: number;
   /** Additional blur as a fraction of element height. */
   blur?: number;
+  /** Radial screen-blended beat flash opacity from 0 to 0.55. */
+  flash?: number;
+  /** Let zoom extend beyond the layer box while staying inside the output canvas. */
+  allowOverflow?: boolean;
 }
 export interface ElementTiming { start: number; duration: number }
 export type Phase = "hidden" | "entrance" | "hold" | "exit";
@@ -386,7 +390,9 @@ function traceRoundedRect(
 
 function drawPose(input: DrawInput, pose: Pose): void {
   const { ctx, element, source, canvas } = input;
-  const fixedClip = clipPolygon(element, canvas);
+  const fixedClip = pose.allowOverflow
+    ? [{ x: 0, y: 0 }, { x: canvas.width, y: 0 }, { x: canvas.width, y: canvas.height }, { x: 0, y: canvas.height }]
+    : clipPolygon(element, canvas);
   if (fixedClip.length < 3) return;
 
   ctx.save();
@@ -402,7 +408,7 @@ function drawPose(input: DrawInput, pose: Pose): void {
   // happens only after this clip, so no frame can paint beyond the canvas.
   const base = baseMatrix(element);
   ctx.transform(...base);
-  if ((element.cornerRadius ?? 0) > 0) {
+  if ((element.cornerRadius ?? 0) > 0 && !pose.allowOverflow) {
     traceRoundedRect(ctx, -element.width / 2, -element.height / 2, element.width, element.height, element.cornerRadius ?? 0);
     ctx.clip();
   }
@@ -424,6 +430,20 @@ function drawPose(input: DrawInput, pose: Pose): void {
     -element.width / 2, -element.height / 2, element.width, element.height,
   );
   ctx.filter = 'none'
+
+  const flash = clamp(pose.flash ?? 0, 0, 0.55)
+  if (flash > 0) {
+    ctx.save()
+    ctx.globalCompositeOperation = 'screen'
+    const radius = Math.max(element.width, element.height) * 0.68
+    const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, radius)
+    gradient.addColorStop(0, 'rgba(255,255,255,' + flash + ')')
+    gradient.addColorStop(0.24, 'rgba(168,85,247,' + (flash * 0.705882) + ')')
+    gradient.addColorStop(0.68, 'rgba(168,85,247,0)')
+    ctx.fillStyle = gradient
+    ctx.fillRect(-element.width / 2, -element.height / 2, element.width, element.height)
+    ctx.restore()
+  }
 
   if (input.tint && input.tint.strength > 0) {
     ctx.save();

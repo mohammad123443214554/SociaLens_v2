@@ -79,6 +79,8 @@ export type TextAnimationSettings = {
   intensity?: number
   /** Playback multiplier: 1 is the authored speed; values above 1 are faster. */
   speed?: number
+  /** Beat tempo used by music-synchronised element animations. */
+  bpm?: number
   enabled?: boolean
 }
 
@@ -186,6 +188,7 @@ export function normalizeTextAnimationSettings(
     easing: easings.includes(settings.easing as TextAnimationEasing) ? settings.easing : 'ease',
     intensity: clamp(finite(settings.intensity, 1), 0, 2),
     speed: clamp(finite(settings.speed, 1), 0.1, 4),
+    bpm: clamp(finite(settings.bpm, 160), 60, 240),
     enabled: settings.enabled !== false && animationId !== null,
   }
 }

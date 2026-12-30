@@ -1,10 +1,16 @@
 # Third-party notices
 
-## vjeux/video-editor — Phonk Impact motion math
+## fu-nk-labo/montagem-remotion-kit — Phonk Beat animation
 
-Phonk Impact adapts the damped punch curve and deterministic value-noise shake concepts from the Punch Zoom and Impact Shake effects in https://github.com/vjeux/video-editor, licensed under the MIT License.
+SociaLens Studio's Phonk Beat animation ports beat timing and motion formulas from the following MIT-licensed project:
 
-Copyright (c) 2022 Christopher Chedeau
+- Repository: https://github.com/fu-nk-labo/montagem-remotion-kit
+- Source files: `src/lib/beat.ts`, `src/compositions/MontagemVisualizer.tsx`, `src/components/BeatImage.tsx`, and `src/components/Flash.tsx`
+- Adaptation: original beat pulse, bar pulse, shake, scale, rotation, and flash equations are retained. Pixel offsets are normalised to the selected Studio element's size, and zoom extends beyond the layer box while remaining clipped to the output canvas.
+
+MIT License
+
+Copyright (c) 2026 montagem-remotion-kit contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -13,8 +19,8 @@ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 copies of the Software, and to permit persons to whom the Software is
 furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,

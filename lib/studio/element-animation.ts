@@ -53,14 +53,14 @@ export const STUDIO_ELEMENT_WHIP: TextAnimationDefinition = {
 
 /** Phonk-style punch, controlled bass shake and motion blur. */
 export const STUDIO_ELEMENT_PHONK_IMPACT: TextAnimationDefinition = {
-  id:'phonk-impact', name:'Phonk Impact',
-  description:'A sharp punch-in pop, controlled bass shake and motion blur with frame-safe geometry.',
-  category:'Popular', mode:'loop', defaultDurationMs:720, defaultEasing:'linear',
+  id:'phonk-impact', name:'Phonk Beat',
+  description:'Beat-synchronised bounce zoom, impact shake, rotation and flash from the Montagem Remotion Kit.',
+  category:'Popular', mode:'loop', defaultDurationMs:1500, defaultEasing:'linear',
   compositing:'replace', keyframes:[{at:0},{at:1}],
 }
 export const STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS = normalizeTextAnimationSettings({
   animationId:STUDIO_ELEMENT_PHONK_IMPACT.id, durationMs:STUDIO_ELEMENT_PHONK_IMPACT.defaultDurationMs,
-  delayMs:0, repeatCount:1, direction:'normal', easing:'linear', speed:1, intensity:1, enabled:true,
+  delayMs:0, repeatCount:1, direction:'normal', easing:'linear', speed:1, intensity:1, bpm:160, enabled:true,
 })
 
 /** Canva Old TV CRT switch-on, measured from the supplied 30 fps recording. */
@@ -264,7 +264,7 @@ export function sampleStudioElementFrame(input: {
       { start: Math.max(0, input.layerStartSeconds), duration: Math.max(0, input.layerDurationSeconds) },
       { duration:(normalized.durationMs || STUDIO_ELEMENT_PHONK_IMPACT.defaultDurationMs)/1000,
         delay:(normalized.delayMs || 0)/1000, speed:normalized.speed || 1,
-        intensity:normalized.intensity ?? 1, animateAtEnd:input.animateAtEnd,
+        intensity:normalized.intensity ?? 1, bpm:normalized.bpm ?? 160, animateAtEnd:input.animateAtEnd,
         entranceOnly:input.entranceOnly, elementAspect:input.elementAspect ?? 1,
         motionBlur:input.motionBlur !== false })
   }
