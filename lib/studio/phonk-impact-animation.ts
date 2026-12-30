@@ -67,8 +67,12 @@ function neutral(phase:FrameSample['phase']):FrameSample{
   const pose:Pose={scale:1,offsetY:0,offsetX:0,rotationDeg:0,blur:0,flash:0}
   return {visible:phase!=='hidden',phase,pose,blurPoses:[pose]}
 }
-function moving(elapsed:number,phase:'entrance'|'exit',options:PhonkImpactOptions):FrameSample{
-  const pose=samplePhonkImpactPose(elapsed,options.bpm??160,options.intensity??1,options.speed??1)
+function moving(timeSeconds:number,beatAnchor:number,phase:'entrance'|'exit',options:PhonkImpactOptions):FrameSample{
+  const speed=clamp(options.speed??1,0.1,4)
+  // Remotion's composition feeds absolute video time into beatPulse. Keep that
+  // beat phase in Studio; speed only scales time after the entrance begins.
+  const sourceTime=beatAnchor+Math.max(0,timeSeconds-beatAnchor)*speed
+  const pose=samplePhonkImpactPose(sourceTime,options.bpm??160,options.intensity??1)
   return {visible:true,phase,pose,blurPoses:[pose]}
 }
 /** Samples the source beat animation on absolute Studio timeline time. */
@@ -86,11 +90,12 @@ export function samplePhonkImpactAt(time:number,timing:PhonkImpactTiming,options
   const fit=Math.min(1,available/(requestedPass*(hasExit?2:1)))
   const passDuration=requestedPass*fit
   const entranceStart=safeDelay
+  const beatAnchor=timing.start+safeDelay
   const exitDuration=hasExit?passDuration:0
   const exitStart=timing.duration-exitDuration
   if(local>=entranceStart-1e-9&&local<entranceStart+passDuration-1e-9)
-    return moving(Math.max(0,local-entranceStart),'entrance',options)
+    return moving(time,beatAnchor,'entrance',options)
   if(hasExit&&local>=exitStart-1e-9)
-    return moving(Math.max(0,local-exitStart),'exit',options)
+    return moving(time,beatAnchor,'exit',options)
   return neutral('hold')
 }
