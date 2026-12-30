@@ -4749,7 +4749,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 element: geometry, canvas: canvasSize, sample: rippleSample, pixelRatio: 1, fit: 'contain',
                 filter: getElementAdjustmentFilter(element.adjustments),
                 tint: element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
-                drawOverlay: overlayContext => drawElementStroke(overlayContext, element, -visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight),
+                drawOverlay: overlayContext => drawElementStroke(overlayContext as CanvasRenderingContext2D, element, -visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight),
               })
               if (status === 'unavailable') throw new Error('Ripple needs WebGL2, which this browser could not provide.')
             }
