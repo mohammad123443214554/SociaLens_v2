@@ -36,7 +36,7 @@ export function sampleRipplePreview(elapsed:number,options:RippleOptions):Ripple
 }
 
 /** Original GL Transitions Ripple displacement and settling equations. */
-export const RIPPLE_FRAGMENT_SHADER=\`#version 300 es
+export const RIPPLE_FRAGMENT_SHADER=`#version 300 es
 precision highp float;
 in vec2 uv;
 out vec4 result;
@@ -52,16 +52,16 @@ void main() {
   vec4 rippled = texture(image, warpedUv);
   vec4 original = texture(image, uv);
   result = mix(rippled, original, smoothstep(0.2, 1.0, progress));
-}\`
+}`
 type RippleCanvas=HTMLCanvasElement|OffscreenCanvas
 type RippleContext=CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D
-const VERTEX_SHADER=\`#version 300 es
+const VERTEX_SHADER=`#version 300 es
 out vec2 uv;
 void main() {
   vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
   uv = vec2(p.x, 1.0 - p.y);
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}\`
+}`
 const createCanvas=(w:number,h:number):RippleCanvas=>{
  if(typeof document!=='undefined'){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
  if(typeof OffscreenCanvas!=='undefined')return new OffscreenCanvas(w,h)

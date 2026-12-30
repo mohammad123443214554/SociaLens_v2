@@ -29,10 +29,14 @@ test('preview duration respects delay and short clip limits',()=>{
  assert.ok(Math.abs(getStudioElementPreviewDurationMs({...STUDIO_ELEMENT_RIPPLE_DEFAULTS,durationMs:900,delayMs:150},4)-1050)<1e-9)
  assert.ok(getStudioElementPreviewDurationMs({...STUDIO_ELEMENT_RIPPLE_DEFAULTS,durationMs:1200,delayMs:500},0.55)<=550)
 })
-test('private preview uses the same progress curve as project playback',()=>{
+test('private preview uses the same progress curve and applies speed exactly once',()=>{
  assert.equal(sampleStudioRipplePreview(0.1,STUDIO_ELEMENT_RIPPLE_DEFAULTS).phase,'enter')
  assert.ok(Math.abs(sampleStudioRipplePreview(0.6,STUDIO_ELEMENT_RIPPLE_DEFAULTS).pose.progress-0.5)<1e-12)
  assert.equal(sampleStudioRipplePreview(1.2,STUDIO_ELEMENT_RIPPLE_DEFAULTS).phase,'hidden')
+ const fast=sampleStudioRipplePreview(0.3,{...STUDIO_ELEMENT_RIPPLE_DEFAULTS,durationMs:1200,speed:2})
+ assert.equal(fast.phase,'enter')
+ assert.ok(Math.abs(fast.pose.progress-0.5)<1e-12)
+ assert.equal(sampleStudioRipplePreview(0.6,{...STUDIO_ELEMENT_RIPPLE_DEFAULTS,durationMs:1200,speed:2}).phase,'hidden')
 })
 test('speed and intensity are clamped and short clips fit both passes',()=>{
  const sample=sampleRippleAt(0.05,{start:0,duration:0.2},{duration:1.2,delay:0,speed:4,intensity:3,animateAtEnd:true})

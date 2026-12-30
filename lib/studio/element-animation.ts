@@ -176,7 +176,7 @@ export function sampleStudioRipplePreview(elapsedSeconds:number,settings?:Partia
   const normalized=normalizeTextAnimationSettings({...settings,animationId:STUDIO_ELEMENT_RIPPLE.id,durationMs:settings?.durationMs??STUDIO_ELEMENT_RIPPLE.defaultDurationMs,enabled:true})
   const delay=Math.max(0,(normalized.delayMs||0)/1000)
   const speed=Math.max(0.1,normalized.speed||1)
-  const duration=Math.max(0.05,(normalized.durationMs||STUDIO_ELEMENT_RIPPLE.defaultDurationMs)/1000/speed)
+  const duration=Math.max(0.05,(normalized.durationMs||STUDIO_ELEMENT_RIPPLE.defaultDurationMs)/1000)
   return sampleRipplePreview(elapsedSeconds,{duration,delay,speed,intensity:normalized.intensity??1})
 }
 
