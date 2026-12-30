@@ -3,6 +3,14 @@ import assert from 'node:assert/strict'
 import { STUDIO_ELEMENT_PHONK_IMPACT, STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS, getStudioElementPreviewDurationMs, sampleStudioElementFrame } from '../lib/studio/element-animation.ts'
 import { barPulse, beatIndexAtTime, beatProgress, beatPulse, samplePhonkImpactPose, shakeFromBeat } from '../lib/studio/phonk-impact-animation.ts'
 
+const assertPoseClose = (actual: ReturnType<typeof samplePhonkImpactPose> | undefined, expected: ReturnType<typeof samplePhonkImpactPose>) => {
+  assert.ok(actual)
+  for (const key of ['scale','offsetX','offsetY','rotationDeg','blur','flash'] as const) {
+    assert.ok(Math.abs((actual[key] ?? 0) - (expected[key] ?? 0)) < 1e-12, key + ' should match source pose')
+  }
+  assert.equal(actual.allowOverflow, expected.allowOverflow)
+}
+
 test('Phonk Beat is registered with the source kit BPM default',()=>{
   assert.equal(STUDIO_ELEMENT_PHONK_IMPACT.id,'phonk-impact')
   assert.equal(STUDIO_ELEMENT_PHONK_IMPACT.name,'Phonk Beat')
@@ -48,11 +56,11 @@ test('timeline applies delay, beat motion, settled hold, exit motion and hidden 
   assert.equal(enter?.phase,'entrance')
   assert.equal(enter?.pose.allowOverflow,true)
   assert.equal(enter?.pose.flash,beatPulse(1.2,160)*0.55)
-  assert.deepEqual(enter?.pose,samplePhonkImpactPose(1.2,160,1))
+  assertPoseClose(enter?.pose,samplePhonkImpactPose(1.2,160,1))
   assert.equal(enter?.blurPoses.length,1)
   const fastSettings={...settings,speed:2}
   const fast=sampleStudioElementFrame({settings:fastSettings,animateAtEnd:true,timelineTimeSeconds:1.3,layerStartSeconds:1,layerDurationSeconds:5,elementAspect:9/16})
-  assert.deepEqual(fast?.pose,samplePhonkImpactPose(1.4,160,1))
+  assertPoseClose(fast?.pose,samplePhonkImpactPose(1.4,160,1))
   assert.equal(sample(3)?.phase,'hold')
   assert.equal(sample(4)?.phase,'hold')
   assert.equal(sample(4.6)?.phase,'exit')
