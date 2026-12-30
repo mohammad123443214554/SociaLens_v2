@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { STUDIO_ELEMENT_RIPPLE, STUDIO_ELEMENT_RIPPLE_DEFAULTS, getStudioElementPreviewDurationMs, sampleStudioRippleFrame, sampleStudioRipplePreview, shouldUseRippleCanvas } from '../lib/studio/element-animation.ts'
-import { RIPPLE_FRAGMENT_SHADER, sampleRippleAt } from '../lib/studio/ripple-animation.ts'
+import { RIPPLE_FRAGMENT_SHADER, RippleRenderer, sampleRippleAt } from '../lib/studio/ripple-animation.ts'
 
 test('Ripple is registered as an independent element animation',()=>{
  assert.equal(STUDIO_ELEMENT_RIPPLE.id,'ripple')
