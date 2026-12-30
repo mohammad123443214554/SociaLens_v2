@@ -11,6 +11,7 @@ import {
 } from './zoom-swing-animation.ts'
 import { WHIP_DEFAULTS, sampleWhipSlide, type WhipSample } from './whip-slide-animation.ts'
 import { samplePhonkImpactAt } from './phonk-impact-animation.ts'
+import { sampleRippleAt, sampleRipplePreview, type RippleSample } from './ripple-animation.ts'
 import {
   fromStudioSettings,
   sampleOldTv,
@@ -63,6 +64,18 @@ export const STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS = normalizeTextAnimationSettin
   delayMs:0, repeatCount:1, direction:'normal', easing:'linear', speed:1, intensity:1, bpm:160, enabled:true,
 })
 
+/** Concentric water-like ripple distortion adapted from the MIT GL Transitions Ripple shader. */
+export const STUDIO_ELEMENT_RIPPLE: TextAnimationDefinition = {
+  id: 'ripple', name: 'Ripple',
+  description: 'Concentric image ripples spread from the centre, distort the picture, and settle back to the original.',
+  category: 'Popular', mode: 'loop', defaultDurationMs: 1200,
+  defaultEasing: 'linear', compositing: 'replace', keyframes: [{ at: 0 }, { at: 1 }],
+}
+export const STUDIO_ELEMENT_RIPPLE_DEFAULTS = normalizeTextAnimationSettings({
+  animationId: STUDIO_ELEMENT_RIPPLE.id, durationMs: STUDIO_ELEMENT_RIPPLE.defaultDurationMs,
+  delayMs: 0, repeatCount: 1, direction: 'normal', easing: 'linear', speed: 1, intensity: 1, enabled: true,
+})
+
 /** Canva Old TV CRT switch-on, measured from the supplied 30 fps recording. */
 export const STUDIO_ELEMENT_OLD_TV: TextAnimationDefinition = {
   id: 'old-tv',
@@ -109,8 +122,10 @@ export function getStudioElementPreviewDurationMs(
   layerDurationSeconds: number,
 ): number {
   const normalized = normalizeTextAnimationSettings(settings)
-  const defaultDurationMs = normalized.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id
-    ? STUDIO_ELEMENT_PHONK_IMPACT.defaultDurationMs
+  const defaultDurationMs = normalized.animationId === STUDIO_ELEMENT_RIPPLE.id
+    ? STUDIO_ELEMENT_RIPPLE.defaultDurationMs
+    : normalized.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id
+      ? STUDIO_ELEMENT_PHONK_IMPACT.defaultDurationMs
     : normalized.animationId === STUDIO_ELEMENT_OLD_TV.id
       ? STUDIO_ELEMENT_OLD_TV.defaultDurationMs
       : normalized.animationId === STUDIO_ELEMENT_ZOOM.id
@@ -128,6 +143,41 @@ export function getStudioElementPreviewDurationMs(
     (normalized.durationMs || defaultDurationMs) / 1000 / speed,
   )
   return (delaySeconds + Math.min(requestedCycle, remainingDuration)) * 1000
+}
+
+/** Special renderer is used only while a ripple wave is travelling through the image. */
+export function shouldUseRippleCanvas(sample: RippleSample | null | undefined): boolean {
+  return Boolean(sample?.visible && (sample.phase === 'enter' || sample.phase === 'exit'))
+}
+export function sampleStudioRippleFrame(input: {
+  settings?: Partial<TextAnimationSettings> | null
+  animateAtEnd?: boolean
+  entranceOnly?: boolean
+  timelineTimeSeconds: number
+  layerStartSeconds: number
+  layerDurationSeconds: number
+}): RippleSample | null {
+  const normalized = normalizeTextAnimationSettings(input.settings)
+  if (!normalized.enabled || normalized.animationId !== STUDIO_ELEMENT_RIPPLE.id) return null
+  return sampleRippleAt(input.timelineTimeSeconds, {
+    start: Math.max(0, Number.isFinite(input.layerStartSeconds) ? input.layerStartSeconds : 0),
+    duration: Math.max(0.001, Number.isFinite(input.layerDurationSeconds) ? input.layerDurationSeconds : 0),
+  }, {
+    duration: Math.max(0.05, (normalized.durationMs || STUDIO_ELEMENT_RIPPLE.defaultDurationMs) / 1000),
+    delay: Math.max(0, (normalized.delayMs || 0) / 1000),
+    speed: Math.max(0.1, normalized.speed || 1),
+    intensity: normalized.intensity ?? 1,
+    animateAtEnd: input.animateAtEnd,
+    entranceOnly: input.entranceOnly,
+  })
+}
+/** Private-clock demo preview; the editor's project playhead is not changed. */
+export function sampleStudioRipplePreview(elapsedSeconds:number,settings?:Partial<TextAnimationSettings>|null):RippleSample {
+  const normalized=normalizeTextAnimationSettings({...settings,animationId:STUDIO_ELEMENT_RIPPLE.id,durationMs:settings?.durationMs??STUDIO_ELEMENT_RIPPLE.defaultDurationMs,enabled:true})
+  const delay=Math.max(0,(normalized.delayMs||0)/1000)
+  const speed=Math.max(0.1,normalized.speed||1)
+  const duration=Math.max(0.05,(normalized.durationMs||STUDIO_ELEMENT_RIPPLE.defaultDurationMs)/1000/speed)
+  return sampleRipplePreview(elapsedSeconds,{duration,delay,speed,intensity:normalized.intensity??1})
 }
 
 /** Use the special canvas only while Whip Slide is actually moving. */
