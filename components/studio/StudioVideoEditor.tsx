@@ -4804,7 +4804,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 source: video,
                 sourceWidth: video.videoWidth,
                 sourceHeight: video.videoHeight,
-                element: geometry,
+                element: { ...geometry, crop: getElementSourceCrop(video.videoWidth, video.videoHeight, element) },
                 canvas: canvasSize,
                 sample: whipSample,
                 createScratch: createWhipScratch,
@@ -4871,7 +4871,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) continue
               const status = exportRippleRenderer.render({
                 ctx, source: video, sourceWidth: video.videoWidth, sourceHeight: video.videoHeight,
-                element: geometry, canvas: canvasSize, sample: rippleSample, pixelRatio: 1, fit: 'contain',
+                element: { ...geometry, crop: getElementSourceCrop(video.videoWidth, video.videoHeight, element) }, canvas: canvasSize, sample: rippleSample, pixelRatio: 1, fit: 'contain',
                 filter: getElementAdjustmentFilter(element.adjustments),
                 tint: element.color ? { color: element.color, strength: Math.min(1, Math.max(0, element.colorStrength ?? 0.72)) } : undefined,
                 drawOverlay: overlayContext => drawElementStroke(overlayContext as CanvasRenderingContext2D, element, -visibleWidth / 2, -visibleHeight / 2, visibleWidth, visibleHeight),
@@ -4949,7 +4949,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 source: video,
                 sourceWidth: video.videoWidth,
                 sourceHeight: video.videoHeight,
-                element: geometry,
+                element: { ...geometry, crop: getElementSourceCrop(video.videoWidth, video.videoHeight, element) },
                 canvas: canvasSize,
                 sample: oldTvSample,
                 pixelRatio: 1,
@@ -5027,7 +5027,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 source: video,
                 sourceWidth: video.videoWidth,
                 sourceHeight: video.videoHeight,
-                element: geometry,
+                element: { ...geometry, crop: getElementSourceCrop(video.videoWidth, video.videoHeight, element) },
                 canvas: { width: canvas.width, height: canvas.height },
                 sample: animationSample,
                 createScratch: scratch,
@@ -5418,7 +5418,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           </div>
 
           {activePanel === 'element-color' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
-            {selectedElement ? <>
+            {selectedElement?.kind === 'image' ? <>
               <section>
                 <div className="mb-2 flex items-center justify-between"><h3 className="text-[11px] font-bold text-slate-100">Image colours</h3><span className="text-[9px] text-slate-500">{elementPalette.length} detected</span></div>
                 <p className="mb-3 truncate text-[9px] text-slate-400">{selectedElement.name}</p>
@@ -6555,7 +6555,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             {audio ? <><span className="max-w-[140px] truncate text-[9px] text-cyan-100">{audio.name}</span><label className="flex min-w-[120px] flex-1 items-center gap-2 text-[9px] text-slate-400">Volume<input type="range" min="0" max="100" value={audioVolume} onChange={event => setAudioVolume(Number(event.target.value))} className="w-full accent-cyan-400" /></label><button type="button" onClick={() => { URL.revokeObjectURL(audio.url); objectUrls.current.delete(audio.url); setAudio(null) }} className="text-[9px] text-red-300">Remove</button></> : <span className="text-[9px] text-slate-500">No audio track added yet.</span>}
           </div>}
           <div data-text-toolbar="true" className="sticky top-0 z-50 flex min-h-[48px] shrink-0 flex-wrap items-center gap-1.5 overflow-visible border-b border-fuchsia-400/20 bg-[#111629] px-3 py-2 shadow-xl sm:px-5" role="toolbar" aria-label="Selected object formatting">
-            {selectedElement && !selectedText && <><button type="button" onClick={() => { setActivePanel('element-color'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Element colour" title="Colour" className={'flex h-8 items-center gap-2 rounded-lg border px-3 text-[10px] font-semibold transition ' + (activePanel === 'element-color' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Palette className="h-4 w-4" /> Colour</button><button type="button" disabled={selectedElement.kind !== 'image'} onClick={() => { if (selectedElement?.kind !== 'image') { const fallbackImage = elements.find(item => item.kind === 'image'); if (fallbackImage) setSelectedElementId(fallbackImage.id) } setActivePanel('eraser'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Eraser tools" title={selectedElement.kind === 'image' ? 'Open eraser tools' : 'Eraser is available for photo elements'} className={'flex h-8 items-center gap-2 rounded-lg border px-3 text-[10px] font-semibold transition ' + (activePanel === 'eraser' || activePanel === 'object-eraser' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10') + ' disabled:cursor-not-allowed disabled:opacity-40'}><Eraser className="h-4 w-4" /> Eraser</button><button type="button" onClick={() => { setActivePanel('replace'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Replace selected element" title="Replace this photo or video" className={'flex h-8 items-center gap-2 rounded-lg border px-3 text-[10px] font-semibold transition ' + (activePanel === 'replace' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><StudioReplaceIcon className="h-4 w-4" /> Replace</button>
+            {selectedElement && !selectedText && <>
+              {selectedElement.kind === 'image' && <>
+                <button type="button" onClick={() => { setActivePanel('element-color'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Element colour" title="Colour" className={'flex h-8 items-center gap-2 rounded-lg border px-3 text-[10px] font-semibold transition ' + (activePanel === 'element-color' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Palette className="h-4 w-4" /> Colour</button><button type="button" disabled={selectedElement.kind !== 'image'} onClick={() => { if (selectedElement?.kind !== 'image') { const fallbackImage = elements.find(item => item.kind === 'image'); if (fallbackImage) setSelectedElementId(fallbackImage.id) } setActivePanel('eraser'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Eraser tools" title={selectedElement.kind === 'image' ? 'Open eraser tools' : 'Eraser is available for photo elements'} className={'flex h-8 items-center gap-2 rounded-lg border px-3 text-[10px] font-semibold transition ' + (activePanel === 'eraser' || activePanel === 'object-eraser' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10') + ' disabled:cursor-not-allowed disabled:opacity-40'}><Eraser className="h-4 w-4" /> Eraser</button>
+              </>}
+              <button type="button" onClick={() => { setActivePanel('replace'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Replace selected element" title="Replace this photo or video" className={'flex h-8 items-center gap-2 rounded-lg border px-3 text-[10px] font-semibold transition ' + (activePanel === 'replace' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><StudioReplaceIcon className="h-4 w-4" /> Replace</button>
             <div className="relative shrink-0">
               <button type="button" onClick={() => { setTransparencyMenuOpen(value => !value); setFontMenuOpen(false) }} aria-label="Element transparency" aria-expanded={transparencyMenuOpen} title="Transparency" className={'flex h-8 w-8 items-center justify-center rounded-lg transition ' + (transparencyMenuOpen ? 'bg-fuchsia-500/20 text-fuchsia-200 ring-1 ring-fuchsia-400/30' : 'text-slate-200 hover:bg-white/10')}>
                 <svg viewBox="0 0 20 20" aria-hidden="true" className="h-[17px] w-[17px]" fill="currentColor"><path d="M2 2h4v4H2zM10 2h4v4h-4zM6 6h4v4H6zM14 6h4v4h-4zM2 10h4v4H2zM10 10h4v4h-4zM6 14h4v4H6zM14 14h4v4h-4z" opacity=".9"/><path d="M6 2h4v4H6zM14 2h4v4h-4zM2 6h4v4H2zM10 6h4v4h-4zM6 10h4v4H6zM14 10h4v4h-4zM2 14h4v4H2zM10 14h4v4H10z" opacity=".35"/></svg>
