@@ -70,6 +70,34 @@ export interface Pose {
   flash?: number;
   /** Let zoom extend beyond the layer box while staying inside the output canvas. */
   allowOverflow?: boolean;
+  /** Content opacity, 0 to 1. */
+  opacity?: number;
+  /** Left-to-right mask wipe, 0 (hidden) to 1 (full). */
+  reveal?: number;
+  /** Circular iris mask, 0 (closed) to 1 (full). */
+  iris?: number;
+  /** Mask outline as [x, y] fractions of the element box. */
+  polygon?: [number, number][];
+  /** Faded copies behind the content: x and y offsets as box fractions, then opacity. */
+  ghosts?: [number, number, number][];
+  /** Triangle pieces, two per grid cell: offset, then opacity. */
+  shards?: { cols: number; rows: number; cells: [number, number, number][] };
+  /** Mirrored wedges over the content: rotation in radians and opacity. */
+  kaleido?: { turn: number; alpha: number };
+  /** Red, green and blue layers: x offset, y offset, scale. */
+  channels?: [number, number, number][];
+  /** Opacity of a pixel-sorted copy. */
+  sort?: number;
+  /** Smoke puffs that uncover the content: x, y, radius as box fractions. */
+  puffs?: [number, number, number][];
+  /** Enlarged soft copy behind the content, for depth. */
+  backdrop?: { scale: number; alpha: number };
+  /** The preview must draw this pose on a canvas. */
+  canvasPreview?: boolean;
+  /** Grid pieces, row by row: offset as fractions of the box, then opacity. */
+  tiles?: { cols: number; rows: number; cells: [number, number, number][] };
+  /** Gradient painted over the element: left-right, top-bottom or from the centre. */
+  overlay?: { shape: 'x' | 'y' | 'radial'; blend: 'screen' | 'source-over'; stops: [number, string][] };
 }
 export interface ElementTiming { start: number; duration: number }
 export type Phase = "hidden" | "entrance" | "hold" | "exit";
@@ -388,6 +416,33 @@ function traceRoundedRect(
   ctx.closePath();
 }
 
+const buffers: HTMLCanvasElement[] = []
+function buffer(index: number, width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const canvas = buffers[index] ??= document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(width))
+  canvas.height = Math.max(1, Math.round(height))
+  return [canvas, canvas.getContext('2d', { willReadFrequently: index === 3 })!]
+}
+
+/** Sorts the lower part of every column from dark to light. */
+function sortedCopy(draw: (ctx: CanvasRenderingContext2D, size: number) => void): HTMLCanvasElement {
+  const size = 200
+  const [canvas, ctx] = buffer(3, size, size)
+  draw(ctx, size)
+  const image = ctx.getImageData(0, 0, size, size)
+  const pixels = new Uint32Array(image.data.buffer)
+  const light = (v: number) => (v & 255) * 3 + ((v >> 8) & 255) * 6 + ((v >> 16) & 255)
+  for (let x = 0; x < size; x++) {
+    const start = Math.floor(size * (0.25 + 0.25 * Math.abs(Math.sin(x * 12.9898))))
+    const column: number[] = []
+    for (let y = start; y < size; y++) column.push(pixels[y * size + x])
+    column.sort((a, b) => light(a) - light(b))
+    column.forEach((value, k) => { pixels[(start + k) * size + x] = value })
+  }
+  ctx.putImageData(image, 0, 0)
+  return canvas
+}
+
 function drawPose(input: DrawInput, pose: Pose): void {
   const { ctx, element, source, canvas } = input;
   const fixedClip = pose.allowOverflow
@@ -413,6 +468,23 @@ function drawPose(input: DrawInput, pose: Pose): void {
     ctx.clip();
   }
 
+  ctx.globalAlpha *= pose.opacity ?? 1;
+  if (pose.reveal !== undefined) {
+    ctx.beginPath();
+    ctx.rect(-element.width / 2, -element.height / 2, element.width * pose.reveal, element.height);
+    ctx.clip();
+  }
+  if (pose.iris !== undefined) {
+    ctx.beginPath();
+    ctx.arc(0, 0, (Math.hypot(element.width, element.height) / 2) * pose.iris, 0, Math.PI * 2);
+    ctx.clip();
+  }
+  if (pose.polygon) {
+    ctx.beginPath();
+    pose.polygon.forEach(([x, y], index) => ctx[index ? 'lineTo' : 'moveTo']((x - 0.5) * element.width, (y - 0.5) * element.height));
+    ctx.closePath();
+    ctx.clip();
+  }
   ctx.translate((pose.offsetX ?? 0) * element.width, pose.offsetY * element.height);
   ctx.rotate(((pose.rotationDeg ?? 0) * Math.PI) / 180);
   ctx.scale(pose.scale, pose.scale);
@@ -424,11 +496,119 @@ function drawPose(input: DrawInput, pose: Pose): void {
     : (input.filter || "none");
 
   const crop = element.crop ?? { x: 0, y: 0, width: input.sourceWidth, height: input.sourceHeight };
-  ctx.drawImage(
-    source,
-    crop.x, crop.y, crop.width, crop.height,
-    -element.width / 2, -element.height / 2, element.width, element.height,
-  );
+  const w = element.width, h = element.height
+  const full = (dx = 0, dy = 0) => ctx.drawImage(source, crop.x, crop.y, crop.width, crop.height, -w / 2 + dx * w, -h / 2 + dy * h, w, h)
+  const baseAlpha = ctx.globalAlpha
+  pose.ghosts?.forEach(([dx, dy, a]) => { ctx.globalAlpha = baseAlpha * a; full(dx, dy) })
+  ctx.globalAlpha = baseAlpha
+  if (pose.backdrop) {
+    const { scale, alpha } = pose.backdrop
+    ctx.save()
+    ctx.globalAlpha *= alpha
+    ctx.filter = 'blur(' + element.height * 0.02 + 'px)'
+    ctx.scale(scale, scale)
+    full()
+    ctx.restore()
+  }
+  if (pose.channels) {
+    const [sum, sumCtx] = buffer(0, w, h)
+    pose.channels.forEach(([dx, dy, scale], k) => {
+      const [layer, layerCtx] = buffer(1, w, h)
+      const paint = () => layerCtx.drawImage(source, crop.x, crop.y, crop.width, crop.height, layer.width * ((1 - scale) / 2 + dx), layer.height * ((1 - scale) / 2 + dy), layer.width * scale, layer.height * scale)
+      paint()
+      layerCtx.globalCompositeOperation = 'multiply'
+      layerCtx.fillStyle = ['#f00', '#0f0', '#00f'][k]
+      layerCtx.fillRect(0, 0, layer.width, layer.height)
+      layerCtx.globalCompositeOperation = 'destination-in'
+      paint()
+      sumCtx.globalCompositeOperation = 'lighter'
+      sumCtx.drawImage(layer, 0, 0)
+    })
+    ctx.drawImage(sum, -w / 2, -h / 2, w, h)
+  } else if (pose.puffs) {
+    const [masked, maskedCtx] = buffer(2, w, h)
+    pose.puffs.forEach(([x, y, r]) => {
+      const cx = x * masked.width, cy = y * masked.height, radius = Math.max(0.01, r * masked.width)
+      const gradient = maskedCtx.createRadialGradient(cx, cy, 0, cx, cy, radius)
+      gradient.addColorStop(0, 'rgba(0,0,0,1)')
+      gradient.addColorStop(0.5, 'rgba(0,0,0,0.8)')
+      gradient.addColorStop(1, 'rgba(0,0,0,0)')
+      maskedCtx.fillStyle = gradient
+      maskedCtx.fillRect(0, 0, masked.width, masked.height)
+    })
+    maskedCtx.globalCompositeOperation = 'source-in'
+    maskedCtx.drawImage(source, crop.x, crop.y, crop.width, crop.height, 0, 0, masked.width, masked.height)
+    ctx.drawImage(masked, -w / 2, -h / 2, w, h)
+  } else if (pose.shards) {
+    const { cols, rows, cells } = pose.shards
+    cells.forEach(([dx, dy, a], index) => {
+      const cell = Math.floor(index / 2), upper = index % 2 === 0
+      const x = -w / 2 + (cell % cols) * w / cols, y = -h / 2 + Math.floor(cell / cols) * h / rows
+      ctx.save()
+      ctx.globalAlpha *= a
+      ctx.translate(dx * w, dy * h)
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(x + w / cols, upper ? y : y + h / rows)
+      ctx.lineTo(upper ? x + w / cols : x, y + h / rows)
+      ctx.closePath()
+      ctx.clip()
+      full()
+      ctx.restore()
+    })
+  } else if (pose.tiles) {
+    const { cols, rows, cells } = pose.tiles
+    const alpha = ctx.globalAlpha
+    cells.forEach(([dx, dy, opacity], index) => {
+      const col = index % cols, row = Math.floor(index / cols)
+      ctx.globalAlpha = alpha * opacity
+      ctx.drawImage(source,
+        crop.x + col * crop.width / cols, crop.y + row * crop.height / rows, crop.width / cols, crop.height / rows,
+        element.width * (col / cols - 0.5 + dx), element.height * (row / rows - 0.5 + dy), element.width / cols, element.height / rows)
+    })
+    ctx.globalAlpha = alpha
+  } else if (pose.overlay) {
+    // Painted on a separate layer so transparent pixels stay transparent.
+    const { shape, blend, stops } = pose.overlay
+    const [layer, layerCtx] = buffer(4, w, h)
+    const paint = () => layerCtx.drawImage(source, crop.x, crop.y, crop.width, crop.height, 0, 0, layer.width, layer.height)
+    paint()
+    const gradient = shape === 'radial'
+      ? layerCtx.createRadialGradient(layer.width / 2, layer.height / 2, 0, layer.width / 2, layer.height / 2, Math.hypot(layer.width, layer.height) / 2)
+      : layerCtx.createLinearGradient(0, 0, shape === 'x' ? layer.width : 0, shape === 'y' ? layer.height : 0)
+    stops.forEach(([at, color]) => gradient.addColorStop(at, color))
+    layerCtx.globalCompositeOperation = blend
+    layerCtx.fillStyle = gradient
+    layerCtx.fillRect(0, 0, layer.width, layer.height)
+    layerCtx.globalCompositeOperation = 'destination-in'
+    paint()
+    ctx.drawImage(layer, -w / 2, -h / 2, w, h)
+  } else {
+    full()
+  }
+  if (pose.sort) {
+    ctx.save()
+    ctx.globalAlpha *= pose.sort
+    ctx.drawImage(sortedCopy((target, size) => target.drawImage(source, crop.x, crop.y, crop.width, crop.height, 0, 0, size, size)), -w / 2, -h / 2, w, h)
+    ctx.restore()
+  }
+  if (pose.kaleido) {
+    const { turn, alpha } = pose.kaleido
+    for (let k = 0; k < 8; k++) {
+      ctx.save()
+      ctx.globalAlpha *= alpha
+      ctx.rotate(k * Math.PI / 4)
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.arc(0, 0, Math.hypot(w, h), -Math.PI / 8, Math.PI / 8)
+      ctx.closePath()
+      ctx.clip()
+      if (k % 2) ctx.scale(1, -1)
+      ctx.rotate(turn)
+      full()
+      ctx.restore()
+    }
+  }
   ctx.filter = 'none'
 
   const flash = clamp(pose.flash ?? 0, 0, 0.55)
