@@ -806,6 +806,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return () => observer.disconnect()
   }, [exportWidth, exportHeight])
   const [exporting, setExporting] = useState(false)
+  const exportRenderActiveRef = useRef(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [saveStatus, setSaveStatus] = useState('Loading project…')
   const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-position' | 'element-animation' | 'element-color' | 'stroke-style' | 'corner-rounding' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'customize' | 'customize-sketch' | 'customize-drawing' | 'customize-3d' | 'customize-anime' | 'customize-pixel-art' | 'customize-text-art' | 'customize-one-line' | 'customize-realistic' | 'enhance' | 'blur' | 'ai-blur' | 'auto-focus' | 'face-retouch' | 'background-replace'>('media')
@@ -2849,7 +2850,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return sampleTextAnimation({ definition, settings: { ...layer.animation, animationId: definition.id, durationMs: layer.animation?.durationMs || definition.defaultDurationMs, enabled: true }, timelineTimeSeconds: timelineTime, layerStartSeconds: layer.timelineStart, layerDurationSeconds: layer.timelineDuration })
   }
   const getElementAnimationTrackContext = (layer: ElementLayer, timelineTime: number) => {
-    const temporaryPreviewTrack = isElementAnimationPreviewing && selectedElementId === layer.id
+    const temporaryPreviewTrack = !exportRenderActiveRef.current && isElementAnimationPreviewing && selectedElementId === layer.id
       ? previewElementAnimationTrack
       : null
     const tracks: readonly ElementAnimationTrack[] = temporaryPreviewTrack
@@ -2863,7 +2864,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return { track, cycle, settings: getElementAnimationTrackSettings(track), cycleStartSeconds: layer.timelineStart + cycle.cycleStartOffsetSeconds }
   }
   const getElementAnimationSettingsAtTime = (layer: ElementLayer, timelineTime: number) => {
-    const hasTemporaryPreview = isElementAnimationPreviewing && selectedElementId === layer.id && Boolean(previewElementAnimationTrack)
+    const hasTemporaryPreview = !exportRenderActiveRef.current && isElementAnimationPreviewing && selectedElementId === layer.id && Boolean(previewElementAnimationTrack)
     if (hasTemporaryPreview || layer.animationTracks?.length) return getElementAnimationTrackContext(layer, timelineTime)?.settings ?? null
     return layer.animation ?? null
   }
@@ -2875,7 +2876,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     const visibleWidth = layer.width * (1 - cropLeft - cropRight) * exportWidth
     const visibleHeight = layer.height * (1 - cropTop - cropBottom) * exportHeight
     const trackContext = getElementAnimationTrackContext(layer, timelineTime)
-    const hasTemporaryPreview = isElementAnimationPreviewing && selectedElementId === layer.id && Boolean(previewElementAnimationTrack)
+    const hasTemporaryPreview = !exportRenderActiveRef.current && isElementAnimationPreviewing && selectedElementId === layer.id && Boolean(previewElementAnimationTrack)
     if ((hasTemporaryPreview || layer.animationTracks?.length) && !trackContext) return null
     return sampleStudioElementFrame({
       settings: trackContext?.settings ?? layer.animation,
@@ -2889,7 +2890,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
   const getElementWhipSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => {
     const trackContext = getElementAnimationTrackContext(layer, timelineTime)
-    const hasTracksOrPreview = Boolean(layer.animationTracks?.length || (isElementAnimationPreviewing && selectedElementId === layer.id && previewElementAnimationTrack))
+    const hasTracksOrPreview = Boolean(layer.animationTracks?.length || (!exportRenderActiveRef.current && isElementAnimationPreviewing && selectedElementId === layer.id && previewElementAnimationTrack))
     if (hasTracksOrPreview && trackContext?.track.animationId !== STUDIO_ELEMENT_WHIP.id) return null
     if (!hasTracksOrPreview && layer.animation?.animationId !== STUDIO_ELEMENT_WHIP.id) return null
     return sampleStudioWhipFrame({
@@ -2903,7 +2904,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
   const getElementOldTvSample = (layer: ElementLayer, timelineTime: number) => {
     const trackContext = getElementAnimationTrackContext(layer, timelineTime)
-    const hasTracksOrPreview = Boolean(layer.animationTracks?.length || (isElementAnimationPreviewing && selectedElementId === layer.id && previewElementAnimationTrack))
+    const hasTracksOrPreview = Boolean(layer.animationTracks?.length || (!exportRenderActiveRef.current && isElementAnimationPreviewing && selectedElementId === layer.id && previewElementAnimationTrack))
     if (hasTracksOrPreview && trackContext?.track.animationId !== STUDIO_ELEMENT_OLD_TV.id) return null
     if (!hasTracksOrPreview && layer.animation?.animationId !== STUDIO_ELEMENT_OLD_TV.id) return null
     return sampleStudioOldTvFrame({
@@ -2916,7 +2917,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
   const getElementRippleSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => {
     const trackContext = getElementAnimationTrackContext(layer, timelineTime)
-    const hasTracksOrPreview = Boolean(layer.animationTracks?.length || (isElementAnimationPreviewing && selectedElementId === layer.id && previewElementAnimationTrack))
+    const hasTracksOrPreview = Boolean(layer.animationTracks?.length || (!exportRenderActiveRef.current && isElementAnimationPreviewing && selectedElementId === layer.id && previewElementAnimationTrack))
     if (hasTracksOrPreview && trackContext?.track.animationId !== STUDIO_ELEMENT_RIPPLE.id) return null
     if (!hasTracksOrPreview && layer.animation?.animationId !== STUDIO_ELEMENT_RIPPLE.id) return null
     return sampleStudioRippleFrame({
@@ -4584,6 +4585,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     if (!clips.length) { setError('Add at least one video or photo clip before exporting.'); return }
     if (typeof MediaRecorder === 'undefined') { setError('Video export is not supported by this browser. Try the latest Chrome or Edge.'); return }
     if (!HTMLCanvasElement.prototype.captureStream) { setError('This browser does not support canvas video export. Try the latest Chrome or Edge.'); return }
+    exportRenderActiveRef.current = true
+    setPreviewElementAnimationTrack(null)
+    setIsElementAnimationPreviewing(false)
+    setElementAnimationPreviewTime(0)
     setError('')
     setNotice('')
     setExporting(true)
@@ -5353,6 +5358,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       if (audioContext) await audioContext.close().catch(() => undefined)
       exportStream?.getTracks().forEach(track => track.stop())
       exportStream = null
+      exportRenderActiveRef.current = false
       setExporting(false)
     }
   }
