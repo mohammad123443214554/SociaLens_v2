@@ -6491,7 +6491,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       </button>
                     </div>
                   })}
-                </div>          </div>
+                </div>
               </section>
               {oldTvPreviewError && <p role="status" className="text-[8px] leading-4 text-rose-300">Old TV renderer: {oldTvPreviewError}</p>}
               {ripplePreviewError && <p role="status" className="text-[8px] leading-4 text-rose-300">Ripple renderer: {ripplePreviewError}</p>}
