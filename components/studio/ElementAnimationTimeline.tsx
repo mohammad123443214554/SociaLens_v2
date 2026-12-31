@@ -33,6 +33,9 @@ type Props = {
   selectedTrackId?: string | null
   mini?: boolean
   onSelectElement: () => void
+  onElementPointerDown?: (event: ReactPointerEvent<HTMLElement>, mode: 'move' | 'left' | 'right') => void
+  onElementPointerMove?: (event: ReactPointerEvent<HTMLElement>) => void
+  onElementPointerUp?: (event: ReactPointerEvent<HTMLElement>) => void
   onSelectTrack: (id: string) => void
   onUpdateTrack: (id: string, patch: TrackPatch) => void
   onDeleteTrack: (id: string) => void
@@ -43,7 +46,7 @@ type Props = {
 export function ElementAnimationTimelineEditor({
   elementId, elementName, elementUrl, elementKind, trimStart, trimEnd, tracks, elementDurationSeconds,
   baseStartSeconds, pixelsPerSecond, width, selectedElement = false, selectedTrackId = null, mini = false,
-  onSelectElement, onSelectTrack, onUpdateTrack, onDeleteTrack, onDuplicateTrack,
+  onSelectElement, onElementPointerDown, onElementPointerMove, onElementPointerUp, onSelectTrack, onUpdateTrack, onDeleteTrack, onDuplicateTrack,
 }: Props) {
   const dragRef = useRef<{ id: string; pointerId: number; mode: 'move' | 'left' | 'right'; startX: number; startAt: number; duration: number } | null>(null)
   const [menuId, setMenuId] = useState<string | null>(null)
@@ -90,6 +93,10 @@ export function ElementAnimationTimelineEditor({
       <div
         role="button"
         tabIndex={0}
+        onPointerDown={event => onElementPointerDown?.(event, 'move')}
+        onPointerMove={event => onElementPointerMove?.(event)}
+        onPointerUp={event => onElementPointerUp?.(event)}
+        onPointerCancel={event => onElementPointerUp?.(event)}
         onClick={onSelectElement}
         onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelectElement() }}
         title={'Element · ' + elementName}
@@ -98,7 +105,9 @@ export function ElementAnimationTimelineEditor({
       >
         <span className="pointer-events-none absolute inset-0"><StudioTimelineThumbnail src={elementUrl} kind={elementKind} trimStart={trimStart} trimEnd={trimEnd} count={8} /></span>
         <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-sky-950/65 via-sky-950/35 to-sky-950/65" />
+        <span onPointerDown={event => onElementPointerDown?.(event, 'left')} onPointerMove={event => onElementPointerMove?.(event)} onPointerUp={event => onElementPointerUp?.(event)} onPointerCancel={event => onElementPointerUp?.(event)} className="absolute -left-0.5 top-0 z-20 h-full w-2 cursor-ew-resize rounded-l bg-white/45" />
         <span className="pointer-events-none relative z-[1] min-w-0 flex-1 truncate px-2 drop-shadow">{elementKind === 'image' ? 'Photo' : 'Video'} · {elementName}</span>
+        <span onPointerDown={event => onElementPointerDown?.(event, 'right')} onPointerMove={event => onElementPointerMove?.(event)} onPointerUp={event => onElementPointerUp?.(event)} onPointerCancel={event => onElementPointerUp?.(event)} className="absolute -right-0.5 top-0 z-20 h-full w-2 cursor-ew-resize rounded-r bg-white/45" />
       </div>
 
       {tracks.map((track, index) => {
