@@ -10,6 +10,7 @@ import {
   type FrameSample,
 } from './zoom-swing-animation.ts'
 import { WHIP_DEFAULTS, sampleWhipSlide, type WhipSample } from './whip-slide-animation.ts'
+import { MOTION_IDS, sampleMotion } from './motion-pack.ts'
 import { samplePhonkImpactAt } from './phonk-impact-animation.ts'
 import { sampleRippleAt, sampleRipplePreview, type RippleSample } from './ripple-animation.ts'
 import {
@@ -131,6 +132,7 @@ export function getStudioElementPreviewDurationMs(
       : normalized.animationId === STUDIO_ELEMENT_ZOOM.id
         ? STUDIO_ELEMENT_ZOOM.defaultDurationMs
         : STUDIO_ELEMENT_WHIP.defaultDurationMs
+  const baseDurationMs = MOTION_IDS.includes(normalized.animationId || '') ? 900 : defaultDurationMs
   const layerDuration = Number.isFinite(layerDurationSeconds) ? Math.max(0, layerDurationSeconds) : 0
   const delaySeconds = Math.min(
     Math.max(0, (normalized.delayMs || 0) / 1000),
@@ -140,7 +142,7 @@ export function getStudioElementPreviewDurationMs(
   const speed = Math.max(0.1, normalized.speed || 1)
   const requestedCycle = Math.max(
     0.05,
-    (normalized.durationMs || defaultDurationMs) / 1000 / speed,
+    (normalized.durationMs || baseDurationMs) / 1000 / speed,
   )
   return (delaySeconds + Math.min(requestedCycle, remainingDuration)) * 1000
 }
@@ -309,6 +311,13 @@ export function sampleStudioElementFrame(input: {
 }): FrameSample | null {
   const normalized = normalizeTextAnimationSettings(input.settings)
   if (!normalized.enabled) return null
+  if (MOTION_IDS.includes(normalized.animationId || '')) {
+    return sampleMotion(normalized.animationId!, input.timelineTimeSeconds, {
+      start: input.layerStartSeconds, length: input.layerDurationSeconds,
+      duration: normalized.durationMs! / 1000 / (normalized.speed || 1), delay: normalized.delayMs! / 1000,
+      intensity: normalized.intensity ?? 1, exit: input.animateAtEnd === true && !input.entranceOnly,
+    })
+  }
   if (normalized.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id) {
     return samplePhonkImpactAt(input.timelineTimeSeconds,
       { start: Math.max(0, input.layerStartSeconds), duration: Math.max(0, input.layerDurationSeconds) },
