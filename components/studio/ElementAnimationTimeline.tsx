@@ -50,8 +50,7 @@ export function ElementAnimationTimelineEditor({
 }: Props) {
   const dragRef = useRef<{ id: string; pointerId: number; mode: 'move' | 'left' | 'right'; startX: number; startAt: number; duration: number } | null>(null)
   const [menuId, setMenuId] = useState<string | null>(null)
-  const lanes = Math.max(1, tracks.length)
-  const height = 29 + lanes * 22
+  const height = 29 + tracks.length * 22
   const safeDuration = Math.max(0.1, elementDurationSeconds)
   const baseWidth = Math.max(14, safeDuration * pixelsPerSecond)
 
@@ -105,9 +104,9 @@ export function ElementAnimationTimelineEditor({
       >
         <span className="pointer-events-none absolute inset-0"><StudioTimelineThumbnail src={elementUrl} kind={elementKind} trimStart={trimStart} trimEnd={trimEnd} count={8} /></span>
         <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-sky-950/65 via-sky-950/35 to-sky-950/65" />
-        <span onPointerDown={event => onElementPointerDown?.(event, 'left')} onPointerMove={event => onElementPointerMove?.(event)} onPointerUp={event => onElementPointerUp?.(event)} onPointerCancel={event => onElementPointerUp?.(event)} className="absolute -left-0.5 top-0 z-20 h-full w-2 cursor-ew-resize rounded-l bg-white/45" />
+        <span onPointerDown={event => { event.stopPropagation(); onElementPointerDown?.(event, 'left') }} onPointerMove={event => { event.stopPropagation(); onElementPointerMove?.(event) }} onPointerUp={event => { event.stopPropagation(); onElementPointerUp?.(event) }} onPointerCancel={event => { event.stopPropagation(); onElementPointerUp?.(event) }} className="absolute -left-0.5 top-0 z-20 h-full w-2 cursor-ew-resize rounded-l bg-white/45" />
         <span className="pointer-events-none relative z-[1] min-w-0 flex-1 truncate px-2 drop-shadow">{elementKind === 'image' ? 'Photo' : 'Video'} · {elementName}</span>
-        <span onPointerDown={event => onElementPointerDown?.(event, 'right')} onPointerMove={event => onElementPointerMove?.(event)} onPointerUp={event => onElementPointerUp?.(event)} onPointerCancel={event => onElementPointerUp?.(event)} className="absolute -right-0.5 top-0 z-20 h-full w-2 cursor-ew-resize rounded-r bg-white/45" />
+        <span onPointerDown={event => { event.stopPropagation(); onElementPointerDown?.(event, 'right') }} onPointerMove={event => { event.stopPropagation(); onElementPointerMove?.(event) }} onPointerUp={event => { event.stopPropagation(); onElementPointerUp?.(event) }} onPointerCancel={event => { event.stopPropagation(); onElementPointerUp?.(event) }} className="absolute -right-0.5 top-0 z-20 h-full w-2 cursor-ew-resize rounded-r bg-white/45" />
       </div>
 
       {tracks.map((track, index) => {
