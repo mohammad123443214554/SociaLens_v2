@@ -970,6 +970,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const animationPreviewStart = useRef(0)
   const [isElementAnimationPreviewing, setIsElementAnimationPreviewing] = useState(false)
   const [elementAnimationPreviewTime, setElementAnimationPreviewTime] = useState(0)
+  const [previewElementAnimationTrack, setPreviewElementAnimationTrack] = useState<ElementAnimationTrack | null>(null)
   const elementAnimationPreviewStart = useRef(0)
   const elementAnimationPreviewRequest = useRef<number | null>(null)
   const [whipCanvasReadyIds, setWhipCanvasReadyIds] = useState<Set<string>>(() => new Set())
@@ -2848,15 +2849,18 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return sampleTextAnimation({ definition, settings: { ...layer.animation, animationId: definition.id, durationMs: layer.animation?.durationMs || definition.defaultDurationMs, enabled: true }, timelineTimeSeconds: timelineTime, layerStartSeconds: layer.timelineStart, layerDurationSeconds: layer.timelineDuration })
   }
   const getElementAnimationTrackContext = (layer: ElementLayer, timelineTime: number) => {
-    if (!layer.animationTracks?.length) return null
+    const isTemporaryPreview = isElementAnimationPreviewing && selectedElementId === layer.id && previewElementAnimationTrack
+    const tracks = isTemporaryPreview ? [previewElementAnimationTrack] : layer.animationTracks || []
+    if (!tracks.length) return null
     const elapsed = timelineTime - layer.timelineStart
-    const track = getActiveElementAnimationTrack(layer.animationTracks, elapsed)
+    const track = getActiveElementAnimationTrack(tracks, elapsed)
     if (!track) return null
     const cycle = getElementAnimationCycle(track, elapsed)
     return { track, cycle, settings: getElementAnimationTrackSettings(track), cycleStartSeconds: layer.timelineStart + cycle.cycleStartOffsetSeconds }
   }
   const getElementAnimationSettingsAtTime = (layer: ElementLayer, timelineTime: number) => {
-    if (layer.animationTracks?.length) return getElementAnimationTrackContext(layer, timelineTime)?.settings ?? null
+    const hasTemporaryPreview = isElementAnimationPreviewing && selectedElementId === layer.id && Boolean(previewElementAnimationTrack)
+    if (hasTemporaryPreview || layer.animationTracks?.length) return getElementAnimationTrackContext(layer, timelineTime)?.settings ?? null
     return layer.animation ?? null
   }
   const getElementAnimationSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => {
@@ -2867,7 +2871,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     const visibleWidth = layer.width * (1 - cropLeft - cropRight) * exportWidth
     const visibleHeight = layer.height * (1 - cropTop - cropBottom) * exportHeight
     const trackContext = getElementAnimationTrackContext(layer, timelineTime)
-    if (layer.animationTracks?.length && !trackContext) return null
+    const hasTemporaryPreview = isElementAnimationPreviewing && selectedElementId === layer.id && Boolean(previewElementAnimationTrack)
+    if ((hasTemporaryPreview || layer.animationTracks?.length) && !trackContext) return null
     return sampleStudioElementFrame({
       settings: trackContext?.settings ?? layer.animation,
       animateAtEnd: trackContext ? false : layer.animateAtEnd,
@@ -2880,8 +2885,9 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
   const getElementWhipSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => {
     const trackContext = getElementAnimationTrackContext(layer, timelineTime)
-    if (layer.animationTracks?.length && trackContext?.track.animationId !== STUDIO_ELEMENT_WHIP.id) return null
-    if (!layer.animationTracks?.length && layer.animation?.animationId !== STUDIO_ELEMENT_WHIP.id) return null
+    const hasTracksOrPreview = Boolean(layer.animationTracks?.length || (isElementAnimationPreviewing && selectedElementId === layer.id && previewElementAnimationTrack))
+    if (hasTracksOrPreview && trackContext?.track.animationId !== STUDIO_ELEMENT_WHIP.id) return null
+    if (!hasTracksOrPreview && layer.animation?.animationId !== STUDIO_ELEMENT_WHIP.id) return null
     return sampleStudioWhipFrame({
       settings: trackContext?.settings ?? layer.animation,
       animateAtEnd: trackContext ? false : layer.animateAtEnd,
@@ -2893,8 +2899,9 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
   const getElementOldTvSample = (layer: ElementLayer, timelineTime: number) => {
     const trackContext = getElementAnimationTrackContext(layer, timelineTime)
-    if (layer.animationTracks?.length && trackContext?.track.animationId !== STUDIO_ELEMENT_OLD_TV.id) return null
-    if (!layer.animationTracks?.length && layer.animation?.animationId !== STUDIO_ELEMENT_OLD_TV.id) return null
+    const hasTracksOrPreview = Boolean(layer.animationTracks?.length || (isElementAnimationPreviewing && selectedElementId === layer.id && previewElementAnimationTrack))
+    if (hasTracksOrPreview && trackContext?.track.animationId !== STUDIO_ELEMENT_OLD_TV.id) return null
+    if (!hasTracksOrPreview && layer.animation?.animationId !== STUDIO_ELEMENT_OLD_TV.id) return null
     return sampleStudioOldTvFrame({
       settings: trackContext?.settings ?? layer.animation,
       animateAtEnd: trackContext ? false : layer.animateAtEnd,
@@ -2905,8 +2912,9 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
   const getElementRippleSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => {
     const trackContext = getElementAnimationTrackContext(layer, timelineTime)
-    if (layer.animationTracks?.length && trackContext?.track.animationId !== STUDIO_ELEMENT_RIPPLE.id) return null
-    if (!layer.animationTracks?.length && layer.animation?.animationId !== STUDIO_ELEMENT_RIPPLE.id) return null
+    const hasTracksOrPreview = Boolean(layer.animationTracks?.length || (isElementAnimationPreviewing && selectedElementId === layer.id && previewElementAnimationTrack))
+    if (hasTracksOrPreview && trackContext?.track.animationId !== STUDIO_ELEMENT_RIPPLE.id) return null
+    if (!hasTracksOrPreview && layer.animation?.animationId !== STUDIO_ELEMENT_RIPPLE.id) return null
     return sampleStudioRippleFrame({
       settings: trackContext?.settings ?? layer.animation,
       animateAtEnd: trackContext ? false : layer.animateAtEnd,
@@ -3921,13 +3929,16 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
 
   useEffect(() => {
     if (!isElementAnimationPreviewing || !selectedElement) return
-    const hasTimelineTracks = Boolean(selectedElement.animationTracks?.length)
+    const hasTemporaryPreview = Boolean(previewElementAnimationTrack && selectedElementId === selectedElement.id)
+    const hasTimelineTracks = hasTemporaryPreview || Boolean(selectedElement.animationTracks?.length)
     const hasLegacyAnimation = [STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id, STUDIO_ELEMENT_RIPPLE.id, ...MOTION_IDS].includes(selectedElement.animation?.animationId || '')
     if (!hasTimelineTracks && !hasLegacyAnimation) return
     let frame = 0
-    const previewDuration = hasTimelineTracks
-      ? Math.max(100, ...selectedElement.animationTracks!.map(track => (track.startSeconds + track.durationSeconds) * 1000))
-      : getStudioElementPreviewDurationMs(selectedElement.animation, Math.max(0, selectedElement.trimEnd - selectedElement.trimStart))
+    const previewDuration = hasTemporaryPreview
+      ? Math.max(100, previewElementAnimationTrack!.durationSeconds * 1000)
+      : hasTimelineTracks
+        ? Math.max(100, ...selectedElement.animationTracks!.map(track => (track.startSeconds + track.durationSeconds) * 1000))
+        : getStudioElementPreviewDurationMs(selectedElement.animation, Math.max(0, selectedElement.trimEnd - selectedElement.trimStart))
     const tick = (now: number) => {
       const elapsed = Math.max(0, now - elementAnimationPreviewStart.current)
       const nextTime = elapsed >= previewDuration ? previewDuration : studioFrameTimeFromElapsedMs(elapsed) * 1000
@@ -3941,12 +3952,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [isElementAnimationPreviewing, selectedElement?.id, selectedElement?.timelineStart, selectedElement?.trimStart, selectedElement?.trimEnd, selectedElement?.animationTracks, selectedElement?.animation?.animationId, selectedElement?.animation?.durationMs, selectedElement?.animation?.delayMs, selectedElement?.animation?.speed, selectedElement?.animation?.repeatCount])
+  }, [isElementAnimationPreviewing, previewElementAnimationTrack, selectedElementId, selectedElement?.id, selectedElement?.timelineStart, selectedElement?.trimStart, selectedElement?.trimEnd, selectedElement?.animationTracks, selectedElement?.animation?.animationId, selectedElement?.animation?.durationMs, selectedElement?.animation?.delayMs, selectedElement?.animation?.speed, selectedElement?.animation?.repeatCount])
 
   // Whip Slide preview uses the same deterministic sampler and canvas renderer as export.
   // The source image/video remains mounted and decoded underneath this canvas.
   useEffect(() => {
-    const whipElements = elements.filter(item => item.animation?.animationId === STUDIO_ELEMENT_WHIP.id || item.animationTracks?.some(track => track.animationId === STUDIO_ELEMENT_WHIP.id))
+    const whipElements = elements.filter(item => item.animation?.animationId === STUDIO_ELEMENT_WHIP.id || item.animationTracks?.some(track => track.animationId === STUDIO_ELEMENT_WHIP.id) || (isElementAnimationPreviewing && selectedElementId === item.id && previewElementAnimationTrack?.animationId === STUDIO_ELEMENT_WHIP.id))
     if (!whipElements.length) return
     let frame = 0
     const redraw = () => {
@@ -4088,12 +4099,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     }
     frame = window.requestAnimationFrame(redraw)
     return () => window.cancelAnimationFrame(frame)
-  }, [elements, playhead, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId, playing])
+  }, [elements, playhead, isElementAnimationPreviewing, previewElementAnimationTrack, elementAnimationPreviewTime, selectedElementId, playing])
 
   // Old TV uses the measured WebGL2 renderer for both the private demo clock
   // and normal project playback. It never changes the project's playhead.
   useEffect(() => {
-    const oldTvElements = elements.filter(item => item.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id || item.animationTracks?.some(track => track.animationId === STUDIO_ELEMENT_OLD_TV.id))
+    const oldTvElements = elements.filter(item => item.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id || item.animationTracks?.some(track => track.animationId === STUDIO_ELEMENT_OLD_TV.id) || (isElementAnimationPreviewing && selectedElementId === item.id && previewElementAnimationTrack?.animationId === STUDIO_ELEMENT_OLD_TV.id))
     if (!oldTvElements.length) return
     let frame = 0
     const redraw = () => {
@@ -4232,7 +4243,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     }
     frame = window.requestAnimationFrame(redraw)
     return () => window.cancelAnimationFrame(frame)
-  }, [elements, playhead, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId, playing])
+  }, [elements, playhead, isElementAnimationPreviewing, previewElementAnimationTrack, elementAnimationPreviewTime, selectedElementId, playing])
 
   // Ripple uses the same WebGL2 renderer in the isolated demo preview and
   // normal project playback. The project playhead is only read during playback.
@@ -4421,7 +4432,34 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     setSelectedElementAnimationTrackId(duplicate.id)
   }
 
+  const previewSelectedElementAnimation = (animationId: string) => {
+    if (!selectedElement) return
+    const supported = [STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, ...MOTION_IDS.filter(id => id !== 'phonk-impact' && id !== 'ripple')]
+    if (!supported.includes(animationId)) return
+    const elementDuration = Math.max(0.1, selectedElement.trimEnd - selectedElement.trimStart)
+    const cycleDurationMs = animationId === STUDIO_ELEMENT_ZOOM.id
+      ? STUDIO_ELEMENT_ZOOM.defaultDurationMs
+      : animationId === STUDIO_ELEMENT_WHIP.id
+        ? STUDIO_ELEMENT_WHIP.defaultDurationMs
+        : animationId === STUDIO_ELEMENT_OLD_TV.id
+          ? STUDIO_ELEMENT_OLD_TV.defaultDurationMs
+          : motionDefinition(animationId)?.defaultDurationMs ?? 900
+    const durationSeconds = Math.min(elementDuration, cycleDurationMs / 1000)
+    const previewTrack: ElementAnimationTrack = {
+      id: 'preview-' + makeId(),
+      animationId,
+      startSeconds: 0,
+      durationSeconds,
+      cycleDurationMs,
+      intensity: 1,
+    }
+    setSelectedElementAnimationTrackId(null)
+    setPreviewElementAnimationTrack(previewTrack)
+    startSelectedElementAnimationPreview(selectedElement.id)
+  }
+
   const applySelectedElementAnimation = (animationId: string) => {
+    setPreviewElementAnimationTrack(null)
     if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, ...MOTION_IDS.filter(id => id !== 'phonk-impact' && id !== 'ripple')].includes(animationId)) return
     const elementDuration = Math.max(0.1, selectedElement.trimEnd - selectedElement.trimStart)
     const defaultCycleMs = animationId === STUDIO_ELEMENT_ZOOM.id
@@ -4468,6 +4506,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       animateAtEnd: false,
     } : item))
     setSelectedElementAnimationTrackId(track.id)
+    setPreviewElementAnimationTrack(null)
     setActivePanel('element-animation')
     startSelectedElementAnimationPreview(selectedElement.id, track.startSeconds)
   }
@@ -6430,12 +6469,19 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       : id === STUDIO_ELEMENT_OLD_TV.id ? 'Old TV'
                       : motionDefinition(id)?.name || id.replaceAll('-', ' ')
                     const added = selectedElement.animationTracks?.some(track => track.animationId === id) || selectedElement.animation?.animationId === id
-                    return <button key={id} type="button" title={'Add ' + label} aria-label={'Add ' + label + ' animation'} aria-pressed={Boolean(added)} onClick={() => applySelectedElementAnimation(id)} className={'group flex min-w-0 flex-col overflow-hidden rounded-xl border p-1.5 transition ' + (added ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}>
-                      <span className="flex h-[62px] w-full items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629] transition group-hover:bg-[#171d35]"><ElementAnimationGlyph animationId={id} className="h-full w-full p-2" /></span>
-                      <span className="mt-1.5 block w-full min-h-[25px] px-0.5 text-center text-[8px] font-semibold leading-3 text-slate-200">{label}</span>
-                    </button>
+                    const previewSelected = previewElementAnimationTrack?.animationId === id && isElementAnimationPreviewing
+                    return <div key={id} className="flex min-w-0 flex-col gap-1 rounded-xl">
+                      <button type="button" title={'Preview ' + label} aria-label={'Preview ' + label + ' animation'} aria-pressed={Boolean(previewSelected)} onClick={() => previewSelectedElementAnimation(id)} className={'group flex min-w-0 flex-col overflow-hidden rounded-xl border p-1.5 transition ' + (previewSelected ? 'border-fuchsia-400/70 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/30' : added ? 'border-fuchsia-400/35 bg-fuchsia-500/[0.05]' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}>
+                        <span className="flex h-[62px] w-full items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629] transition group-hover:bg-[#171d35]"><ElementAnimationGlyph animationId={id} className="h-full w-full p-2" /></span>
+                        <span className="mt-1.5 block w-full min-h-[25px] px-0.5 text-center text-[8px] font-semibold leading-3 text-slate-200">{label}</span>
+                        <span className="mt-0.5 text-center text-[7px] font-medium text-slate-500">{previewSelected ? 'Previewing' : added ? 'On timeline' : 'Preview'}</span>
+                      </button>
+                      <button type="button" aria-label={'Add ' + label + ' to timeline'} title={'Add ' + label + ' to timeline'} onClick={() => applySelectedElementAnimation(id)} className="flex h-6 items-center justify-center gap-1 rounded-md border border-fuchsia-400/25 bg-fuchsia-500/10 text-[8px] font-bold text-fuchsia-100 transition hover:border-fuchsia-300/60 hover:bg-fuchsia-500/20">
+                        <Plus className="h-3 w-3" />Add
+                      </button>
+                    </div>
                   })}
-                </div>
+                </div>          </div>
               </section>
               {oldTvPreviewError && <p role="status" className="text-[8px] leading-4 text-rose-300">Old TV renderer: {oldTvPreviewError}</p>}
               {ripplePreviewError && <p role="status" className="text-[8px] leading-4 text-rose-300">Ripple renderer: {ripplePreviewError}</p>}
@@ -6689,7 +6735,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   { key: 'audio', label: 'Audio', icon: <Music2 className="h-3 w-3" />, tone: 'emerald' },
                 ] as TimelineTrack[]).map((track, trackIndex, tracks) => <div key={track.key} data-element-track-row={track.key === 'element' || track.key.startsWith('element-') ? 'true' : undefined} data-media-track-row={track.key === 'media' ? 'true' : undefined} className={'flex min-h-[34px] bg-[#101426] ' + (track.key.startsWith('element') && tracks[trackIndex + 1]?.key.startsWith('element') ? 'border-b-0' : 'border-b border-fuchsia-400/30')}>
                   <div className="flex w-[72px] shrink-0 items-center gap-1.5 border-r border-fuchsia-400/25 bg-[#101426] px-2 text-[9px] font-semibold text-slate-200">{track.icon}{track.label}</div>
-                  <div data-timeline-content="true" className="relative min-h-[34px] shrink-0 cursor-crosshair" style={{ width: timelineWidth, height: track.key === 'text' ? Math.max(34, textLayers.length * 30 + 4) : track.element ? Math.max(34, 29 + Math.max(0, track.element.animationTracks?.length || 0) * 22) : track.key.startsWith('element') ? 34 : track.key === 'media' ? mediaTrackHeight : 34 }} onPointerDown={seekTimeline}>
+                  <div data-timeline-content="true" className="relative min-h-[34px] shrink-0 cursor-crosshair" style={{ width: timelineWidth, height: track.key === 'text' ? Math.max(34, textLayers.length * 30 + 4) : 34 : track.key === 'media' ? mediaTrackHeight : 34 }} onPointerDown={seekTimeline}>
                     {track.key === 'text' && textLayers.map(layer => <div key={layer.id} onPointerDown={event => beginTimelineDrag(event,'text',layer.id,'move')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} onClick={() => { setSelectedTextId(layer.id); setActivePanel('text') }} title={layer.text + (layer.animation?.animationId ? ' · ' + (STUDIO_TEXT_ANIMATION_BY_ID.get(layer.animation.animationId)?.name || 'Animation') : '')} data-animation-id={layer.animation?.animationId || undefined} className={'absolute flex h-[22px] min-w-[12px] items-center overflow-visible rounded bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[8px] font-semibold text-white shadow-sm cursor-grab touch-none ' + (selectedTextId === layer.id ? 'ring-1 ring-fuchsia-200' : '')} style={{ top: 6 + textLayers.findIndex(item => item.id === layer.id) * 30, left: layer.timelineStart * TIMELINE_PX_PER_SECOND, width: Math.max(12, layer.timelineDuration * TIMELINE_PX_PER_SECOND) }}>
                       <span onPointerDown={event => beginTimelineDrag(event,'text',layer.id,'left')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -left-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-l bg-white/30" />
                       <span className="min-w-0 flex-1 truncate px-2 text-left">{layer.text || 'Untitled text'}</span>{layer.animation?.animationId && <span aria-hidden="true" className="mr-1 h-1.5 w-1.5 shrink-0 rounded-full bg-white/80 shadow-[0_0_5px_rgba(255,255,255,.65)]" title={STUDIO_TEXT_ANIMATION_BY_ID.get(layer.animation.animationId)?.name || 'Text animation'} />}
@@ -6703,7 +6749,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       elementKind={track.element.kind}
                       trimStart={track.element.trimStart}
                       trimEnd={track.element.trimEnd}
-                      tracks={track.element.animationTracks || []}
+                      tracks={[]}
                       elementDurationSeconds={Math.max(0.1, track.element.trimEnd - track.element.trimStart)}
                       baseStartSeconds={track.element.timelineStart}
                       pixelsPerSecond={TIMELINE_PX_PER_SECOND}
