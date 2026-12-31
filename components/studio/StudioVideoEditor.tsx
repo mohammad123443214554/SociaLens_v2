@@ -3737,7 +3737,48 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     next.push({ source, target })
     return { ...item, color: undefined, colorStrength: 0.72, colorReplacements: next }
   }))
-  const removeElement = (id: string) => { setElements(items => items.filter(item => item.id !== id)); if (selectedElementId === id) setSelectedElementId(null) }
+  const removeElement = (id: string) => {
+    setElements(items => items.filter(item => item.id !== id))
+    if (selectedElementId === id) {
+      setSelectedElementId(null)
+      setSelectedElementAnimationTrackId(null)
+      setPreviewElementAnimationTrack(null)
+      setIsElementAnimationPreviewing(false)
+      setElementAnimationPreviewTime(0)
+      setElementGuides({ vertical: null, horizontal: null })
+      elementDrag.current = null
+    }
+    setNotice('Element deleted.')
+  }
+  const duplicateElement = (id: string) => {
+    const layer = elements.find(item => item.id === id)
+    if (!layer) return
+
+    const copy: ElementLayer = {
+      ...layer,
+      id: makeId(),
+      x: Math.min(100 - layer.width, layer.x + 3),
+      y: Math.min(100 - layer.height, layer.y + 3),
+      adjustments: layer.adjustments ? { ...layer.adjustments } : undefined,
+      colorReplacements: layer.colorReplacements?.map(replacement => ({ ...replacement })),
+      animation: layer.animation ? { ...layer.animation } : undefined,
+      animationTracks: layer.animationTracks?.map(track => ({ ...track, id: makeId() })),
+    }
+
+    // The duplicated layer shares the same source asset; deleting one copy
+    // must not revoke the media URL still used by the other copy.
+    setElements(items => [...items, copy])
+    setSelectedElementId(copy.id)
+    setSelectedElementAnimationTrackId(null)
+    setSelectedTextId(null)
+    setSelectedId(null)
+    setPreviewElementAnimationTrack(null)
+    setIsElementAnimationPreviewing(false)
+    setElementAnimationPreviewTime(0)
+    setEditingTextId(null)
+    setElementGuides({ vertical: null, horizontal: null })
+    setNotice('Element duplicated. The copy is selected.')
+  }
   const removeClip = (id: string) => {
     const target = clips.find(item => item.id === id)
     if (!target) return
@@ -6546,7 +6587,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 <div className="mt-1 flex justify-between text-[9px] text-slate-500"><span>0%</span><span>100%</span></div>
               </div>}
             </div>
-            <button type="button" onClick={() => { setActivePanel('edit'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Edit selected element" title="Edit this element" className={'flex h-8 items-center gap-2 rounded-lg border px-3 text-[10px] font-semibold transition ' + (activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><SlidersHorizontal className="h-4 w-4" /> Edit</button><button type="button" onClick={() => { setActivePanel('element-position'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Element position" title="Position" aria-pressed={activePanel === 'element-position'} className={'flex h-8 items-center gap-1.5 rounded-lg border px-2 text-[10px] font-semibold transition ' + (activePanel === 'element-position' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Move className="h-3.5 w-3.5" /> Position</button><button type="button" onClick={() => { setActivePanel('element-animation'); setFontMenuOpen(false); setTransparencyMenuOpen(false); setIsElementAnimationPreviewing(false); setElementAnimationPreviewTime(0) }} aria-label="Element animation" title="Animation" aria-pressed={activePanel === 'element-animation'} className={'flex h-8 items-center gap-1.5 rounded-lg border px-2 text-[10px] font-semibold transition ' + (activePanel === 'element-animation' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Sparkles className="h-3.5 w-3.5" /> Animation</button><button type="button" onClick={() => { setActivePanel('stroke-style'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Stroke style" title="Stroke style" aria-pressed={activePanel === 'stroke-style'} className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ' + (activePanel === 'stroke-style' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><StudioStrokeStyleIcon className="h-4 w-4" /></button><button type="button" onClick={() => { setActivePanel('corner-rounding'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Corner rounding" title="Corner rounding" aria-pressed={activePanel === 'corner-rounding'} className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ' + (activePanel === 'corner-rounding' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><StudioCornerRoundingIcon className="h-4 w-4" /></button><button type="button" onClick={() => { setCropReturnPanel('edit'); setActivePanel('crop'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Crop selected element" title="Crop" aria-pressed={activePanel === 'crop'} className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ' + (activePanel === 'crop' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Crop className="h-4 w-4" /></button></>}
+            <button type="button" onClick={() => { setActivePanel('edit'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Edit selected element" title="Edit this element" className={'flex h-8 items-center gap-2 rounded-lg border px-3 text-[10px] font-semibold transition ' + (activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><SlidersHorizontal className="h-4 w-4" /> Edit</button><button type="button" onClick={() => { setActivePanel('element-position'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Element position" title="Position" aria-pressed={activePanel === 'element-position'} className={'flex h-8 items-center gap-1.5 rounded-lg border px-2 text-[10px] font-semibold transition ' + (activePanel === 'element-position' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Move className="h-3.5 w-3.5" /> Position</button><button type="button" onClick={() => { setActivePanel('element-animation'); setFontMenuOpen(false); setTransparencyMenuOpen(false); setIsElementAnimationPreviewing(false); setElementAnimationPreviewTime(0) }} aria-label="Element animation" title="Animation" aria-pressed={activePanel === 'element-animation'} className={'flex h-8 items-center gap-1.5 rounded-lg border px-2 text-[10px] font-semibold transition ' + (activePanel === 'element-animation' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Sparkles className="h-3.5 w-3.5" /> Animation</button><button type="button" onClick={() => { setActivePanel('stroke-style'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Stroke style" title="Stroke style" aria-pressed={activePanel === 'stroke-style'} className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ' + (activePanel === 'stroke-style' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><StudioStrokeStyleIcon className="h-4 w-4" /></button><button type="button" onClick={() => { setActivePanel('corner-rounding'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Corner rounding" title="Corner rounding" aria-pressed={activePanel === 'corner-rounding'} className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ' + (activePanel === 'corner-rounding' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><StudioCornerRoundingIcon className="h-4 w-4" /></button><button type="button" onClick={() => { setCropReturnPanel('edit'); setActivePanel('crop'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Crop selected element" title="Crop" aria-pressed={activePanel === 'crop'} className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ' + (activePanel === 'crop' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Crop className="h-4 w-4" /></button>
+            <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-white/15" />
+            <button type="button" onClick={() => duplicateElement(selectedElement.id)} aria-label="Duplicate selected element" title="Duplicate element" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-200 transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/10 hover:text-fuchsia-100"><Copy className="h-4 w-4" /></button>
+            <button type="button" onClick={() => removeElement(selectedElement.id)} aria-label="Delete selected element" title="Delete element" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-red-400/20 bg-red-400/[0.04] text-red-300 transition hover:border-red-400/50 hover:bg-red-400/15 hover:text-red-200"><Trash2 className="h-4 w-4" /></button></>}
             {selectedText && <>
             <button type="button" onClick={() => removeTextLayer(selectedText.id)} title="Delete text" aria-label="Delete text" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-300 transition hover:bg-red-400/10"><Trash2 className="h-4 w-4" /></button>
             <button type="button" onClick={() => duplicateTextLayer(selectedText.id)} title="Duplicate text" aria-label="Duplicate text" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-200 transition hover:bg-white/10"><Copy className="h-4 w-4" /></button>
