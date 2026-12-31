@@ -33,7 +33,7 @@ test('long animation strips repeat the source cycle back-to-back', () => {
   const lastPartial = getElementAnimationCycle(track, 4.15)
   assert.equal(first.cycleIndex, 0)
   assert.equal(second.cycleIndex, 1)
-  assert.equal(second.cycleTimeSeconds, 0.3)
+  assert.ok(Math.abs(second.cycleTimeSeconds - 0.3) < 1e-9)
   assert.equal(lastPartial.cycleIndex, 3)
   assert.equal(lastPartial.isActive, true)
   assert.equal(getElementAnimationCycle(track, 4.2).isActive, false)
