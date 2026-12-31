@@ -48,22 +48,7 @@ test('BPM and speed change actual beat pulse timing',()=>{
 test('preview duration respects saved delay and duration',()=>{
   assert.ok(Math.abs(getStudioElementPreviewDurationMs({...STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS,durationMs:800,delayMs:150},4)-950)<1e-9)
 })
-test('timeline applies delay, beat motion, settled hold, exit motion and hidden phase',()=>{
-  const settings={...STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS,durationMs:1500,delayMs:200,bpm:160,speed:1,intensity:1,enabled:true}
-  const sample=(time:number,animateAtEnd=true)=>sampleStudioElementFrame({settings,animateAtEnd,timelineTimeSeconds:time,layerStartSeconds:1,layerDurationSeconds:5,elementAspect:9/16})
-  assert.equal(sample(1.1)?.phase,'hold')
-  const enter=sample(1.2)
-  assert.equal(enter?.phase,'entrance')
-  assert.equal(enter?.pose.allowOverflow,true)
-  assert.equal(enter?.pose.flash,beatPulse(1.2,160)*0.55)
-  assertPoseClose(enter?.pose,samplePhonkImpactPose(1.2,160,1))
-  assert.equal(enter?.blurPoses.length,1)
-  const fastSettings={...settings,speed:2}
-  const fast=sampleStudioElementFrame({settings:fastSettings,animateAtEnd:true,timelineTimeSeconds:1.3,layerStartSeconds:1,layerDurationSeconds:5,elementAspect:9/16})
-  assertPoseClose(fast?.pose,samplePhonkImpactPose(1.4,160,1))
-  assert.equal(sample(3)?.phase,'hold')
-  assert.equal(sample(4)?.phase,'hold')
-  assert.equal(sample(4.6)?.phase,'exit')
-  assert.equal(sample(4.25,false)?.phase,'hold')
-  assert.equal(sample(6)?.phase,'hidden')
+test('legacy phonk-impact projects play Beat Impact',()=>{
+  const at=(animationId:string)=>sampleStudioElementFrame({settings:{...STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS,animationId},timelineTimeSeconds:1.2,layerStartSeconds:1,layerDurationSeconds:5})
+  assert.deepEqual(at('phonk-impact'),at('beat-impact'))
 })
