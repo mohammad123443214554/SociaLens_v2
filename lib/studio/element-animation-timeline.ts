@@ -65,7 +65,7 @@ export function getElementAnimationCycle(
     cycleSeconds,
     cycleIndex,
     cycleStartOffsetSeconds: track.startSeconds + cycleIndex * cycleSeconds,
-    cycleTimeSeconds: elapsedInTrack - cycleIndex * cycleSeconds,
+    cycleTimeSeconds: Number((elapsedInTrack - cycleIndex * cycleSeconds).toFixed(9)),
     isActive: elapsedSeconds >= track.startSeconds && elapsedSeconds < track.startSeconds + track.durationSeconds,
   }
 }
