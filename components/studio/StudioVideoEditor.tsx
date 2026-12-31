@@ -13,6 +13,8 @@ import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP,
 import { drawAnimatedElement } from '@/lib/studio/zoom-swing-animation'
 import { drawWhipSlide, getWhipSlidePreviewPixelSize } from '@/lib/studio/whip-slide-animation'
 import { OldTvRenderer } from '@/lib/studio/old-tv-animation'
+import { MOTION_IDS, motionDefaults, motionDefinition, resolveMotionId } from '@/lib/studio/motion-pack'
+import { TilePreview } from '@/components/studio/TilePreview'
 import { RippleRenderer } from '@/lib/studio/ripple-animation'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
 import { EXIT_ANIMATIONS } from '@/lib/studio/exit-animations'
@@ -3875,7 +3877,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }, [])
 
   useEffect(() => {
-    if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id, STUDIO_ELEMENT_RIPPLE.id].includes(selectedElement.animation?.animationId || '')) return
+    if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id, STUDIO_ELEMENT_RIPPLE.id, ...MOTION_IDS].includes(selectedElement.animation?.animationId || '')) return
     let frame = 0
     const previewDuration = getStudioElementPreviewDurationMs(
       selectedElement.animation,
@@ -4191,7 +4193,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   // Ripple uses the same WebGL2 renderer in the isolated demo preview and
   // normal project playback. The project playhead is only read during playback.
   useEffect(() => {
-    const rippleElements = elements.filter(element => element.animation?.animationId === STUDIO_ELEMENT_RIPPLE.id)
+    const rippleElements: ElementLayer[] = [] // legacy ripple plays as Liquid Warp
     if (!rippleElements.length) return
     let frame = 0
     const redraw = () => {
@@ -4345,14 +4347,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         ? STUDIO_ELEMENT_WHIP.id
         : selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
           ? STUDIO_ELEMENT_OLD_TV.id
-          : selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT.id : STUDIO_ELEMENT_ZOOM.id
+          : selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT.id : motionDefinition(selectedElement.animation?.animationId)?.id ?? STUDIO_ELEMENT_ZOOM.id
     const defaults = animationId === STUDIO_ELEMENT_RIPPLE.id
       ? STUDIO_ELEMENT_RIPPLE_DEFAULTS
       : animationId === STUDIO_ELEMENT_WHIP.id
         ? STUDIO_ELEMENT_WHIP_DEFAULTS
         : animationId === STUDIO_ELEMENT_OLD_TV.id
           ? STUDIO_ELEMENT_OLD_TV_DEFAULTS
-          : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
+          : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : motionDefaults(animationId) ?? STUDIO_ELEMENT_ZOOM_DEFAULTS
     setElements(items => items.map(item => item.id === selectedElement.id ? {
       ...item,
       animation: normalizeTextAnimationSettings({
@@ -4367,21 +4369,21 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
 
   const applySelectedElementAnimation = (animationId: string) => {
-    if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id, STUDIO_ELEMENT_RIPPLE.id].includes(animationId)) return
+    if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id, STUDIO_ELEMENT_RIPPLE.id, ...MOTION_IDS].includes(animationId)) return
     const defaults = animationId === STUDIO_ELEMENT_RIPPLE.id
       ? STUDIO_ELEMENT_RIPPLE_DEFAULTS
       : animationId === STUDIO_ELEMENT_WHIP.id
         ? STUDIO_ELEMENT_WHIP_DEFAULTS
         : animationId === STUDIO_ELEMENT_OLD_TV.id
           ? STUDIO_ELEMENT_OLD_TV_DEFAULTS
-          : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
+          : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : motionDefaults(animationId) ?? STUDIO_ELEMENT_ZOOM_DEFAULTS
     const definition = animationId === STUDIO_ELEMENT_RIPPLE.id
       ? STUDIO_ELEMENT_RIPPLE
       : animationId === STUDIO_ELEMENT_WHIP.id
         ? STUDIO_ELEMENT_WHIP
         : animationId === STUDIO_ELEMENT_OLD_TV.id
           ? STUDIO_ELEMENT_OLD_TV
-          : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT : STUDIO_ELEMENT_ZOOM
+          : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT : motionDefinition(animationId) ?? STUDIO_ELEMENT_ZOOM
     const previous = selectedElement.animation?.animationId === animationId ? selectedElement.animation : defaults
     const settings = normalizeTextAnimationSettings({
       ...defaults,
@@ -4688,7 +4690,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             }
             continue
           }
-          const rippleSample = getElementRippleSample(element, timelineTime)
+          const rippleSample = null as ReturnType<typeof getElementRippleSample>
           if (rippleSample) {
             if (!rippleSample.visible) continue
             const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
@@ -6331,12 +6333,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               {(() => {
                 const isWhipSlide = selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id
                 const isOldTv = selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
-                const isPhonkImpact = selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id
-                const isRipple = selectedElement.animation?.animationId === STUDIO_ELEMENT_RIPPLE.id
-                const definition = isRipple ? STUDIO_ELEMENT_RIPPLE : isWhipSlide ? STUDIO_ELEMENT_WHIP : isOldTv ? STUDIO_ELEMENT_OLD_TV : isPhonkImpact ? STUDIO_ELEMENT_PHONK_IMPACT : STUDIO_ELEMENT_ZOOM
-                const defaults = isRipple ? STUDIO_ELEMENT_RIPPLE_DEFAULTS : isWhipSlide ? STUDIO_ELEMENT_WHIP_DEFAULTS : isOldTv ? STUDIO_ELEMENT_OLD_TV_DEFAULTS : isPhonkImpact ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : STUDIO_ELEMENT_ZOOM_DEFAULTS
-                const animation = normalizeTextAnimationSettings(selectedElement.animation?.animationId === definition.id ? selectedElement.animation : defaults)
-                const hasAnimation = selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id || isWhipSlide || isOldTv || isPhonkImpact || isRipple
+                const isPhonkImpact = false // legacy id now shows as Beat Impact
+                const isRipple: boolean = false
+                const definition = isRipple ? STUDIO_ELEMENT_RIPPLE : isWhipSlide ? STUDIO_ELEMENT_WHIP : isOldTv ? STUDIO_ELEMENT_OLD_TV : isPhonkImpact ? STUDIO_ELEMENT_PHONK_IMPACT : motionDefinition(selectedElement.animation?.animationId) ?? STUDIO_ELEMENT_ZOOM
+                const defaults = isRipple ? STUDIO_ELEMENT_RIPPLE_DEFAULTS : isWhipSlide ? STUDIO_ELEMENT_WHIP_DEFAULTS : isOldTv ? STUDIO_ELEMENT_OLD_TV_DEFAULTS : isPhonkImpact ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : motionDefaults(selectedElement.animation?.animationId) ?? STUDIO_ELEMENT_ZOOM_DEFAULTS
+                const animation = normalizeTextAnimationSettings(resolveMotionId(selectedElement.animation?.animationId) === definition.id ? selectedElement.animation : defaults)
+                const hasAnimation = selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id || isWhipSlide || isOldTv || isPhonkImpact || isRipple || motionDefinition(selectedElement.animation?.animationId) !== null
                 return <section className="rounded-xl border border-fuchsia-400/20 bg-gradient-to-br from-violet-500/[0.10] to-fuchsia-500/[0.07] p-3">
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div><div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-fuchsia-300" /><h3 className="text-[11px] font-bold text-white">Motion controls</h3></div><p className="mt-1 text-[8px] text-slate-500">Per element layer</p></div>
@@ -6409,40 +6411,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       </svg>
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    title="Preview Phonk Beat"
-                    aria-label="Preview Phonk Beat animation on canvas"
-                    aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id}
-                    onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_PHONK_IMPACT.id)}
-                    className={'group flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-xl border p-2 transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}
-                  >
-                    <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629] transition group-hover:bg-[#171d35]">
-                      <svg viewBox="0 0 76 66" aria-hidden="true" className="h-full w-full">
-                        <rect x="11" y="8" width="54" height="50" rx="5" fill="#8b5cf6" fillOpacity=".10" stroke="#c084fc" strokeWidth="1.4"/>
-                        <rect x="18" y="14" width="40" height="38" rx="3" fill="#c084fc" fillOpacity=".14" stroke="#e879f9" strokeWidth="1.2"/>
-                        <path d="M38 12 28 31h9l-3 17 15-23h-10l5-13z" fill="#f0abfc" stroke="#fff" strokeWidth="1" strokeLinejoin="round"/>
-                        <path d="M7 22h8m-4-4 4 4-4 4M69 44h-8m4-4-4 4 4 4" fill="none" stroke="#22d3ee" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                      </svg>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    title="Preview Ripple"
-                    aria-label="Preview Ripple concentric distortion animation on canvas"
-                    aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_RIPPLE.id}
-                    onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_RIPPLE.id)}
-                    className={'group flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-xl border p-2 transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_RIPPLE.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}
-                  >
-                    <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629] transition group-hover:bg-[#171d35]">
-                      <svg viewBox="0 0 76 66" aria-hidden="true" className="h-full w-full">
-                        <circle cx="38" cy="33" r="7" fill="#f0abfc" fillOpacity=".16" stroke="#f0abfc" strokeWidth="1.8"/>
-                        <circle cx="38" cy="33" r="16" fill="none" stroke="#c084fc" strokeWidth="1.8" opacity=".9"/>
-                        <circle cx="38" cy="33" r="25" fill="none" stroke="#e879f9" strokeWidth="1.8" opacity=".75"/>
-                        <circle cx="38" cy="33" r="32" fill="none" stroke="#22d3ee" strokeWidth="1.5" opacity=".55"/>
-                      </svg>
-                    </span>
-                  </button>
+                  {['beat-impact', 'pop-spring', 'rise-settle', 'snap-zoom', 'dolly-zoom-in', 'dolly-zoom-out', 'scale-pulse', 'elastic-overshoot', 'bounce-shake', 'velocity-ramp', 'whip-pan-left', 'whip-pan-right', 'orbit-sweep', 'handheld-camera', 'shutter-flash', 'fade-soft', 'slide-reveal', 'lens-iris-open', 'drift-in', 'film-gate-roll', 'paint-wipe', 'ink-spread-reveal', 'tilt-reveal', 'signal-breakup', 'hologram-flicker', 'anamorphic-light-sweep', 'light-leak-reveal', 'film-burn', 'scanline-crt', 'spotlight-reveal', 'liquid-warp', 'heat-haze', 'glass-refraction', 'shatter-assemble', 'datamosh-glitch', 'echo-clone', 'motion-trail', 'particle-burst', 'polygon-shatter', 'kaleidoscope-sweep', 'parallax-depth-push', 'rgb-split', 'chromatic-prism', 'pixel-sort', 'smoke-reveal'].map(id => <button key={id} type="button" aria-pressed={resolveMotionId(selectedElement.animation?.animationId) === id} onClick={() => applySelectedElementAnimation(id)} className={'flex aspect-square items-center justify-center rounded-xl border p-2 text-center text-[9px] font-semibold text-fuchsia-100 ' + (resolveMotionId(selectedElement.animation?.animationId) === id ? 'border-fuchsia-400/60 bg-fuchsia-500/10' : 'border-white/10 bg-white/[0.025]')}>{motionDefinition(id)?.name}</button>)}
+                  
                 </div>
               </section>
             </>}
@@ -6587,7 +6557,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   const isWhipSlide = element.animation?.animationId === STUDIO_ELEMENT_WHIP.id
                   const isOldTv = element.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
                   const isPhonkImpact = element.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id
-                  const isRipple = element.animation?.animationId === STUDIO_ELEMENT_RIPPLE.id
+                  const isRipple: boolean = false
                                     const elementLeft = element.x + element.width * cropLeft
                   const elementTop = element.y + element.height * cropTop
                   const elementWidth = element.width * cropWidth
@@ -6632,7 +6602,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                         {Math.abs(element.adjustments?.clarity || 0) > 0 && (element.adjustments?.clarity || 0) < 0 ? <feGaussianBlur in="sharpResult" stdDeviation={Math.abs(element.adjustments?.clarity || 0) / 35} result="detailResult" /> : <><feGaussianBlur in="sharpResult" stdDeviation="2.4" result="clarityBlur" /><feComposite in="sharpResult" in2="clarityBlur" operator="arithmetic" k2={1 + Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} k3={-Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} result="detailResult" /></>}
                         {(element.adjustments?.outline || 0)!==0 && <><feMorphology in="SourceAlpha" operator="dilate" radius={Math.max(1,Math.abs(element.adjustments?.outline||0)/12)} result="expandedAlpha" /><feComposite in="expandedAlpha" in2="SourceAlpha" operator="out" result="outlineMask" /><feFlood floodColor={(element.adjustments?.outline||0)>0?'#000000':'#ffffff'} result="outlineColor" /><feComposite in="outlineColor" in2="outlineMask" operator="in" result="outlinePaint" /></>}
                         {(element.adjustments?.frame || 0)>0 && <><feMorphology in="SourceAlpha" operator="erode" radius={Math.max(1,(element.adjustments?.frame||0)/12)} result="innerAlpha" /><feComposite in="SourceAlpha" in2="innerAlpha" operator="out" result="frameMask" /><feFlood floodColor="#ffffff" result="frameColor" /><feComposite in="frameColor" in2="frameMask" operator="in" result="framePaint" /></>}
-                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' + (elementAnimationBlur > 0 ? ' blur(' + elementAnimationBlur + 'px)' : '') }} />{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}{isRipple && <canvas data-element-ripple-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showRippleCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className={'pointer-events-none absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ clipPath: elementClipPath }}><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}><video crossOrigin="anonymous" onError={event => { const node = event.currentTarget; if (node.hasAttribute("crossorigin")) { node.removeAttribute("crossorigin"); node.load() } }} src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments)+(elementAnimationBlur>0?' blur('+elementAnimationBlur+'px)':''),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}{isRipple && <canvas data-element-ripple-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showRippleCanvas ? 'block' : 'none' }} />}</div></div></div>}
+                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, opacity: elementAnimationSample?.pose.opacity ?? 1, clipPath: elementAnimationSample?.pose.reveal !== undefined ? 'inset(0 ' + (1 - elementAnimationSample.pose.reveal) * 100 + '% 0 0)' : elementAnimationSample?.pose.iris !== undefined ? 'circle(' + elementAnimationSample.pose.iris * 70.71 + '% at 50% 50%)' : elementAnimationSample?.pose.polygon ? 'polygon(' + elementAnimationSample.pose.polygon.map(([x, y]) => x * 100 + '% ' + y * 100 + '%').join(',') + ')' : undefined, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}>{elementAnimationSample?.pose.canvasPreview && <TilePreview pose={elementAnimationSample.pose} />}<StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' + (elementAnimationBlur > 0 ? ' blur(' + elementAnimationBlur + 'px)' : '') }} />{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}{isRipple && <canvas data-element-ripple-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showRippleCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className={'pointer-events-none absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ clipPath: elementClipPath }}><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, opacity: elementAnimationSample?.pose.opacity ?? 1, clipPath: elementAnimationSample?.pose.reveal !== undefined ? 'inset(0 ' + (1 - elementAnimationSample.pose.reveal) * 100 + '% 0 0)' : elementAnimationSample?.pose.iris !== undefined ? 'circle(' + elementAnimationSample.pose.iris * 70.71 + '% at 50% 50%)' : elementAnimationSample?.pose.polygon ? 'polygon(' + elementAnimationSample.pose.polygon.map(([x, y]) => x * 100 + '% ' + y * 100 + '%').join(',') + ')' : undefined, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}>{elementAnimationSample?.pose.canvasPreview && <TilePreview pose={elementAnimationSample.pose} />}{elementAnimationSample?.pose.overlay && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1]" style={{ mixBlendMode: elementAnimationSample.pose.overlay.blend === 'screen' ? 'screen' : 'normal', background: (elementAnimationSample.pose.overlay.shape === 'radial' ? 'radial-gradient(circle farthest-corner at 50% 50%,' : 'linear-gradient(' + (elementAnimationSample.pose.overlay.shape === 'x' ? '90deg,' : '180deg,')) + elementAnimationSample.pose.overlay.stops.map(([at, color]) => color + ' ' + at * 100 + '%').join(',') + ')' }} />}<video crossOrigin="anonymous" onError={event => { const node = event.currentTarget; if (node.hasAttribute("crossorigin")) { node.removeAttribute("crossorigin"); node.load() } }} src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments)+(elementAnimationBlur>0?' blur('+elementAnimationBlur+'px)':''),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}{isRipple && <canvas data-element-ripple-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showRippleCanvas ? 'block' : 'none' }} />}</div></div></div>}
                     {element.strokeStyle && element.strokeStyle !== 'none' && (element.strokeWeight ?? 0) > 0 && (() => {
                       const previewCanvasWidth = canvasRef.current?.clientWidth || 0
                       const previewCanvasHeight = canvasRef.current?.clientHeight || 0
@@ -6645,7 +6615,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                         : element.strokeStyle === 'long-dash' ? previewStrokeWidth * 5 + ' ' + previewStrokeWidth * 2.2
                         : element.strokeStyle === 'dotted' ? '0 ' + previewStrokeWidth * 2.5 : undefined
                       return <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" style={{ clipPath: elementClipPath, borderRadius: cornerRadiusPreview + 'px' }}>
-                        <svg aria-hidden="true" viewBox={'0 0 ' + previewElementWidth + ' ' + previewElementHeight} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" style={{ opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100, transform: elementAnimationTransform, transformOrigin: 'center center' }}>
+                        <svg aria-hidden="true" viewBox={'0 0 ' + previewElementWidth + ' ' + previewElementHeight} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" style={{ opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100, transform: elementAnimationTransform, opacity: elementAnimationSample?.pose.opacity ?? 1, clipPath: elementAnimationSample?.pose.reveal !== undefined ? 'inset(0 ' + (1 - elementAnimationSample.pose.reveal) * 100 + '% 0 0)' : elementAnimationSample?.pose.iris !== undefined ? 'circle(' + elementAnimationSample.pose.iris * 70.71 + '% at 50% 50%)' : elementAnimationSample?.pose.polygon ? 'polygon(' + elementAnimationSample.pose.polygon.map(([x, y]) => x * 100 + '% ' + y * 100 + '%').join(',') + ')' : undefined, transformOrigin: 'center center' }}>
                           <rect x={inset} y={inset} width={Math.max(0, previewElementWidth - previewStrokeWidth)} height={Math.max(0, previewElementHeight - previewStrokeWidth)} rx={Math.max(0, cornerRadiusPreview - inset)} ry={Math.max(0, cornerRadiusPreview - inset)} fill="none" stroke={element.strokeColor || '#ffffff'} strokeWidth={previewStrokeWidth} strokeDasharray={dash} strokeLinecap={element.strokeStyle === 'dotted' ? 'round' : 'butt'} vectorEffect="non-scaling-stroke" />
                         </svg>
                       </div>
