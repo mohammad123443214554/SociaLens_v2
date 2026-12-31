@@ -130,13 +130,62 @@ export function ElementAnimationTimelineEditor({
             <span className="relative z-10 ml-2 flex h-4 w-4 shrink-0 items-center justify-center rounded bg-black/15"><ElementAnimationGlyph animationId={track.animationId} className="h-4 w-4" /></span>
             <span className="relative z-10 min-w-0 flex-1 truncate px-1">{track.animationId.replaceAll('-', ' ')}</span>
             <span onPointerDown={event => beginTrackDrag(event, track, 'right')} onPointerMove={moveTrackDrag} onPointerUp={endTrackDrag} onPointerCancel={endTrackDrag} className="absolute -right-0.5 top-0 z-20 h-full w-2 cursor-ew-resize rounded-r bg-white/40" />
-            <div className="absolute -right-1 top-[-17px] z-40">
-              <button type="button" aria-label="Animation strip options" title="Animation options" onPointerDown={event => { event.stopPropagation() }} onClick={event => { event.stopPropagation(); setMenuId(current => current === track.id ? null : track.id) }} className="flex h-4 w-5 items-center justify-center rounded bg-[#17152a] text-fuchsia-100 shadow hover:bg-fuchsia-600">
+            <div
+              className="absolute -right-1 top-[-17px] z-40"
+              onPointerDownCapture={event => event.stopPropagation()}
+              onPointerUpCapture={event => event.stopPropagation()}
+              onClickCapture={event => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                aria-label="Animation strip options"
+                aria-expanded={menuId === track.id}
+                title="Animation options"
+                onPointerDown={event => event.stopPropagation()}
+                onPointerUp={event => event.stopPropagation()}
+                onClick={event => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setMenuId(current => current === track.id ? null : track.id)
+                }}
+                className="flex h-5 w-6 items-center justify-center rounded bg-[#17152a] text-fuchsia-100 shadow hover:bg-fuchsia-600 focus:outline-none focus:ring-1 focus:ring-fuchsia-300"
+              >
                 <MoreHorizontal className="h-3.5 w-3.5" />
               </button>
-              {menuId === track.id && <div className="absolute right-0 top-5 z-50 w-28 overflow-hidden rounded-lg border border-white/15 bg-[#111629] p-1 shadow-2xl">
-                <button type="button" onClick={event => { event.stopPropagation(); onDuplicateTrack(track.id); setMenuId(null) }} className="flex h-7 w-full items-center gap-2 rounded px-2 text-left text-[9px] text-slate-200 hover:bg-white/10"><Copy className="h-3 w-3" />Duplicate</button>
-                <button type="button" onClick={event => { event.stopPropagation(); onDeleteTrack(track.id); setMenuId(null) }} className="flex h-7 w-full items-center gap-2 rounded px-2 text-left text-[9px] text-rose-300 hover:bg-rose-400/10"><Trash2 className="h-3 w-3" />Delete</button>
+              {menuId === track.id && <div
+                role="menu"
+                aria-label="Animation strip actions"
+                onPointerDownCapture={event => event.stopPropagation()}
+                onPointerUpCapture={event => event.stopPropagation()}
+                onClickCapture={event => event.stopPropagation()}
+                className="absolute right-0 top-5 z-[100] w-32 overflow-hidden rounded-lg border border-white/15 bg-[#111629] p-1 shadow-2xl"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onPointerDown={event => event.stopPropagation()}
+                  onPointerUp={event => event.stopPropagation()}
+                  onClick={event => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    onDuplicateTrack(track.id)
+                    setMenuId(null)
+                  }}
+                  className="flex h-8 w-full items-center gap-2 rounded px-2 text-left text-[9px] text-slate-200 hover:bg-white/10 focus:bg-white/10 focus:outline-none"
+                ><Copy className="h-3 w-3" />Duplicate</button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onPointerDown={event => event.stopPropagation()}
+                  onPointerUp={event => event.stopPropagation()}
+                  onClick={event => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    onDeleteTrack(track.id)
+                    setMenuId(null)
+                  }}
+                  className="flex h-8 w-full items-center gap-2 rounded px-2 text-left text-[9px] text-rose-300 hover:bg-rose-400/10 focus:bg-rose-400/10 focus:outline-none"
+                ><Trash2 className="h-3 w-3" />Delete</button>
               </div>}
             </div>
           </div>
