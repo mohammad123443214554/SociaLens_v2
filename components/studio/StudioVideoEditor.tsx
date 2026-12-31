@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from 'react'
 import { createStudioAssetUrl, loadStudioProject, saveStudioProject, uploadStudioAsset } from '@/lib/studio/persistence'
 import { arrangeStudioClips, moveStudioClipWithoutOverlap, normalizeStudioClipGaps } from '@/lib/studio/timeline'
+import { getElementCropInsets, getElementSourceCrop } from '@/lib/studio/element-crop'
 import { StudioAnimationPanel } from './StudioAnimationPanel'
 import { StudioReplaceAssetBrowser } from './StudioReplaceAssetBrowser'
 import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
@@ -2869,10 +2870,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return layer.animation ?? null
   }
   const getElementAnimationSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => {
-    const cropLeft = layer.kind === 'image' ? Math.min(0.95, Math.max(0, layer.cropLeft || 0)) : 0
-    const cropRight = layer.kind === 'image' ? Math.min(0.95 - cropLeft, Math.max(0, layer.cropRight || 0)) : 0
-    const cropTop = layer.kind === 'image' ? Math.min(0.95, Math.max(0, layer.cropTop || 0)) : 0
-    const cropBottom = layer.kind === 'image' ? Math.min(0.95 - cropTop, Math.max(0, layer.cropBottom || 0)) : 0
+    const { left: cropLeft, right: cropRight, top: cropTop, bottom: cropBottom } = getElementCropInsets(layer)
     const visibleWidth = layer.width * (1 - cropLeft - cropRight) * exportWidth
     const visibleHeight = layer.height * (1 - cropTop - cropBottom) * exportHeight
     const trackContext = getElementAnimationTrackContext(layer, timelineTime)
@@ -4089,13 +4087,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         }
         context.setTransform(1, 0, 0, 1, 0, 0)
         context.clearRect(0, 0, width, height)
-        const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
-        const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
-        const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
-        const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
-        const crop = element.kind === 'image'
-          ? { x: sourceWidth * left, y: sourceHeight * top, width: sourceWidth * (1 - left - right), height: sourceHeight * (1 - top - bottom) }
-          : undefined
+        const { left, right, top, bottom } = getElementCropInsets(element)
+        const crop = getElementSourceCrop(sourceWidth, sourceHeight, element)
         let scratchPair = whipPreviewScratchCanvases.current.get(element.id)
         if (!scratchPair) {
           scratchPair = [document.createElement('canvas'), document.createElement('canvas')]
@@ -4230,13 +4223,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         context.setTransform(1, 0, 0, 1, 0, 0)
         context.clearRect(0, 0, width, height)
 
-        const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
-        const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
-        const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
-        const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
-        const crop = element.kind === 'image'
-          ? { x: sourceWidth * left, y: sourceHeight * top, width: sourceWidth * (1 - left - right), height: sourceHeight * (1 - top - bottom) }
-          : undefined
+        const { left, right, top, bottom } = getElementCropInsets(element)
+        const crop = getElementSourceCrop(sourceWidth, sourceHeight, element)
         const previewScale = layoutWidth / Math.max(1, exportWidth)
         const exportWidthForElement = (element.width * (1 - left - right) / 100) * exportWidth
         const exportHeightForElement = (element.height * (1 - top - bottom) / 100) * exportHeight
@@ -4346,13 +4334,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         context.setTransform(1,0,0,1,0,0)
         context.clearRect(0,0,width,height)
 
-        const left = element.kind === 'image' ? Math.min(0.95,Math.max(0,element.cropLeft||0)) : 0
-        const right = element.kind === 'image' ? Math.min(0.95-left,Math.max(0,element.cropRight||0)) : 0
-        const top = element.kind === 'image' ? Math.min(0.95,Math.max(0,element.cropTop||0)) : 0
-        const bottom = element.kind === 'image' ? Math.min(0.95-top,Math.max(0,element.cropBottom||0)) : 0
-        const crop = element.kind === 'image'
-          ? {x:sourceWidth*left,y:sourceHeight*top,width:sourceWidth*(1-left-right),height:sourceHeight*(1-top-bottom)}
-          : undefined
+        const { left, right, top, bottom } = getElementCropInsets(element)
+        const crop = getElementSourceCrop(sourceWidth, sourceHeight, element)
         const visibleExportWidth = (element.width*(1-left-right)/100)*exportWidth
         const visibleExportHeight = (element.height*(1-top-bottom)/100)*exportHeight
         const previewScale = layoutWidth/Math.max(1,visibleExportWidth)
@@ -4754,10 +4737,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           const whipSample = getElementWhipSample(element, timelineTime)
           if (whipSample) {
             if (!whipSample.visible) continue
-            const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
-            const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
-            const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
-            const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
+            const { left, right, top, bottom } = getElementCropInsets(element)
             const visibleWidth = width * (1 - left - right)
             const visibleHeight = height * (1 - top - bottom)
             const geometry = {
@@ -4839,10 +4819,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           const rippleSample = null as ReturnType<typeof getElementRippleSample>
           if (rippleSample) {
             if (!rippleSample.visible) continue
-            const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
-            const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
-            const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
-            const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
+            const { left, right, top, bottom } = getElementCropInsets(element)
             const visibleWidth = width * (1 - left - right)
             const visibleHeight = height * (1 - top - bottom)
             const geometry = {
@@ -4906,10 +4883,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           const oldTvSample = getElementOldTvSample(element, timelineTime)
           if (oldTvSample) {
             if (!oldTvSample.visible) continue
-            const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
-            const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
-            const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
-            const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
+            const { left, right, top, bottom } = getElementCropInsets(element)
             const visibleWidth = width * (1 - left - right)
             const visibleHeight = height * (1 - top - bottom)
             const geometry = {
@@ -4991,10 +4965,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           const animationSample = getElementAnimationSample(element, timelineTime)
           if (animationSample && !animationSample.visible) continue
           if (animationSample) {
-            const left = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
-            const right = element.kind === 'image' ? Math.min(0.95 - left, Math.max(0, element.cropRight || 0)) : 0
-            const top = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
-            const bottom = element.kind === 'image' ? Math.min(0.95 - top, Math.max(0, element.cropBottom || 0)) : 0
+            const { left, right, top, bottom } = getElementCropInsets(element)
             const visibleWidth = width * (1 - left - right)
             const visibleHeight = height * (1 - top - bottom)
             const geometry = {
@@ -5104,20 +5075,31 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
             if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
             if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0) {
-              ctx.save();ctx.globalAlpha *= Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100;ctx.translate(x+width/2,y+height/2);ctx.rotate((element.rotation||0)*Math.PI/180);ctx.transform(1,Math.tan((element.skewY||0)*Math.PI/180),Math.tan((element.skewX||0)*Math.PI/180),1,0,0);ctx.scale(element.flipX?-1:1,element.flipY?-1:1)
-              clipElementCornerRounding(ctx, element, -width / 2, -height / 2, width, height)
+              const { left, right, top, bottom } = getElementCropInsets(element)
+              const visibleWidth = width * (1 - left - right)
+              const visibleHeight = height * (1 - top - bottom)
+              const sourceCrop = getElementSourceCrop(video.videoWidth, video.videoHeight, element)
+              const destinationX = -width / 2 + width * left
+              const destinationY = -height / 2 + height * top
+              ctx.save()
+              ctx.globalAlpha *= Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100
+              ctx.translate(x + width / 2, y + height / 2)
+              ctx.rotate((element.rotation || 0) * Math.PI / 180)
+              ctx.transform(1, Math.tan((element.skewY || 0) * Math.PI / 180), Math.tan((element.skewX || 0) * Math.PI / 180), 1, 0, 0)
+              ctx.scale(element.flipX ? -1 : 1, element.flipY ? -1 : 1)
+              clipElementCornerRounding(ctx, element, destinationX, destinationY, visibleWidth, visibleHeight)
               ctx.filter = getElementAdjustmentFilter(element.adjustments)
-              ctx.drawImage(video,-width/2,-height/2,width,height)
+              ctx.drawImage(video, sourceCrop.x, sourceCrop.y, sourceCrop.width, sourceCrop.height, destinationX, destinationY, visibleWidth, visibleHeight)
               ctx.filter = 'none'
               if (element.color) {
                 ctx.save()
                 ctx.globalCompositeOperation = 'color'
                 ctx.globalAlpha *= Math.min(1, Math.max(0, element.colorStrength ?? 0.72))
                 ctx.fillStyle = element.color
-                ctx.fillRect(-width / 2, -height / 2, width, height)
+                ctx.fillRect(destinationX, destinationY, visibleWidth, visibleHeight)
                 ctx.restore()
               }
-              drawElementStroke(ctx, element, -width/2, -height/2, width, height)
+              drawElementStroke(ctx, element, destinationX, destinationY, visibleWidth, visibleHeight)
               ctx.restore()
             }
           }
@@ -5910,13 +5892,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             <div className="mb-3 flex items-center gap-2"><button type="button" onClick={() => setActivePanel(cropReturnPanel)} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label={cropReturnPanel === 'edit' ? 'Back to Edit' : 'Back to Tools'} title={cropReturnPanel === 'edit' ? 'Back to Edit' : 'Back to Tools'}><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Crop</h3><button type="button" onClick={() => selectedElement && setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,cropLeft:0,cropRight:0,cropTop:0,cropBottom:0,rotation:0,flipX:false,flipY:false,skewX:0,skewY:0}:item))} className="ml-auto text-[9px] font-semibold text-fuchsia-300">Reset</button></div>
             {selectedElement ? <>
               <div className="mb-4 flex h-48 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[linear-gradient(45deg,#171b2a_25%,transparent_25%),linear-gradient(-45deg,#171b2a_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#171b2a_75%),linear-gradient(-45deg,transparent_75%,#171b2a_75%)] bg-[length:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0]">
-                {selectedElement.kind==='image' ? <img src={selectedElement.url} alt={selectedElement.name} className="max-h-full max-w-full object-contain" style={{clipPath:'inset('+(selectedElement.cropTop||0)*100+'% '+(selectedElement.cropRight||0)*100+'% '+(selectedElement.cropBottom||0)*100+'% '+(selectedElement.cropLeft||0)*100+'%)',transform:'perspective(900px) rotate('+(selectedElement.rotation||0)+'deg) skew('+(selectedElement.skewX||0)+'deg,'+(selectedElement.skewY||0)+'deg) scale('+(selectedElement.flipX?-1:1)+','+(selectedElement.flipY?-1:1)+')'}} /> : <video src={selectedElement.url} muted playsInline className="max-h-full max-w-full object-contain" />}
+                {selectedElement.kind==='image' ? <img src={selectedElement.url} alt={selectedElement.name} className="max-h-full max-w-full object-contain" style={{clipPath:'inset('+(selectedElement.cropTop||0)*100+'% '+(selectedElement.cropRight||0)*100+'% '+(selectedElement.cropBottom||0)*100+'% '+(selectedElement.cropLeft||0)*100+'%)',transform:'perspective(900px) rotate('+(selectedElement.rotation||0)+'deg) skew('+(selectedElement.skewX||0)+'deg,'+(selectedElement.skewY||0)+'deg) scale('+(selectedElement.flipX?-1:1)+','+(selectedElement.flipY?-1:1)+')'}} /> : <video src={selectedElement.url} muted autoPlay loop playsInline className="max-h-full max-w-full object-contain" style={{clipPath:'inset('+(selectedElement.cropTop||0)*100+'% '+(selectedElement.cropRight||0)*100+'% '+(selectedElement.cropBottom||0)*100+'% '+(selectedElement.cropLeft||0)*100+'%)',transform:'perspective(900px) rotate('+(selectedElement.rotation||0)+'deg) skew('+(selectedElement.skewX||0)+'deg,'+(selectedElement.skewY||0)+'deg) scale('+(selectedElement.flipX?-1:1)+','+(selectedElement.flipY?-1:1)+')'}} />}
               </div>
-              {selectedElement.kind==='image' ? <>
                 <h4 className="mb-2 text-[10px] font-bold text-slate-200">Crop measurements</h4>
-                {([['cropLeft','Left'],['cropRight','Right'],['cropTop','Top'],['cropBottom','Bottom']] as const).map(([key,label])=>{const value=selectedElement[key]||0;return <div key={key} className="border-b border-white/[0.06] py-2"><div className="mb-1 flex justify-between text-[9px] text-slate-300"><label>{label}</label><span className="tabular-nums">{Math.round(value*100)}%</span></div><input aria-label={'Crop '+label} type="range" min="0" max="80" step="1" value={Math.round(value*100)} onChange={event=>{const next=Number(event.target.value)/100;setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,[key]:Math.min(next,0.8-(item[key==='cropLeft'?'cropRight':key==='cropRight'?'cropLeft':key==='cropTop'?'cropBottom':'cropTop']||0))}:item))}} className="w-full accent-fuchsia-500" /></div>})}
-              </> : <p className="text-[9px] text-slate-400">Crop measurements are available for image elements.</p>}
-              <h4 className="mb-2 mt-4 text-[10px] font-bold text-slate-200">Transform</h4>
+                {([['cropLeft','Left'],['cropRight','Right'],['cropTop','Top'],['cropBottom','Bottom']] as const).map(([key,label])=>{const value=selectedElement[key]||0;return <div key={key} className="border-b border-white/[0.06] py-2"><div className="mb-1 flex justify-between text-[9px] text-slate-300"><label>{label}</label><span className="tabular-nums">{Math.round(value*100)}%</span></div><input aria-label={'Crop '+label} type="range" min="0" max="80" step="1" value={Math.round(value*100)} onChange={event=>{const next=Number(event.target.value)/100;setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,[key]:Math.min(next,0.8-(item[key==='cropLeft'?'cropRight':key==='cropRight'?'cropLeft':key==='cropTop'?'cropBottom':'cropTop']||0))}:item))}} className="w-full accent-fuchsia-500" /></div>})}              <h4 className="mb-2 mt-4 text-[10px] font-bold text-slate-200">Transform</h4>
               <div className="grid grid-cols-2 gap-2"><button type="button" onClick={()=>setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,flipX:!item.flipX}:item))} className="flex items-center justify-center gap-2 rounded-lg border border-white/10 py-2 text-[9px] text-slate-200"><FlipHorizontal className="h-4 w-4"/>Flip horizontal</button><button type="button" onClick={()=>setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,flipY:!item.flipY}:item))} className="flex items-center justify-center gap-2 rounded-lg border border-white/10 py-2 text-[9px] text-slate-200"><FlipVertical className="h-4 w-4"/>Flip vertical</button></div>
               {([['rotation','Rotate',-180,180],['skewX','Tilt left / right',-45,45],['skewY','Tilt up / down',-45,45]] as const).map(([key,label,min,max])=>{const value=selectedElement[key]||0;return <div key={key} className="border-b border-white/[0.06] py-3"><div className="mb-2 flex justify-between text-[9px] text-slate-200"><label>{label}</label><span className="tabular-nums">{value}°</span></div><input aria-label={label} type="range" min={min} max={max} step="1" value={value} onChange={event=>{const next=Number(event.target.value);setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,[key]:next}:item))}} className="w-full accent-fuchsia-500"/></div>})}
             </> : <p className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image or video element first.</p>}
@@ -6672,10 +6651,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                 {activeTimelineClip?.kind === 'image' ? <img src={activeTimelineClip.url} alt={activeTimelineClip.name} className="absolute inset-0 h-full w-full object-contain" /> : !activeTimelineClip ? <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center"><Clapperboard className="h-10 w-10 text-violet-400/60" /><p className="text-sm font-semibold text-slate-300">{clips.length ? 'Timeline gap' : 'Your video canvas'}</p><p className="max-w-xs text-[10px] leading-4 text-slate-500">{clips.length ? 'No media clip is placed at this point in the timeline.' : 'Import a video or photo to start editing your project.'}</p>{!clips.length && <button type="button" onClick={() => videoInput.current?.click()} className="rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-4 py-2 text-[10px] font-bold"><Plus className="mr-1 inline h-3 w-3" /> Import video</button>}</div> : null}
                 </div>
                 {elements.filter(element => (playhead >= element.timelineStart && playhead < element.timelineStart + element.trimEnd-element.trimStart) || (isElementAnimationPreviewing && selectedElementId === element.id)).map(element => {
-                  const cropLeft = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropLeft || 0)) : 0
-                  const cropRight = element.kind === 'image' ? Math.min(0.95 - cropLeft, Math.max(0, element.cropRight || 0)) : 0
-                  const cropTop = element.kind === 'image' ? Math.min(0.95, Math.max(0, element.cropTop || 0)) : 0
-                  const cropBottom = element.kind === 'image' ? Math.min(0.95 - cropTop, Math.max(0, element.cropBottom || 0)) : 0
+                  const { left: cropLeft, right: cropRight, top: cropTop, bottom: cropBottom } = getElementCropInsets(element)
                   const cropWidth = 1 - cropLeft - cropRight
                   const cropHeight = 1 - cropTop - cropBottom
                   const selected = selectedElementId === element.id
@@ -6720,7 +6696,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                         {Math.abs(element.adjustments?.clarity || 0) > 0 && (element.adjustments?.clarity || 0) < 0 ? <feGaussianBlur in="sharpResult" stdDeviation={Math.abs(element.adjustments?.clarity || 0) / 35} result="detailResult" /> : <><feGaussianBlur in="sharpResult" stdDeviation="2.4" result="clarityBlur" /><feComposite in="sharpResult" in2="clarityBlur" operator="arithmetic" k2={1 + Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} k3={-Math.max(0, element.adjustments?.clarity || 0) / 100 * 1.15} result="detailResult" /></>}
                         {(element.adjustments?.outline || 0)!==0 && <><feMorphology in="SourceAlpha" operator="dilate" radius={Math.max(1,Math.abs(element.adjustments?.outline||0)/12)} result="expandedAlpha" /><feComposite in="expandedAlpha" in2="SourceAlpha" operator="out" result="outlineMask" /><feFlood floodColor={(element.adjustments?.outline||0)>0?'#000000':'#ffffff'} result="outlineColor" /><feComposite in="outlineColor" in2="outlineMask" operator="in" result="outlinePaint" /></>}
                         {(element.adjustments?.frame || 0)>0 && <><feMorphology in="SourceAlpha" operator="erode" radius={Math.max(1,(element.adjustments?.frame||0)/12)} result="innerAlpha" /><feComposite in="SourceAlpha" in2="innerAlpha" operator="out" result="frameMask" /><feFlood floodColor="#ffffff" result="frameColor" /><feComposite in="frameColor" in2="frameMask" operator="in" result="framePaint" /></>}
-                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, opacity: elementAnimationSample?.pose.opacity ?? 1, clipPath: elementAnimationSample?.pose.reveal !== undefined ? 'inset(0 ' + (1 - elementAnimationSample.pose.reveal) * 100 + '% 0 0)' : elementAnimationSample?.pose.iris !== undefined ? 'circle(' + elementAnimationSample.pose.iris * 70.71 + '% at 50% 50%)' : elementAnimationSample?.pose.polygon ? 'polygon(' + elementAnimationSample.pose.polygon.map(([x, y]) => x * 100 + '% ' + y * 100 + '%').join(',') + ')' : undefined, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}>{elementAnimationSample?.pose.canvasPreview && <TilePreview pose={elementAnimationSample.pose} />}<StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' + (elementAnimationBlur > 0 ? ' blur(' + elementAnimationBlur + 'px)' : '') }} />{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}{isRipple && <canvas data-element-ripple-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showRippleCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className={'pointer-events-none absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ clipPath: elementClipPath }}><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, opacity: elementAnimationSample?.pose.opacity ?? 1, clipPath: elementAnimationSample?.pose.reveal !== undefined ? 'inset(0 ' + (1 - elementAnimationSample.pose.reveal) * 100 + '% 0 0)' : elementAnimationSample?.pose.iris !== undefined ? 'circle(' + elementAnimationSample.pose.iris * 70.71 + '% at 50% 50%)' : elementAnimationSample?.pose.polygon ? 'polygon(' + elementAnimationSample.pose.polygon.map(([x, y]) => x * 100 + '% ' + y * 100 + '%').join(',') + ')' : undefined, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}>{elementAnimationSample?.pose.canvasPreview && <TilePreview pose={elementAnimationSample.pose} />}{elementAnimationSample?.pose.overlay && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1]" style={{ mixBlendMode: elementAnimationSample.pose.overlay.blend === 'screen' ? 'screen' : 'normal', background: (elementAnimationSample.pose.overlay.shape === 'radial' ? 'radial-gradient(circle farthest-corner at 50% 50%,' : 'linear-gradient(' + (elementAnimationSample.pose.overlay.shape === 'x' ? '90deg,' : '180deg,')) + elementAnimationSample.pose.overlay.stops.map(([at, color]) => color + ' ' + at * 100 + '%').join(',') + ')' }} />}<video crossOrigin="anonymous" onError={event => { const node = event.currentTarget; if (node.hasAttribute("crossorigin")) { node.removeAttribute("crossorigin"); node.load() } }} src={element.url} data-element-video-id={element.id} playsInline muted className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(element.adjustments)+(elementAnimationBlur>0?' blur('+elementAnimationBlur+'px)':''),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}{isRipple && <canvas data-element-ripple-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showRippleCanvas ? 'block' : 'none' }} />}</div></div></div>}
+                        <feMerge><feMergeNode in="detailResult" />{(element.adjustments?.outline||0)!==0 && <feMergeNode in="outlinePaint" />}{(element.adjustments?.frame||0)>0 && <feMergeNode in="framePaint" />}</feMerge></filter></defs></svg><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, opacity: elementAnimationSample?.pose.opacity ?? 1, clipPath: elementAnimationSample?.pose.reveal !== undefined ? 'inset(0 ' + (1 - elementAnimationSample.pose.reveal) * 100 + '% 0 0)' : elementAnimationSample?.pose.iris !== undefined ? 'circle(' + elementAnimationSample.pose.iris * 70.71 + '% at 50% 50%)' : elementAnimationSample?.pose.polygon ? 'polygon(' + elementAnimationSample.pose.polygon.map(([x, y]) => x * 100 + '% ' + y * 100 + '%').join(',') + ')' : undefined, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}>{elementAnimationSample?.pose.canvasPreview && <TilePreview pose={elementAnimationSample.pose} />}<StudioRecoloredImage src={element.url} replacements={element.colorReplacements || []} alt={element.name} className="absolute max-w-none" style={{ left: (-cropLeft / cropWidth * 100) + '%', top: (-cropTop / cropHeight * 100) + '%', width: (100 / cropWidth) + '%', height: (100 / cropHeight) + '%', objectFit: 'contain', opacity: showElementSource ? 1 : 0, transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')', filter: getElementAdjustmentFilter(element.adjustments) + ' url(#' + getElementDetailFilterId(element.id) + ')' + (elementAnimationBlur > 0 ? ' blur(' + elementAnimationBlur + 'px)' : '') }} />{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}{isRipple && <canvas data-element-ripple-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showRippleCanvas ? 'block' : 'none' }} />}</div></div></div> : <div className={'pointer-events-none absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ clipPath: elementClipPath }}><div className={'absolute inset-0 ' + (isPhonkImpact ? 'overflow-visible' : 'overflow-hidden')} style={{ borderRadius: cornerRadiusPreview + 'px', opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100 }}><div className="absolute inset-0" style={{ transform: elementAnimationTransform, opacity: elementAnimationSample?.pose.opacity ?? 1, clipPath: elementAnimationSample?.pose.reveal !== undefined ? 'inset(0 ' + (1 - elementAnimationSample.pose.reveal) * 100 + '% 0 0)' : elementAnimationSample?.pose.iris !== undefined ? 'circle(' + elementAnimationSample.pose.iris * 70.71 + '% at 50% 50%)' : elementAnimationSample?.pose.polygon ? 'polygon(' + elementAnimationSample.pose.polygon.map(([x, y]) => x * 100 + '% ' + y * 100 + '%').join(',') + ')' : undefined, transformOrigin: 'center center', willChange: elementAnimationSample ? 'transform' : 'auto' }}>{elementAnimationSample?.pose.canvasPreview && <TilePreview pose={elementAnimationSample.pose} />}{elementAnimationSample?.pose.overlay && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1]" style={{ mixBlendMode: elementAnimationSample.pose.overlay.blend === 'screen' ? 'screen' : 'normal', background: (elementAnimationSample.pose.overlay.shape === 'radial' ? 'radial-gradient(circle farthest-corner at 50% 50%,' : 'linear-gradient(' + (elementAnimationSample.pose.overlay.shape === 'x' ? '90deg,' : '180deg,')) + elementAnimationSample.pose.overlay.stops.map(([at, color]) => color + ' ' + at * 100 + '%').join(',') + ')' }} />}<video crossOrigin="anonymous" onError={event => { const node = event.currentTarget; if (node.hasAttribute("crossorigin")) { node.removeAttribute("crossorigin"); node.load() } }} src={element.url} data-element-video-id={element.id} playsInline muted className="absolute max-w-none object-contain" style={{left:(-cropLeft/cropWidth*100)+'%',top:(-cropTop/cropHeight*100)+'%',width:(100/cropWidth)+'%',height:(100/cropHeight)+'%',filter:getElementAdjustmentFilter(element.adjustments)+(elementAnimationBlur>0?' blur('+elementAnimationBlur+'px)':''),opacity:showElementSource?1:0,transform:'scale('+(element.flipX?-1:1)+','+(element.flipY?-1:1)+')'}} />{element.color && <div aria-hidden="true" className="absolute inset-0 mix-blend-color" style={{ display:showElementSource?undefined:'none',backgroundColor: element.color, opacity: element.colorStrength ?? 0.72 }} />}{isPhonkImpact && elementAnimationFlash > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,' + elementAnimationFlash + '), rgba(168,85,247,' + (elementAnimationFlash * 0.705882) + ') 24%, transparent 68%)', mixBlendMode: 'screen' }} />}{isWhipSlide && <canvas data-element-whip-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showWhipSlideCanvas ? 'block' : 'none' }} />}{isOldTv && <canvas data-element-old-tv-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showOldTvCanvas ? 'block' : 'none' }} />}{isRipple && <canvas data-element-ripple-canvas={element.id} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ display: showRippleCanvas ? 'block' : 'none' }} />}</div></div></div>}
                     {element.strokeStyle && element.strokeStyle !== 'none' && (element.strokeWeight ?? 0) > 0 && (() => {
                       const previewCanvasWidth = canvasRef.current?.clientWidth || 0
                       const previewCanvasHeight = canvasRef.current?.clientHeight || 0
@@ -6743,7 +6719,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       <button type="button" aria-label="Resize element top right" title="Resize" onPointerDown={event => beginElementDrag(event, element, 'resize-ne')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} className={resizeHandle + ' -right-1.5 -top-1.5 cursor-nesw-resize'} />
                       <button type="button" aria-label="Resize element bottom left" title="Resize" onPointerDown={event => beginElementDrag(event, element, 'resize-sw')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} className={resizeHandle + ' -bottom-1.5 -left-1.5 cursor-nesw-resize'} />
                       <button type="button" aria-label="Resize element bottom right" title="Resize" onPointerDown={event => beginElementDrag(event, element, 'resize')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} className={resizeHandle + ' -bottom-1.5 -right-1.5 cursor-nwse-resize'} />
-                      {element.kind === 'image' && <>
+                      {<>
                         <button type="button" aria-label="Crop left" title="Drag to crop left edge without zooming" onPointerDown={event => beginElementDrag(event, element, 'crop-left')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} className={cropHandle + ' -left-1.5 top-1/2 h-5 w-2.5 -translate-y-1/2 cursor-ew-resize'} />
                         <button type="button" aria-label="Crop right" title="Drag to crop right edge without zooming" onPointerDown={event => beginElementDrag(event, element, 'crop-right')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} className={cropHandle + ' -right-1.5 top-1/2 h-5 w-2.5 -translate-y-1/2 cursor-ew-resize'} />
                         <button type="button" aria-label="Crop top" title="Drag to crop top edge without zooming" onPointerDown={event => beginElementDrag(event, element, 'crop-top')} onPointerMove={moveElementPointer} onPointerUp={endElementPointer} onPointerCancel={endElementPointer} className={cropHandle + ' -top-1.5 left-1/2 h-2.5 w-5 -translate-x-1/2 cursor-ns-resize'} />
