@@ -1,6 +1,7 @@
 'use client'
 
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { MoreHorizontal, Copy, Trash2 } from 'lucide-react'
 import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { ElementAnimationGlyph } from './ElementAnimationGlyph'
@@ -50,7 +51,42 @@ export function ElementAnimationTimelineEditor({
 }: Props) {
   const dragRef = useRef<{ id: string; pointerId: number; mode: 'move' | 'left' | 'right'; startX: number; startAt: number; duration: number } | null>(null)
   const [menuId, setMenuId] = useState<string | null>(null)
+  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null)
+  const menuAnchorRef = useRef<HTMLButtonElement | null>(null)
+  const menuRef = useRef<HTMLDivElement | null>(null)
   const height = 29 + tracks.length * 22
+
+  useEffect(() => {
+    if (!menuId) return
+
+    const closeMenu = () => {
+      setMenuId(null)
+      setMenuPosition(null)
+      menuAnchorRef.current = null
+    }
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (menuRef.current?.contains(target) || menuAnchorRef.current?.contains(target)) return
+      closeMenu()
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeMenu()
+    }
+
+    document.addEventListener('pointerdown', handleOutsidePointerDown, true)
+    document.addEventListener('keydown', handleKeyDown)
+    // The menu is rendered in a body portal; close it when its trigger moves
+    // because the user scrolls the panel or the project timeline.
+    window.addEventListener('scroll', closeMenu, true)
+    window.addEventListener('resize', closeMenu)
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsidePointerDown, true)
+      document.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('scroll', closeMenu, true)
+      window.removeEventListener('resize', closeMenu)
+    }
+  }, [menuId])
   const safeDuration = Math.max(0.1, elementDurationSeconds)
   const baseWidth = Math.max(14, safeDuration * pixelsPerSecond)
 
@@ -140,19 +176,40 @@ export function ElementAnimationTimelineEditor({
                 title="Animation options"
                 onPointerDown={event => event.stopPropagation()}
                 onPointerUp={event => event.stopPropagation()}
+                ref={node => {
+                  if (menuId === track.id) menuAnchorRef.current = node
+                }}
                 onClick={event => {
                   event.preventDefault()
                   event.stopPropagation()
-                  setMenuId(current => current === track.id ? null : track.id)
+                  if (menuId === track.id) {
+                    setMenuId(null)
+                    setMenuPosition(null)
+                    menuAnchorRef.current = null
+                    return
+                  }
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  const menuWidth = 128
+                  const menuHeight = 76
+                  const openBelow = rect.bottom + menuHeight + 8 <= window.innerHeight
+                  const top = openBelow
+                    ? rect.bottom + 6
+                    : Math.max(8, rect.top - menuHeight - 6)
+                  const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8))
+                  menuAnchorRef.current = event.currentTarget
+                  setMenuPosition({ top, left })
+                  setMenuId(track.id)
                 }}
                 className="flex h-5 w-6 items-center justify-center rounded bg-[#17152a] text-fuchsia-100 shadow hover:bg-fuchsia-600 focus:outline-none focus:ring-1 focus:ring-fuchsia-300"
               >
                 <MoreHorizontal className="h-3.5 w-3.5" />
               </button>
-              {menuId === track.id && <div
+              {menuId === track.id && menuPosition && typeof document !== 'undefined' && createPortal(<div
+                ref={menuRef}
                 role="menu"
                 aria-label="Animation strip actions"
-                className="absolute right-0 top-5 z-[100] w-32 overflow-hidden rounded-lg border border-white/15 bg-[#111629] p-1 shadow-2xl"
+                style={{ position: 'fixed', top: menuPosition.top, left: menuPosition.left, width: 128, zIndex: 10000 }}
+                className="overflow-hidden rounded-lg border border-white/15 bg-[#111629] p-1 shadow-2xl"
               >
                 <button
                   type="button"
@@ -164,6 +221,8 @@ export function ElementAnimationTimelineEditor({
                     event.stopPropagation()
                     onDuplicateTrack(track.id)
                     setMenuId(null)
+                    setMenuPosition(null)
+                    menuAnchorRef.current = null
                   }}
                   className="flex h-8 w-full items-center gap-2 rounded px-2 text-left text-[9px] text-slate-200 hover:bg-white/10 focus:bg-white/10 focus:outline-none"
                 ><Copy className="h-3 w-3" />Duplicate</button>
@@ -177,10 +236,12 @@ export function ElementAnimationTimelineEditor({
                     event.stopPropagation()
                     onDeleteTrack(track.id)
                     setMenuId(null)
+                    setMenuPosition(null)
+                    menuAnchorRef.current = null
                   }}
                   className="flex h-8 w-full items-center gap-2 rounded px-2 text-left text-[9px] text-rose-300 hover:bg-rose-400/10 focus:bg-rose-400/10 focus:outline-none"
                 ><Trash2 className="h-3 w-3" />Delete</button>
-              </div>}
+              </div>, document.body)}
             </div>
           </div>
         )
