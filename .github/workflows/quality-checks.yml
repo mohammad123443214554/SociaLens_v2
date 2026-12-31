@@ -44,6 +44,9 @@ jobs:
           RUN_RIPPLE_PIXEL_TESTS: "1"
         run: npm run test:studio-animation
 
+      - name: Studio element crop tests
+        run: npm run test:studio-element-crop
+
       - name: Studio playback clock tests
         run: npm run test:studio-playback
 
