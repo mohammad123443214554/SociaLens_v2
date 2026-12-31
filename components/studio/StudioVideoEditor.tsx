@@ -2849,8 +2849,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return sampleTextAnimation({ definition, settings: { ...layer.animation, animationId: definition.id, durationMs: layer.animation?.durationMs || definition.defaultDurationMs, enabled: true }, timelineTimeSeconds: timelineTime, layerStartSeconds: layer.timelineStart, layerDurationSeconds: layer.timelineDuration })
   }
   const getElementAnimationTrackContext = (layer: ElementLayer, timelineTime: number) => {
-    const isTemporaryPreview = isElementAnimationPreviewing && selectedElementId === layer.id && previewElementAnimationTrack
-    const tracks = isTemporaryPreview ? [previewElementAnimationTrack] : layer.animationTracks || []
+    const temporaryPreviewTrack = isElementAnimationPreviewing && selectedElementId === layer.id
+      ? previewElementAnimationTrack
+      : null
+    const tracks: readonly ElementAnimationTrack[] = temporaryPreviewTrack
+      ? [temporaryPreviewTrack]
+      : layer.animationTracks || []
     if (!tracks.length) return null
     const elapsed = timelineTime - layer.timelineStart
     const track = getActiveElementAnimationTrack(tracks, elapsed)
