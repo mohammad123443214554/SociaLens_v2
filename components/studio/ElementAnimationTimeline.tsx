@@ -132,9 +132,6 @@ export function ElementAnimationTimelineEditor({
             <span onPointerDown={event => beginTrackDrag(event, track, 'right')} onPointerMove={moveTrackDrag} onPointerUp={endTrackDrag} onPointerCancel={endTrackDrag} className="absolute -right-0.5 top-0 z-20 h-full w-2 cursor-ew-resize rounded-r bg-white/40" />
             <div
               className="absolute -right-1 top-[-17px] z-40"
-              onPointerDownCapture={event => event.stopPropagation()}
-              onPointerUpCapture={event => event.stopPropagation()}
-              onClickCapture={event => event.stopPropagation()}
             >
               <button
                 type="button"
@@ -155,9 +152,6 @@ export function ElementAnimationTimelineEditor({
               {menuId === track.id && <div
                 role="menu"
                 aria-label="Animation strip actions"
-                onPointerDownCapture={event => event.stopPropagation()}
-                onPointerUpCapture={event => event.stopPropagation()}
-                onClickCapture={event => event.stopPropagation()}
                 className="absolute right-0 top-5 z-[100] w-32 overflow-hidden rounded-lg border border-white/15 bg-[#111629] p-1 shadow-2xl"
               >
                 <button
