@@ -47,11 +47,13 @@ export function getActiveElementAnimationTrack(
 ): ElementAnimationTrack | null {
   if (!Number.isFinite(elapsedSeconds)) return null
   // Later-starting tracks take precedence if the user deliberately overlaps them.
-  for (let index = tracks.length - 1; index >= 0; index -= 1) {
-    const track = tracks[index]
-    if (elapsedSeconds >= track.startSeconds && elapsedSeconds < track.startSeconds + track.durationSeconds) return track
+  let active: ElementAnimationTrack | null = null
+  for (const track of tracks) {
+    if (elapsedSeconds >= track.startSeconds && elapsedSeconds < track.startSeconds + track.durationSeconds) {
+      if (!active || track.startSeconds >= active.startSeconds) active = track
+    }
   }
-  return null
+  return active
 }
 
 export function getElementAnimationCycle(
