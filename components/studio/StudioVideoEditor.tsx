@@ -9,11 +9,11 @@ import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { StudioAIParticleLoader } from './StudioAIParticleLoader'
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName, createThreeDCustomizedAssetName, isThreeDCustomizedAssetName, createAnimeCustomizedAssetName, isAnimeCustomizedAssetName, createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName, createTextArtCustomizedAssetName, isTextArtCustomizedAssetName, createOneLineCustomizedAssetName, isOneLineCustomizedAssetName, createRealisticCustomizedAssetName, isRealisticCustomizedAssetName } from '@/lib/studio/sketch-customize'
 import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationSettings } from '@/lib/studio/animation-engine'
-import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, STUDIO_ELEMENT_OLD_TV, STUDIO_ELEMENT_OLD_TV_DEFAULTS, STUDIO_ELEMENT_PHONK_IMPACT, STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS, STUDIO_ELEMENT_RIPPLE, STUDIO_ELEMENT_RIPPLE_DEFAULTS, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, shouldUseOldTvCanvas, shouldUseRippleCanvas, sampleStudioElementFrame, sampleStudioWhipFrame, sampleStudioOldTvFrame, sampleStudioRippleFrame } from '@/lib/studio/element-animation'
+import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_OLD_TV, STUDIO_ELEMENT_PHONK_IMPACT, STUDIO_ELEMENT_RIPPLE, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, shouldUseOldTvCanvas, shouldUseRippleCanvas, sampleStudioElementFrame, sampleStudioWhipFrame, sampleStudioOldTvFrame, sampleStudioRippleFrame, sampleStudioRipplePreview } from '@/lib/studio/element-animation'
 import { drawAnimatedElement } from '@/lib/studio/zoom-swing-animation'
 import { drawWhipSlide, getWhipSlidePreviewPixelSize } from '@/lib/studio/whip-slide-animation'
 import { OldTvRenderer } from '@/lib/studio/old-tv-animation'
-import { MOTION_IDS, motionDefaults, motionDefinition, resolveMotionId } from '@/lib/studio/motion-pack'
+import { MOTION_IDS, motionDefinition } from '@/lib/studio/motion-pack'
 import { TilePreview } from '@/components/studio/TilePreview'
 import { RippleRenderer } from '@/lib/studio/ripple-animation'
 import { ElementAnimationGlyph } from './ElementAnimationGlyph'
@@ -3530,13 +3530,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       else if (drag.mode === 'left') setElements(items => items.map(item => {
         if (item.id !== drag.id) return item
         const nextStart = Math.min(drag.trimEnd - 0.1, Math.max(0, drag.trimStart + delta))
-        return { ...item, trimStart: nextStart, timelineStart: Math.max(0, drag.startAt + nextStart - drag.trimStart) }
+        return { ...item, trimStart: nextStart, timelineStart: Math.max(0, drag.startAt + nextStart - drag.trimStart), animationTracks: normalizeElementAnimationTracks(item.animationTracks, Math.max(0.1, item.trimEnd - nextStart)) }
       }))
       else setElements(items => items.map(item => {
         if (item.id !== drag.id) return item
         const requestedEnd = Math.max(item.trimStart + 0.1, drag.trimEnd + delta)
         const nextEnd = item.kind === 'image' ? requestedEnd : Math.min(item.duration, requestedEnd)
-        return { ...item, trimEnd: nextEnd, duration: item.kind === 'image' ? Math.max(item.duration, nextEnd) : item.duration }
+        return { ...item, trimEnd: nextEnd, duration: item.kind === 'image' ? Math.max(item.duration, nextEnd) : item.duration, animationTracks: normalizeElementAnimationTracks(item.animationTracks, Math.max(0.1, nextEnd - item.trimStart)) }
       }))
     } else if (audio?.id === drag.id) {
       if (drag.mode === 'move') setAudio({ ...audio, timelineStart: Math.max(0, drag.startAt + delta) })
@@ -6412,9 +6412,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       selectedTrackId={selectedElementAnimationTrackId}
                       mini
                       onSelectElement={() => setSelectedElementId(selectedElement.id)}
-                      onElementPointerDown={(event, mode) => beginTimelineDrag(event, 'element', selectedElement.id, mode === 'move' ? 'move' : mode)}
-                      onElementPointerMove={moveTimelineDrag}
-                      onElementPointerUp={endTimelineDrag}
                       onSelectTrack={setSelectedElementAnimationTrackId}
                       onUpdateTrack={(trackId, patch) => updateElementAnimationTrack(selectedElement.id, trackId, patch)}
                       onDeleteTrack={trackId => deleteElementAnimationTrack(selectedElement.id, trackId)}
