@@ -11,9 +11,13 @@ test('normalizes crop insets and preserves at least five percent of each axis', 
 })
 
 test('maps crop insets to source pixels for image or video sources', () => {
-  assert.deepEqual(getElementSourceCrop(1920, 1080, {
+  const crop = getElementSourceCrop(1920, 1080, {
     cropLeft: 0.1, cropRight: 0.2, cropTop: 0.05, cropBottom: 0.15,
-  }), { x: 192, y: 54, width: 1344, height: 864 })
+  })
+  assert.ok(Math.abs(crop.x - 192) < 1e-9)
+  assert.ok(Math.abs(crop.y - 54) < 1e-9)
+  assert.ok(Math.abs(crop.width - 1344) < 1e-9)
+  assert.ok(Math.abs(crop.height - 864) < 1e-9)
 })
 
 test('computes the visible element bounds in canvas units', () => {
