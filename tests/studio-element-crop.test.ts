@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { getElementCropBounds, getElementCropInsets, getElementSourceCrop } from '../lib/studio/element-crop.ts'
 
-test('normalizes crop insets and preserves at least twenty percent of each axis', () => {
+test('normalizes crop insets and preserves at least five percent of each axis', () => {
   const crop = getElementCropInsets({ cropLeft: 0.7, cropRight: 0.7, cropTop: -0.1, cropBottom: 0.35 })
   assert.equal(crop.left, 0.7)
   assert.ok(Math.abs(crop.right - 0.25) < 1e-9)
