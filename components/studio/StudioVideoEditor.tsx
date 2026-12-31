@@ -9,13 +9,17 @@ import { StudioTimelineThumbnail } from './StudioTimelineThumbnail'
 import { StudioAIParticleLoader } from './StudioAIParticleLoader'
 import { createSketchCustomizedAssetName, isSketchCustomizedAssetName, createDrawingCustomizedAssetName, isDrawingCustomizedAssetName, createThreeDCustomizedAssetName, isThreeDCustomizedAssetName, createAnimeCustomizedAssetName, isAnimeCustomizedAssetName, createPixelArtCustomizedAssetName, isPixelArtCustomizedAssetName, createTextArtCustomizedAssetName, isTextArtCustomizedAssetName, createOneLineCustomizedAssetName, isOneLineCustomizedAssetName, createRealisticCustomizedAssetName, isRealisticCustomizedAssetName } from '@/lib/studio/sketch-customize'
 import { normalizeTextAnimationSettings, sampleTextAnimation, type TextAnimationSettings } from '@/lib/studio/animation-engine'
-import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, STUDIO_ELEMENT_OLD_TV, STUDIO_ELEMENT_OLD_TV_DEFAULTS, STUDIO_ELEMENT_PHONK_IMPACT, STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS, STUDIO_ELEMENT_RIPPLE, STUDIO_ELEMENT_RIPPLE_DEFAULTS, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, shouldUseOldTvCanvas, shouldUseRippleCanvas, sampleStudioElementFrame, sampleStudioWhipFrame, sampleStudioOldTvFrame, sampleStudioOldTvPreview, sampleStudioRippleFrame, sampleStudioRipplePreview } from '@/lib/studio/element-animation'
+import { STUDIO_ELEMENT_ZOOM, STUDIO_ELEMENT_ZOOM_DEFAULTS, STUDIO_ELEMENT_WHIP, STUDIO_ELEMENT_WHIP_DEFAULTS, STUDIO_ELEMENT_OLD_TV, STUDIO_ELEMENT_OLD_TV_DEFAULTS, STUDIO_ELEMENT_PHONK_IMPACT, STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS, STUDIO_ELEMENT_RIPPLE, STUDIO_ELEMENT_RIPPLE_DEFAULTS, getStudioElementPreviewDurationMs, shouldUseWhipSlideCanvas, shouldUseOldTvCanvas, shouldUseRippleCanvas, sampleStudioElementFrame, sampleStudioWhipFrame, sampleStudioOldTvFrame, sampleStudioRippleFrame } from '@/lib/studio/element-animation'
 import { drawAnimatedElement } from '@/lib/studio/zoom-swing-animation'
 import { drawWhipSlide, getWhipSlidePreviewPixelSize } from '@/lib/studio/whip-slide-animation'
 import { OldTvRenderer } from '@/lib/studio/old-tv-animation'
 import { MOTION_IDS, motionDefaults, motionDefinition, resolveMotionId } from '@/lib/studio/motion-pack'
 import { TilePreview } from '@/components/studio/TilePreview'
 import { RippleRenderer } from '@/lib/studio/ripple-animation'
+import { ElementAnimationGlyph } from './ElementAnimationGlyph'
+import { ElementAnimationTimelineEditor } from './ElementAnimationTimeline'
+import type { ElementAnimationTrack } from './ElementAnimationTimeline'
+import { getActiveElementAnimationTrack, getElementAnimationCycle, getElementAnimationTrackSettings, normalizeElementAnimationTracks } from '@/lib/studio/element-animation-timeline'
 import { BASIC_ENTRANCE_ANIMATIONS } from '@/lib/studio/basic-entrance-animations'
 import { EXIT_ANIMATIONS } from '@/lib/studio/exit-animations'
 import { BOUNCE_ELASTIC_ANIMATIONS } from '@/lib/studio/bounce-elastic-animations'
@@ -102,7 +106,7 @@ type AudioTrack = { id: string; name: string; url: string; duration: number; tri
 type TextLayer = { id: string; kind: 'heading' | 'subheading' | 'body'; text: string; x: number; y: number; width: number; height?: number; fontSize: number; color: string; opacity?: number; animation?: Partial<TextAnimationSettings>; effect?: TextEffect; effectIntensity?: number; effectBlur?: number; effectDistance?: number; effectAngle?: number; effectColor?: string; effectSecondaryColor?: string; bold: boolean; italic: boolean; underline: boolean; strikethrough?: boolean; uppercase?: boolean; listStyle?: 'none' | 'bullet' | 'number'; align: 'left' | 'center' | 'right'; rotation: number; timelineStart: number; timelineDuration: number; fontFamily?: string }
 type ElementStrokeStyle = 'none' | 'solid' | 'dashed' | 'long-dash' | 'dotted'
 type ElementAdjustments = { temperature?: number; warm?: number; brightness?: number; contrast?: number; highlights?: number; shadows?: number; darkness?: number; sharpness?: number; clarity?: number; outline?: number; frame?: number }
-type ElementLayer = { id: string; kind: ClipKind; name: string; url: string; duration: number; trimStart: number; trimEnd: number; timelineStart: number; x: number; y: number; width: number; height: number; cropLeft?: number; cropRight?: number; cropTop?: number; cropBottom?: number; rotation?: number; flipX?: boolean; flipY?: boolean; skewX?: number; skewY?: number; adjustments?: ElementAdjustments; color?: string; colorStrength?: number; opacity?: number; colorReplacements?: StudioColorReplacement[]; strokeStyle?: ElementStrokeStyle; strokeWeight?: number; strokeColor?: string; cornerRadius?: number; animation?: Partial<TextAnimationSettings>; animateAtEnd?: boolean; fileSize: number; storagePath?: string; originalStoragePath?: string; originalName?: string; originalFileSize?: number; backgroundOriginalStoragePath?: string; backgroundOriginalName?: string; backgroundOriginalFileSize?: number; sourceUrl?: string; creator?: string; license?: string; licenseUrl?: string }
+type ElementLayer = { id: string; kind: ClipKind; name: string; url: string; duration: number; trimStart: number; trimEnd: number; timelineStart: number; x: number; y: number; width: number; height: number; cropLeft?: number; cropRight?: number; cropTop?: number; cropBottom?: number; rotation?: number; flipX?: boolean; flipY?: boolean; skewX?: number; skewY?: number; adjustments?: ElementAdjustments; color?: string; colorStrength?: number; opacity?: number; colorReplacements?: StudioColorReplacement[]; strokeStyle?: ElementStrokeStyle; strokeWeight?: number; strokeColor?: string; cornerRadius?: number; animation?: Partial<TextAnimationSettings>; animationTracks?: ElementAnimationTrack[]; animateAtEnd?: boolean; fileSize: number; storagePath?: string; originalStoragePath?: string; originalName?: string; originalFileSize?: number; backgroundOriginalStoragePath?: string; backgroundOriginalName?: string; backgroundOriginalFileSize?: number; sourceUrl?: string; creator?: string; license?: string; licenseUrl?: string }
 type ObjectEraserCachedRemoval = { sourceKey: string; label: string; polygons: number[][][]; selectionKey: string; result: { url: string; storagePath: string; name: string; fileSize: number; originalStoragePath?: string; originalName?: string; originalFileSize?: number } }
 type ElementDrag = { id: string; pointerId: number; mode: 'move' | 'resize' | 'resize-nw' | 'resize-ne' | 'resize-sw' | 'crop-left' | 'crop-right' | 'crop-top' | 'crop-bottom'; startX: number; startY: number; x: number; y: number; width: number; height: number; cropLeft: number; cropRight: number; cropTop: number; cropBottom: number }
 type TimelineTrack = { key: string; label: string; icon: ReactNode; tone: 'fuchsia' | 'sky' | 'violet' | 'emerald'; element?: ElementLayer; elementIndex?: number }
@@ -746,6 +750,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const [replaceImportingId, setReplaceImportingId] = useState<string | null>(null)
   const [replaceDedicatedView, setReplaceDedicatedView] = useState(false)
     const [selectedElementId, setSelectedElementId] = useState<string | null>(null)
+  const [selectedElementAnimationTrackId, setSelectedElementAnimationTrackId] = useState<string | null>(null)
   const [elementGuides, setElementGuides] = useState<{ vertical: number | null; horizontal: number | null }>({ vertical: null, horizontal: null })
   const elementDrag = useRef<ElementDrag | null>(null)
   const [audio, setAudio] = useState<AudioTrack | null>(null)
@@ -2842,6 +2847,18 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     if (!definition) return null
     return sampleTextAnimation({ definition, settings: { ...layer.animation, animationId: definition.id, durationMs: layer.animation?.durationMs || definition.defaultDurationMs, enabled: true }, timelineTimeSeconds: timelineTime, layerStartSeconds: layer.timelineStart, layerDurationSeconds: layer.timelineDuration })
   }
+  const getElementAnimationTrackContext = (layer: ElementLayer, timelineTime: number) => {
+    if (!layer.animationTracks?.length) return null
+    const elapsed = timelineTime - layer.timelineStart
+    const track = getActiveElementAnimationTrack(layer.animationTracks, elapsed)
+    if (!track) return null
+    const cycle = getElementAnimationCycle(track, elapsed)
+    return { track, cycle, settings: getElementAnimationTrackSettings(track), cycleStartSeconds: layer.timelineStart + cycle.cycleStartOffsetSeconds }
+  }
+  const getElementAnimationSettingsAtTime = (layer: ElementLayer, timelineTime: number) => {
+    if (layer.animationTracks?.length) return getElementAnimationTrackContext(layer, timelineTime)?.settings ?? null
+    return layer.animation ?? null
+  }
   const getElementAnimationSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => {
     const cropLeft = layer.kind === 'image' ? Math.min(0.95, Math.max(0, layer.cropLeft || 0)) : 0
     const cropRight = layer.kind === 'image' ? Math.min(0.95 - cropLeft, Math.max(0, layer.cropRight || 0)) : 0
@@ -2849,39 +2866,56 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     const cropBottom = layer.kind === 'image' ? Math.min(0.95 - cropTop, Math.max(0, layer.cropBottom || 0)) : 0
     const visibleWidth = layer.width * (1 - cropLeft - cropRight) * exportWidth
     const visibleHeight = layer.height * (1 - cropTop - cropBottom) * exportHeight
+    const trackContext = getElementAnimationTrackContext(layer, timelineTime)
+    if (layer.animationTracks?.length && !trackContext) return null
     return sampleStudioElementFrame({
-      settings: layer.animation,
-      animateAtEnd: layer.animateAtEnd,
-      entranceOnly,
+      settings: trackContext?.settings ?? layer.animation,
+      animateAtEnd: trackContext ? false : layer.animateAtEnd,
+      entranceOnly: trackContext ? true : entranceOnly,
       timelineTimeSeconds: timelineTime,
-      layerStartSeconds: layer.timelineStart,
-      layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
+      layerStartSeconds: trackContext?.cycleStartSeconds ?? layer.timelineStart,
+      layerDurationSeconds: trackContext?.cycle.cycleSeconds ?? Math.max(0, layer.trimEnd - layer.trimStart),
       elementAspect: visibleWidth / Math.max(1, visibleHeight),
     })
   }
-  const getElementWhipSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => sampleStudioWhipFrame({
-    settings: layer.animation,
-    animateAtEnd: layer.animateAtEnd,
-    entranceOnly,
-    timelineTimeSeconds: timelineTime,
-    layerStartSeconds: layer.timelineStart,
-    layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
-  })
-  const getElementOldTvSample = (layer: ElementLayer, timelineTime: number) => sampleStudioOldTvFrame({
-    settings: layer.animation,
-    animateAtEnd: layer.animateAtEnd,
-    timelineTimeSeconds: timelineTime,
-    layerStartSeconds: layer.timelineStart,
-    layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
-  })
-  const getElementRippleSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => sampleStudioRippleFrame({
-    settings: layer.animation,
-    animateAtEnd: layer.animateAtEnd,
-    entranceOnly,
-    timelineTimeSeconds: timelineTime,
-    layerStartSeconds: layer.timelineStart,
-    layerDurationSeconds: Math.max(0, layer.trimEnd - layer.trimStart),
-  })
+  const getElementWhipSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => {
+    const trackContext = getElementAnimationTrackContext(layer, timelineTime)
+    if (layer.animationTracks?.length && trackContext?.track.animationId !== STUDIO_ELEMENT_WHIP.id) return null
+    if (!layer.animationTracks?.length && layer.animation?.animationId !== STUDIO_ELEMENT_WHIP.id) return null
+    return sampleStudioWhipFrame({
+      settings: trackContext?.settings ?? layer.animation,
+      animateAtEnd: trackContext ? false : layer.animateAtEnd,
+      entranceOnly: trackContext ? true : entranceOnly,
+      timelineTimeSeconds: timelineTime,
+      layerStartSeconds: trackContext?.cycleStartSeconds ?? layer.timelineStart,
+      layerDurationSeconds: trackContext?.cycle.cycleSeconds ?? Math.max(0, layer.trimEnd - layer.trimStart),
+    })
+  }
+  const getElementOldTvSample = (layer: ElementLayer, timelineTime: number) => {
+    const trackContext = getElementAnimationTrackContext(layer, timelineTime)
+    if (layer.animationTracks?.length && trackContext?.track.animationId !== STUDIO_ELEMENT_OLD_TV.id) return null
+    if (!layer.animationTracks?.length && layer.animation?.animationId !== STUDIO_ELEMENT_OLD_TV.id) return null
+    return sampleStudioOldTvFrame({
+      settings: trackContext?.settings ?? layer.animation,
+      animateAtEnd: trackContext ? false : layer.animateAtEnd,
+      timelineTimeSeconds: timelineTime,
+      layerStartSeconds: trackContext?.cycleStartSeconds ?? layer.timelineStart,
+      layerDurationSeconds: trackContext?.cycle.cycleSeconds ?? Math.max(0, layer.trimEnd - layer.trimStart),
+    })
+  }
+  const getElementRippleSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => {
+    const trackContext = getElementAnimationTrackContext(layer, timelineTime)
+    if (layer.animationTracks?.length && trackContext?.track.animationId !== STUDIO_ELEMENT_RIPPLE.id) return null
+    if (!layer.animationTracks?.length && layer.animation?.animationId !== STUDIO_ELEMENT_RIPPLE.id) return null
+    return sampleStudioRippleFrame({
+      settings: trackContext?.settings ?? layer.animation,
+      animateAtEnd: trackContext ? false : layer.animateAtEnd,
+      entranceOnly: trackContext ? true : entranceOnly,
+      timelineTimeSeconds: timelineTime,
+      layerStartSeconds: trackContext?.cycleStartSeconds ?? layer.timelineStart,
+      layerDurationSeconds: trackContext?.cycle.cycleSeconds ?? Math.max(0, layer.trimEnd - layer.trimStart),
+    })
+  }
   const getFormattedText = (layer: TextLayer) => {
     const value = layer.uppercase ? layer.text.toLocaleUpperCase() : layer.text
     if (layer.listStyle === 'bullet') return value.split(/\n/).map(line => line ? '• ' + line : line).join('\n')
@@ -2969,7 +3003,16 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           setClips(arrangedClips)
           if (closedAccidentalGaps) setNotice('Closed small accidental gaps between timeline clips.')
           if (Array.isArray(data.elements)) {
-            const restoredElements: ElementLayer[] = await Promise.all((data.elements as Array<Record<string, unknown>>).filter(item => typeof item.storagePath === 'string' && (item.kind === 'image' || item.kind === 'video')).map(async item => ({ id: String(item.id || makeId()), kind: item.kind as ClipKind, name: String(item.name || 'Overlay'), url: await createStudioAssetUrl(String(item.storagePath)), duration: Number(item.duration) || 5, trimStart: Math.max(0, Number(item.trimStart) || 0), trimEnd: Math.max(0.1, Number(item.trimEnd) || Number(item.duration) || 5), timelineStart: Math.max(0, Number(item.timelineStart) || 0), x: Math.min(500, Math.max(-500, Number.isFinite(Number(item.x)) ? Number(item.x) : 25)), y: Math.min(500, Math.max(-500, Number.isFinite(Number(item.y)) ? Number(item.y) : 25)), width: Math.min(100, Math.max(5, Number(item.width) || 50)), height: Math.min(100, Math.max(5, Number(item.height) || 50)), cropLeft: Math.min(0.8, Math.max(0, Number(item.cropLeft) || 0)), cropRight: Math.min(0.8, Math.max(0, Number(item.cropRight) || 0)), cropTop: Math.min(0.8, Math.max(0, Number(item.cropTop) || 0)), cropBottom: Math.min(0.8, Math.max(0, Number(item.cropBottom) || 0)), rotation: Number.isFinite(Number(item.rotation)) ? Number(item.rotation) : 0, flipX: item.flipX === true, flipY: item.flipY === true, skewX: Math.min(45,Math.max(-45,Number(item.skewX)||0)), skewY: Math.min(45,Math.max(-45,Number(item.skewY)||0)), color: typeof item.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.color) ? item.color : undefined, colorReplacements: Array.isArray(item.colorReplacements) ? (item.colorReplacements as StudioColorReplacement[]).filter(value => value && /^#[0-9a-fA-F]{6}$/.test(value.source) && /^#[0-9a-fA-F]{6}$/.test(value.target)) : [], colorStrength: typeof item.colorStrength === 'number' ? Math.min(1, Math.max(0, item.colorStrength)) : 0.72, opacity: Number.isFinite(Number(item.opacity)) ? Math.max(0, Math.min(100, Number(item.opacity))) : 100, strokeStyle: item.strokeStyle === 'solid' || item.strokeStyle === 'dashed' || item.strokeStyle === 'long-dash' || item.strokeStyle === 'dotted' ? item.strokeStyle : 'none', strokeWeight: Number.isFinite(Number(item.strokeWeight)) ? Math.max(0, Math.min(50, Number(item.strokeWeight))) : 0, strokeColor: typeof item.strokeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.strokeColor) ? item.strokeColor : '#ffffff', cornerRadius: Number.isFinite(Number(item.cornerRadius)) ? Math.max(0, Math.min(100, Number(item.cornerRadius))) : 0, animation: item.animation && typeof item.animation === 'object' ? normalizeTextAnimationSettings(item.animation as Partial<TextAnimationSettings>) : undefined, animateAtEnd: item.animateAtEnd === true, fileSize: Number(item.fileSize) || 0, storagePath: String(item.storagePath), originalStoragePath: typeof item.originalStoragePath === 'string' ? item.originalStoragePath : undefined, originalName: typeof item.originalName === 'string' ? item.originalName : undefined, originalFileSize: Number.isFinite(Number(item.originalFileSize)) ? Number(item.originalFileSize) : undefined, backgroundOriginalStoragePath: typeof item.backgroundOriginalStoragePath === 'string' ? item.backgroundOriginalStoragePath : undefined, backgroundOriginalName: typeof item.backgroundOriginalName === 'string' ? item.backgroundOriginalName : undefined, backgroundOriginalFileSize: Number.isFinite(Number(item.backgroundOriginalFileSize)) ? Number(item.backgroundOriginalFileSize) : undefined })))
+            const restoredElements: ElementLayer[] = await Promise.all((data.elements as Array<Record<string, unknown>>).filter(item => typeof item.storagePath === 'string' && (item.kind === 'image' || item.kind === 'video')).map(async item => ({ id: String(item.id || makeId()), kind: item.kind as ClipKind, name: String(item.name || 'Overlay'), url: await createStudioAssetUrl(String(item.storagePath)), duration: Number(item.duration) || 5, trimStart: Math.max(0, Number(item.trimStart) || 0), trimEnd: Math.max(0.1, Number(item.trimEnd) || Number(item.duration) || 5), timelineStart: Math.max(0, Number(item.timelineStart) || 0), x: Math.min(500, Math.max(-500, Number.isFinite(Number(item.x)) ? Number(item.x) : 25)), y: Math.min(500, Math.max(-500, Number.isFinite(Number(item.y)) ? Number(item.y) : 25)), width: Math.min(100, Math.max(5, Number(item.width) || 50)), height: Math.min(100, Math.max(5, Number(item.height) || 50)), cropLeft: Math.min(0.8, Math.max(0, Number(item.cropLeft) || 0)), cropRight: Math.min(0.8, Math.max(0, Number(item.cropRight) || 0)), cropTop: Math.min(0.8, Math.max(0, Number(item.cropTop) || 0)), cropBottom: Math.min(0.8, Math.max(0, Number(item.cropBottom) || 0)), rotation: Number.isFinite(Number(item.rotation)) ? Number(item.rotation) : 0, flipX: item.flipX === true, flipY: item.flipY === true, skewX: Math.min(45,Math.max(-45,Number(item.skewX)||0)), skewY: Math.min(45,Math.max(-45,Number(item.skewY)||0)), color: typeof item.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.color) ? item.color : undefined, colorReplacements: Array.isArray(item.colorReplacements) ? (item.colorReplacements as StudioColorReplacement[]).filter(value => value && /^#[0-9a-fA-F]{6}$/.test(value.source) && /^#[0-9a-fA-F]{6}$/.test(value.target)) : [], colorStrength: typeof item.colorStrength === 'number' ? Math.min(1, Math.max(0, item.colorStrength)) : 0.72, opacity: Number.isFinite(Number(item.opacity)) ? Math.max(0, Math.min(100, Number(item.opacity))) : 100, strokeStyle: item.strokeStyle === 'solid' || item.strokeStyle === 'dashed' || item.strokeStyle === 'long-dash' || item.strokeStyle === 'dotted' ? item.strokeStyle : 'none', strokeWeight: Number.isFinite(Number(item.strokeWeight)) ? Math.max(0, Math.min(50, Number(item.strokeWeight))) : 0, strokeColor: typeof item.strokeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.strokeColor) ? item.strokeColor : '#ffffff', cornerRadius: Number.isFinite(Number(item.cornerRadius)) ? Math.max(0, Math.min(100, Number(item.cornerRadius))) : 0, animation: item.animation && typeof item.animation === 'object' ? normalizeTextAnimationSettings(item.animation as Partial<TextAnimationSettings>) : undefined, animationTracks: (() => {
+              const elementDuration = Math.max(0.1, Number(item.trimEnd || item.duration || 5) - Number(item.trimStart || 0))
+              const restoredTracks = normalizeElementAnimationTracks(item.animationTracks, elementDuration)
+              if (restoredTracks.length) return restoredTracks
+              const legacy = item.animation && typeof item.animation === 'object' ? normalizeTextAnimationSettings(item.animation as Partial<TextAnimationSettings>) : null
+              if (!legacy?.animationId) return []
+              const cycleDurationMs = Math.max(50, (legacy.durationMs || 900) / Math.max(0.1, legacy.speed || 1))
+              const startSeconds = Math.min(Math.max(0, legacy.delayMs || 0) / 1000, Math.max(0, elementDuration - 0.1))
+              return [{ id: String(item.id || 'element') + '-legacy-animation', animationId: legacy.animationId, startSeconds, durationSeconds: Math.min(cycleDurationMs / 1000, elementDuration - startSeconds), cycleDurationMs, intensity: legacy.intensity ?? 1, ...(legacy.bpm !== undefined ? { bpm: legacy.bpm } : {}) }]
+            })(), animateAtEnd: false, fileSize: Number(item.fileSize) || 0, storagePath: String(item.storagePath), originalStoragePath: typeof item.originalStoragePath === 'string' ? item.originalStoragePath : undefined, originalName: typeof item.originalName === 'string' ? item.originalName : undefined, originalFileSize: Number.isFinite(Number(item.originalFileSize)) ? Number(item.originalFileSize) : undefined, backgroundOriginalStoragePath: typeof item.backgroundOriginalStoragePath === 'string' ? item.backgroundOriginalStoragePath : undefined, backgroundOriginalName: typeof item.backgroundOriginalName === 'string' ? item.backgroundOriginalName : undefined, backgroundOriginalFileSize: Number.isFinite(Number(item.backgroundOriginalFileSize)) ? Number(item.backgroundOriginalFileSize) : undefined })))
             if (!active) return
             setElements(restoredElements)
             if (typeof data.selectedElementId === 'string') setSelectedElementId(data.selectedElementId)
@@ -3052,7 +3095,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           id: projectId, project_type: 'video', name: projectName, template_id: templateId || null,
           data: {
             clips: clips.map(({ id, kind, name, duration, trimStart, trimEnd, timelineStart, lane, fileSize, storagePath }) => ({ id, kind, name, duration, trimStart, trimEnd, timelineStart, lane: 0, fileSize, storagePath })),
-            elements: elements.map(({ id, kind, name, duration, trimStart, trimEnd, timelineStart, x, y, width, height, cropLeft, cropRight, cropTop, cropBottom, rotation, flipX, flipY, skewX, skewY, adjustments, color, colorStrength, opacity, colorReplacements, strokeStyle, strokeWeight, strokeColor, cornerRadius, animation, animateAtEnd, fileSize, storagePath, originalStoragePath, originalName, originalFileSize }) => ({ id, kind, name, duration, trimStart, trimEnd, timelineStart, x, y, width, height, cropLeft, cropRight, cropTop, cropBottom, rotation, flipX, flipY, skewX, skewY, adjustments, color, colorStrength, opacity, colorReplacements, strokeStyle, strokeWeight, strokeColor, cornerRadius, animation, animateAtEnd, fileSize, storagePath, originalStoragePath, originalName, originalFileSize })), selectedElementId,
+            elements: elements.map(({ id, kind, name, duration, trimStart, trimEnd, timelineStart, x, y, width, height, cropLeft, cropRight, cropTop, cropBottom, rotation, flipX, flipY, skewX, skewY, adjustments, color, colorStrength, opacity, colorReplacements, strokeStyle, strokeWeight, strokeColor, cornerRadius, animation, animationTracks, animateAtEnd, fileSize, storagePath, originalStoragePath, originalName, originalFileSize }) => ({ id, kind, name, duration, trimStart, trimEnd, timelineStart, x, y, width, height, cropLeft, cropRight, cropTop, cropBottom, rotation, flipX, flipY, skewX, skewY, adjustments, color, colorStrength, opacity, colorReplacements, strokeStyle, strokeWeight, strokeColor, cornerRadius, animation, animationTracks, animateAtEnd, fileSize, storagePath, originalStoragePath, originalName, originalFileSize })), selectedElementId,
             audioPath: audio?.storagePath || null, audioId: audio?.id || null, audioName: audio?.name || null,
             audioDuration: audio?.duration || 0, audioTrimStart: audio?.trimStart || 0, audioTrimEnd: audio?.trimEnd || 0, audioTimelineStart: audio?.timelineStart || 0, audioFileSize: audio?.fileSize || 0, selectedId, muted, volume,
             audioVolume, aspect, titleText, subtitleText, ctaText, showTitle, textLayers, selectedTextId, exportWidth, exportHeight,
@@ -3877,12 +3920,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }, [])
 
   useEffect(() => {
-    if (!isElementAnimationPreviewing || !selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id, STUDIO_ELEMENT_RIPPLE.id, ...MOTION_IDS].includes(selectedElement.animation?.animationId || '')) return
+    if (!isElementAnimationPreviewing || !selectedElement) return
+    const hasTimelineTracks = Boolean(selectedElement.animationTracks?.length)
+    const hasLegacyAnimation = [STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id, STUDIO_ELEMENT_RIPPLE.id, ...MOTION_IDS].includes(selectedElement.animation?.animationId || '')
+    if (!hasTimelineTracks && !hasLegacyAnimation) return
     let frame = 0
-    const previewDuration = getStudioElementPreviewDurationMs(
-      selectedElement.animation,
-      Math.max(0, selectedElement.trimEnd - selectedElement.trimStart),
-    )
+    const previewDuration = hasTimelineTracks
+      ? Math.max(100, ...selectedElement.animationTracks!.map(track => (track.startSeconds + track.durationSeconds) * 1000))
+      : getStudioElementPreviewDurationMs(selectedElement.animation, Math.max(0, selectedElement.trimEnd - selectedElement.trimStart))
     const tick = (now: number) => {
       const elapsed = Math.max(0, now - elementAnimationPreviewStart.current)
       const nextTime = elapsed >= previewDuration ? previewDuration : studioFrameTimeFromElapsedMs(elapsed) * 1000
@@ -3896,12 +3941,12 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [isElementAnimationPreviewing, selectedElement?.id, selectedElement?.timelineStart, selectedElement?.trimStart, selectedElement?.trimEnd, selectedElement?.animation?.animationId, selectedElement?.animation?.durationMs, selectedElement?.animation?.delayMs, selectedElement?.animation?.speed, selectedElement?.animation?.repeatCount])
+  }, [isElementAnimationPreviewing, selectedElement?.id, selectedElement?.timelineStart, selectedElement?.trimStart, selectedElement?.trimEnd, selectedElement?.animationTracks, selectedElement?.animation?.animationId, selectedElement?.animation?.durationMs, selectedElement?.animation?.delayMs, selectedElement?.animation?.speed, selectedElement?.animation?.repeatCount])
 
   // Whip Slide preview uses the same deterministic sampler and canvas renderer as export.
   // The source image/video remains mounted and decoded underneath this canvas.
   useEffect(() => {
-    const whipElements = elements.filter(item => item.animation?.animationId === STUDIO_ELEMENT_WHIP.id)
+    const whipElements = elements.filter(item => item.animation?.animationId === STUDIO_ELEMENT_WHIP.id || item.animationTracks?.some(track => track.animationId === STUDIO_ELEMENT_WHIP.id))
     if (!whipElements.length) return
     let frame = 0
     const redraw = () => {
@@ -4048,7 +4093,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   // Old TV uses the measured WebGL2 renderer for both the private demo clock
   // and normal project playback. It never changes the project's playhead.
   useEffect(() => {
-    const oldTvElements = elements.filter(item => item.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id)
+    const oldTvElements = elements.filter(item => item.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id || item.animationTracks?.some(track => track.animationId === STUDIO_ELEMENT_OLD_TV.id))
     if (!oldTvElements.length) return
     let frame = 0
     const redraw = () => {
@@ -4067,9 +4112,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           })
           continue
         }
-        const sample = previewOnly
-          ? sampleStudioOldTvPreview(elementAnimationPreviewTime / 1000, element.animation)
-          : getElementOldTvSample(element, playhead)
+        const timelineTime = previewOnly ? element.timelineStart + elementAnimationPreviewTime / 1000 : playhead
+        const sample = getElementOldTvSample(element, timelineTime)
         if (!shouldUseOldTvCanvas(sample)) {
           canvas.style.display = 'none'
           setOldTvCanvasReadyIds(current => {
@@ -4295,7 +4339,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return ()=>window.cancelAnimationFrame(frame)
   },[elements,playhead,isElementAnimationPreviewing,elementAnimationPreviewTime,selectedElementId,playing,exportWidth,exportHeight])
 
-  const startSelectedElementAnimationPreview = (elementId: string) => {
+  const startSelectedElementAnimationPreview = (elementId: string, startOffsetSeconds = 0) => {
     if (elementAnimationPreviewRequest.current !== null) {
       cancelAnimationFrame(elementAnimationPreviewRequest.current)
     }
@@ -4333,86 +4377,99 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     setElementAnimationPreviewTime(0)
     elementAnimationPreviewRequest.current = window.requestAnimationFrame(() => {
       elementAnimationPreviewRequest.current = null
-      elementAnimationPreviewStart.current = performance.now()
-      setElementAnimationPreviewTime(0)
+      const offsetMs = Math.max(0, startOffsetSeconds) * 1000
+      elementAnimationPreviewStart.current = performance.now() - offsetMs
+      setElementAnimationPreviewTime(offsetMs)
       setIsElementAnimationPreviewing(true)
     })
   }
 
-  const updateSelectedElementAnimationSettings = (patch: Partial<TextAnimationSettings>) => {
-    if (!selectedElement) return
-    const animationId = selectedElement.animation?.animationId === STUDIO_ELEMENT_RIPPLE.id
-      ? STUDIO_ELEMENT_RIPPLE.id
-      : selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id
-        ? STUDIO_ELEMENT_WHIP.id
-        : selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
-          ? STUDIO_ELEMENT_OLD_TV.id
-          : selectedElement.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT.id : motionDefinition(selectedElement.animation?.animationId)?.id ?? STUDIO_ELEMENT_ZOOM.id
-    const defaults = animationId === STUDIO_ELEMENT_RIPPLE.id
-      ? STUDIO_ELEMENT_RIPPLE_DEFAULTS
-      : animationId === STUDIO_ELEMENT_WHIP.id
-        ? STUDIO_ELEMENT_WHIP_DEFAULTS
-        : animationId === STUDIO_ELEMENT_OLD_TV.id
-          ? STUDIO_ELEMENT_OLD_TV_DEFAULTS
-          : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : motionDefaults(animationId) ?? STUDIO_ELEMENT_ZOOM_DEFAULTS
-    setElements(items => items.map(item => item.id === selectedElement.id ? {
+  const updateElementAnimationTrack = (elementId: string, trackId: string, patch: Partial<Pick<ElementAnimationTrack, 'startSeconds' | 'durationSeconds' | 'cycleDurationMs' | 'intensity' | 'bpm'>>) => {
+    setElements(items => items.map(item => {
+      if (item.id !== elementId) return item
+      const elementDuration = Math.max(0.1, item.trimEnd - item.trimStart)
+      const tracks = normalizeElementAnimationTracks(item.animationTracks, elementDuration).map(track => {
+        if (track.id !== trackId) return track
+        const startSeconds = Math.min(elementDuration - 0.1, Math.max(0, patch.startSeconds ?? track.startSeconds))
+        const durationSeconds = Math.min(elementDuration - startSeconds, Math.max(0.1, patch.durationSeconds ?? track.durationSeconds))
+        return { ...track, ...patch, startSeconds, durationSeconds }
+      })
+      return { ...item, animationTracks: tracks, animation: undefined, animateAtEnd: false }
+    }))
+  }
+
+  const deleteElementAnimationTrack = (elementId: string, trackId: string) => {
+    setElements(items => items.map(item => item.id === elementId ? {
       ...item,
-      animation: normalizeTextAnimationSettings({
-        ...(item.animation || defaults),
-        ...patch,
-        animationId,
-        enabled: true,
-      }),
+      animationTracks: (item.animationTracks || []).filter(track => track.id !== trackId),
     } : item))
-    // Settings changes replay the selected motion immediately on the canvas.
-    startSelectedElementAnimationPreview(selectedElement.id)
+    setSelectedElementAnimationTrackId(current => current === trackId ? null : current)
+  }
+
+  const duplicateElementAnimationTrack = (elementId: string, trackId: string) => {
+    const element = elements.find(item => item.id === elementId)
+    const source = element?.animationTracks?.find(track => track.id === trackId)
+    if (!element || !source) return
+    const elementDuration = Math.max(0.1, element.trimEnd - element.trimStart)
+    const durationSeconds = Math.min(source.durationSeconds, elementDuration)
+    const preferredStart = source.startSeconds + source.durationSeconds
+    const startSeconds = preferredStart + durationSeconds <= elementDuration
+      ? preferredStart
+      : Math.max(0, elementDuration - durationSeconds)
+    const duplicate = { ...source, id: makeId(), startSeconds, durationSeconds }
+    setElements(items => items.map(item => item.id === elementId ? { ...item, animationTracks: [...(item.animationTracks || []), duplicate] } : item))
+    setSelectedElementAnimationTrackId(duplicate.id)
   }
 
   const applySelectedElementAnimation = (animationId: string) => {
-    if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, STUDIO_ELEMENT_PHONK_IMPACT.id, STUDIO_ELEMENT_RIPPLE.id, ...MOTION_IDS].includes(animationId)) return
-    const defaults = animationId === STUDIO_ELEMENT_RIPPLE.id
-      ? STUDIO_ELEMENT_RIPPLE_DEFAULTS
+    if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, ...MOTION_IDS.filter(id => id !== 'phonk-impact' && id !== 'ripple')].includes(animationId)) return
+    const elementDuration = Math.max(0.1, selectedElement.trimEnd - selectedElement.trimStart)
+    const defaultCycleMs = animationId === STUDIO_ELEMENT_ZOOM.id
+      ? STUDIO_ELEMENT_ZOOM.defaultDurationMs
       : animationId === STUDIO_ELEMENT_WHIP.id
-        ? STUDIO_ELEMENT_WHIP_DEFAULTS
+        ? STUDIO_ELEMENT_WHIP.defaultDurationMs
         : animationId === STUDIO_ELEMENT_OLD_TV.id
-          ? STUDIO_ELEMENT_OLD_TV_DEFAULTS
-          : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : motionDefaults(animationId) ?? STUDIO_ELEMENT_ZOOM_DEFAULTS
-    const definition = animationId === STUDIO_ELEMENT_RIPPLE.id
-      ? STUDIO_ELEMENT_RIPPLE
-      : animationId === STUDIO_ELEMENT_WHIP.id
-        ? STUDIO_ELEMENT_WHIP
-        : animationId === STUDIO_ELEMENT_OLD_TV.id
-          ? STUDIO_ELEMENT_OLD_TV
-          : animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? STUDIO_ELEMENT_PHONK_IMPACT : motionDefinition(animationId) ?? STUDIO_ELEMENT_ZOOM
-    const previous = selectedElement.animation?.animationId === animationId ? selectedElement.animation : defaults
-    const settings = normalizeTextAnimationSettings({
-      ...defaults,
-      ...previous,
-      animationId,
-      durationMs: previous.durationMs ?? definition.defaultDurationMs,
-      delayMs: previous.delayMs ?? 0,
-      repeatCount: 1,
-      direction: 'normal',
-      easing: 'linear',
-      speed: previous.speed ?? 1,
-      intensity: previous.intensity ?? 1,
-      bpm: ('bpm' in previous ? previous.bpm : undefined) ?? 160,
-      enabled: true,
-    })
+          ? STUDIO_ELEMENT_OLD_TV.defaultDurationMs
+          : motionDefinition(animationId)?.defaultDurationMs ?? 900
+    const existingTracks = selectedElement.animationTracks?.length
+      ? selectedElement.animationTracks
+      : selectedElement.animation?.animationId
+        ? (() => {
+            const legacyDuration = Math.max(50, (selectedElement.animation?.durationMs ?? defaultCycleMs) / Math.max(0.1, selectedElement.animation?.speed ?? 1))
+            const legacyStart = Math.min(Math.max(0, (selectedElement.animation?.delayMs ?? 0) / 1000), Math.max(0, elementDuration - 0.1))
+            return [{
+              id: makeId(),
+              animationId: selectedElement.animation!.animationId!,
+              startSeconds: legacyStart,
+              durationSeconds: Math.min(legacyDuration / 1000, elementDuration - legacyStart),
+              cycleDurationMs: legacyDuration,
+              intensity: selectedElement.animation?.intensity ?? 1,
+              ...(selectedElement.animation?.bpm !== undefined ? { bpm: selectedElement.animation.bpm } : {}),
+            }]
+          })()
+        : []
+    const cycleDurationMs = Math.min(defaultCycleMs, elementDuration * 1000)
+    const durationSeconds = Math.min(elementDuration, cycleDurationMs / 1000)
+    let startSeconds = Math.min(Math.max(0, playhead - selectedElement.timelineStart), Math.max(0, elementDuration - durationSeconds))
+    const overlaps = (start: number) => existingTracks.some(track => start < track.startSeconds + track.durationSeconds - 0.001 && start + durationSeconds > track.startSeconds + 0.001)
+    if (overlaps(startSeconds)) {
+      const afterLastTrack = existingTracks.reduce((end, track) => Math.max(end, track.startSeconds + track.durationSeconds), 0)
+      startSeconds = afterLastTrack + durationSeconds <= elementDuration
+        ? afterLastTrack
+        : Math.max(0, elementDuration - durationSeconds)
+    }
+    const track: ElementAnimationTrack = {
+      id: makeId(), animationId, startSeconds, durationSeconds, cycleDurationMs, intensity: 1,
+    }
     setElements(items => items.map(item => item.id === selectedElement.id ? {
       ...item,
-      animation: settings,
-      animateAtEnd: animationId === STUDIO_ELEMENT_PHONK_IMPACT.id ? true : item.animateAtEnd,
+      animation: undefined,
+      animationTracks: [...existingTracks, track],
+      animateAtEnd: false,
     } : item))
+    setSelectedElementAnimationTrackId(track.id)
     setActivePanel('element-animation')
-    startSelectedElementAnimationPreview(selectedElement.id)
-  }
-
-  const resetSelectedElementAnimation = () => {
-    if (!selectedElement) return
-    setIsElementAnimationPreviewing(false)
-    setElementAnimationPreviewTime(0)
-    setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animation: undefined, animateAtEnd: false } : item))
+    startSelectedElementAnimationPreview(selectedElement.id, track.startSeconds)
   }
 
   const resetTextAnimation = () => {
@@ -6328,93 +6385,63 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               </section>
             </>}
           </div>}
-          {activePanel === 'element-animation' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
+          {activePanel === 'element-animation' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
             {!selectedElement ? <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select an image or video element on the canvas to add an animation.</div> : <>
               {(() => {
-                const isWhipSlide = selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id
-                const isOldTv = selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
-                const isPhonkImpact = false // legacy id now shows as Beat Impact
-                const isRipple: boolean = false
-                const definition = isRipple ? STUDIO_ELEMENT_RIPPLE : isWhipSlide ? STUDIO_ELEMENT_WHIP : isOldTv ? STUDIO_ELEMENT_OLD_TV : isPhonkImpact ? STUDIO_ELEMENT_PHONK_IMPACT : motionDefinition(selectedElement.animation?.animationId) ?? STUDIO_ELEMENT_ZOOM
-                const defaults = isRipple ? STUDIO_ELEMENT_RIPPLE_DEFAULTS : isWhipSlide ? STUDIO_ELEMENT_WHIP_DEFAULTS : isOldTv ? STUDIO_ELEMENT_OLD_TV_DEFAULTS : isPhonkImpact ? STUDIO_ELEMENT_PHONK_IMPACT_DEFAULTS : motionDefaults(selectedElement.animation?.animationId) ?? STUDIO_ELEMENT_ZOOM_DEFAULTS
-                const animation = normalizeTextAnimationSettings(resolveMotionId(selectedElement.animation?.animationId) === definition.id ? selectedElement.animation : defaults)
-                const hasAnimation = selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id || isWhipSlide || isOldTv || isPhonkImpact || isRipple || motionDefinition(selectedElement.animation?.animationId) !== null
+                const elementDuration = Math.max(0.1, selectedElement.trimEnd - selectedElement.trimStart)
+                const timelineTracks = selectedElement.animationTracks || []
                 return <section className="rounded-xl border border-fuchsia-400/20 bg-gradient-to-br from-violet-500/[0.10] to-fuchsia-500/[0.07] p-3">
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <div><div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-fuchsia-300" /><h3 className="text-[11px] font-bold text-white">Motion controls</h3></div><p className="mt-1 text-[8px] text-slate-500">Per element layer</p></div>
-                    <button type="button" onClick={resetSelectedElementAnimation} disabled={!hasAnimation} className="rounded-md border border-white/10 px-2 py-1 text-[8px] font-semibold text-slate-300 transition hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-40">Reset</button>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <div><div className="flex items-center gap-2"><AudioLines className="h-4 w-4 text-fuchsia-300" /><h3 className="text-[11px] font-bold text-white">Element timeline</h3></div><p className="mt-1 text-[8px] text-slate-500">Element length · {elementDuration.toFixed(2)}s</p></div>
+                    <span className="rounded-md border border-white/10 px-2 py-1 text-[8px] tabular-nums text-fuchsia-100">{timelineTracks.length} animations</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-3">
-                    <label className="min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>Duration</span><span className="tabular-nums text-fuchsia-200">{(animation.durationMs! / 1000).toFixed(2)}s</span></span><input aria-label="Element animation duration" type="range" min="250" max="2500" step="50" value={animation.durationMs} onChange={event => updateSelectedElementAnimationSettings({ durationMs: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
-                    <label className="min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>Delay</span><span className="tabular-nums text-fuchsia-200">{(animation.delayMs! / 1000).toFixed(2)}s</span></span><input aria-label="Element animation delay" type="range" min="0" max="3000" step="50" value={animation.delayMs} onChange={event => updateSelectedElementAnimationSettings({ delayMs: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
-                    {isPhonkImpact && <label className="col-span-2 min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>Beat tempo</span><span className="tabular-nums text-fuchsia-200">{Math.round(animation.bpm || 160)} BPM</span></span><input aria-label="Phonk Beat tempo" type="range" min="80" max="220" step="1" value={animation.bpm || 160} onChange={event => updateSelectedElementAnimationSettings({ bpm: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>}
-                    {(isPhonkImpact || isRipple) && <label className="col-span-2 min-w-0 text-[9px] text-slate-300"><span className="flex justify-between"><span>{isRipple ? 'Ripple intensity' : 'Intensity'}</span><span className="tabular-nums text-fuchsia-200">{(animation.intensity ?? 1).toFixed(2)}x</span></span><input aria-label={isRipple ? 'Ripple intensity' : 'Phonk Beat intensity'} type="range" min="0" max="2" step="0.05" value={animation.intensity ?? 1} onChange={event => updateSelectedElementAnimationSettings({ intensity: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>}
-                    <label className="min-w-0 text-[9px] text-slate-300 col-span-2"><span className="flex justify-between"><span>Speed</span><span className="tabular-nums text-fuchsia-200">{animation.speed!.toFixed(2)}x</span></span><input aria-label="Element animation speed" type="range" min="0.25" max="3" step="0.05" value={animation.speed} onChange={event => updateSelectedElementAnimationSettings({ speed: Number(event.target.value) })} className="mt-2 w-full accent-fuchsia-500" /></label>
+                  <div className="overflow-x-auto overflow-y-visible rounded-lg border border-white/[0.07] bg-[#0a0e1a] p-2">
+                    <ElementAnimationTimelineEditor
+                      elementId={selectedElement.id}
+                      elementName={selectedElement.name}
+                      elementUrl={selectedElement.url}
+                      elementKind={selectedElement.kind}
+                      trimStart={selectedElement.trimStart}
+                      trimEnd={selectedElement.trimEnd}
+                      tracks={timelineTracks}
+                      elementDurationSeconds={elementDuration}
+                      baseStartSeconds={0}
+                      pixelsPerSecond={220 / elementDuration}
+                      width="220px"
+                      selectedElement
+                      selectedTrackId={selectedElementAnimationTrackId}
+                      mini
+                      onSelectElement={() => setSelectedElementId(selectedElement.id)}
+                      onElementPointerDown={(event, mode) => beginTimelineDrag(event, 'element', selectedElement.id, mode === 'move' ? 'move' : mode)}
+                      onElementPointerMove={moveTimelineDrag}
+                      onElementPointerUp={endTimelineDrag}
+                      onSelectTrack={setSelectedElementAnimationTrackId}
+                      onUpdateTrack={(trackId, patch) => updateElementAnimationTrack(selectedElement.id, trackId, patch)}
+                      onDeleteTrack={trackId => deleteElementAnimationTrack(selectedElement.id, trackId)}
+                      onDuplicateTrack={trackId => duplicateElementAnimationTrack(selectedElement.id, trackId)}
+                    />
                   </div>
-                  <p className="mt-2 text-[8px] leading-4 text-slate-500">{isRipple ? 'Concentric water-like rings travel across the image, bend the actual photo/video pixels, and settle back to the original.' : isWhipSlide ? 'The measured Whip Slide moves from right to left with a horizontal stretch, mirrored slices and directional smear.' : isOldTv ? 'The Old TV CRT turns on from a tiny dot, opens with curvature and RGB fringing, then returns to the original image.' : isPhonkImpact ? 'Beat-synced bounce zoom, impact shake, rotation and radial flash. Uses the original Montagem beat formulas; zoom expands beyond the layer box instead of cutting the photo at its sides.' : 'The measured Zoom Swing motion curve stays consistent. Duration and speed only change its playback timing.'}</p>{isOldTv && oldTvPreviewError && <p role="alert" className="mt-2 text-[9px] leading-4 text-rose-300">Old TV could not render: {oldTvPreviewError}</p>}{isRipple && ripplePreviewError && <p role="alert" className="mt-2 text-[9px] leading-4 text-rose-300">Ripple could not render: {ripplePreviewError}</p>}
-                  <label className="mt-2 flex items-start gap-2 rounded-lg border border-fuchsia-400/15 bg-fuchsia-500/[0.05] px-2.5 py-2 text-[9px] font-medium text-slate-200">
-                    <input type="checkbox" aria-label="Also animate at end" checked={selectedElement.animateAtEnd === true} onChange={event => setElements(items => items.map(item => item.id === selectedElement.id ? { ...item, animateAtEnd: event.target.checked } : item))} className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-fuchsia-500" />
-                    <span><span className="block font-semibold text-fuchsia-100">Also animate at end</span><span className="mt-0.5 block text-[8px] leading-4 text-slate-500">{isRipple ? 'Reverses the same concentric ripple as the element leaves the timeline.' : isWhipSlide ? 'Plays the Whip Slide motion in reverse as the element leaves the timeline.' : isOldTv ? 'Reverses the CRT switch-on as the element leaves the timeline.' : isPhonkImpact ? 'Plays the same beat-synced motion as the element leaves the timeline.' : 'Plays the same Zoom motion in reverse as the element leaves the timeline.'}</span></span>
-                  </label>
+                  <p className="mt-2 text-[8px] leading-4 text-slate-500">Drag an animation strip to set its timing. Drag either edge to change its length; longer strips repeat the animation continuously.</p>
                 </section>
               })()}
-              <section className="rounded-xl">
+              <section>
+                <div className="mb-2 flex items-center justify-between"><h3 className="text-[10px] font-bold text-slate-200">Choose animation</h3><span className="text-[8px] text-slate-500">Tap to add another strip</span></div>
                 <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    title="Preview Zoom Swing"
-                    aria-label="Preview Zoom Swing animation on canvas"
-                    aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id}
-                    onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_ZOOM.id)}
-                    className={'group flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-xl border p-2 transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_ZOOM.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}
-                  >
-                    <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629] transition group-hover:bg-[#171d35]">
-                      <svg viewBox="0 0 76 66" aria-hidden="true" className="h-full w-full">
-                        <rect x="18" y="5" width="40" height="56" rx="5" fill="#8b5cf6" fillOpacity=".12" stroke="#c084fc" strokeWidth="1.5"/>
-                        <rect x="24" y="12" width="28" height="42" rx="3" fill="#c084fc" fillOpacity=".20" stroke="#e879f9" strokeWidth="1.5"/>
-                        <path d="M29 22h18M29 29h18M29 36h18" stroke="#e9d5ff" strokeWidth="1.5" strokeLinecap="round" opacity=".8"/>
-                        <path d="M38 2v8m-3-3 3 3 3-3M8 33h7m-3-3 3 3-3 3M68 33h-7m3-3-3 3 3 3" stroke="#e879f9" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
-                      </svg>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    title="Preview Whip Slide"
-                    aria-label="Preview Whip Slide animation on canvas"
-                    aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id}
-                    onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_WHIP.id)}
-                    className={'group flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-xl border p-2 transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_WHIP.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}
-                  >
-                    <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629] transition group-hover:bg-[#171d35]">
-                      <svg viewBox="0 0 76 66" aria-hidden="true" className="h-full w-full">
-                        <path d="M8 18h34M15 27h42M4 36h50M20 45h38" stroke="#c084fc" strokeWidth="2.4" strokeLinecap="round" opacity=".7"/>
-                        <path d="M48 12h17l-7-7m7 7-7 7M56 54h-17l7-7m-7 7 7 7" fill="none" stroke="#e879f9" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
-                        <rect x="27" y="23" width="21" height="20" rx="3" fill="#c084fc" fillOpacity=".18" stroke="#e879f9" strokeWidth="1.5"/>
-                      </svg>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    title="Preview Old TV"
-                    aria-label="Preview Old TV CRT animation on canvas"
-                    aria-pressed={selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id}
-                    onClick={() => applySelectedElementAnimation(STUDIO_ELEMENT_OLD_TV.id)}
-                    className={'group flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-xl border p-2 transition ' + (selectedElement.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}
-                  >
-                    <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629] transition group-hover:bg-[#171d35]">
-                      <svg viewBox="0 0 76 66" aria-hidden="true" className="h-full w-full">
-                        <rect x="10" y="9" width="56" height="44" rx="5" fill="#8b5cf6" fillOpacity=".12" stroke="#c084fc" strokeWidth="1.8"/>
-                        <rect x="15" y="14" width="46" height="34" rx="2" fill="#c084fc" fillOpacity=".13" stroke="#e879f9" strokeWidth="1"/>
-                        <path d="M30 53v5m16-5v5M25 59h26" stroke="#c084fc" strokeWidth="2" strokeLinecap="round"/>
-                        <path d="M18 31h40" stroke="#e879f9" strokeWidth="2" strokeLinecap="round" opacity=".8"/>
-                        <circle cx="38" cy="31" r="2.6" fill="#fff" />
-                      </svg>
-                    </span>
-                  </button>
-                  {['beat-impact', 'pop-spring', 'rise-settle', 'snap-zoom', 'dolly-zoom-in', 'dolly-zoom-out', 'scale-pulse', 'elastic-overshoot', 'bounce-shake', 'velocity-ramp', 'whip-pan-left', 'whip-pan-right', 'orbit-sweep', 'handheld-camera', 'shutter-flash', 'fade-soft', 'slide-reveal', 'lens-iris-open', 'drift-in', 'film-gate-roll', 'paint-wipe', 'ink-spread-reveal', 'tilt-reveal', 'signal-breakup', 'hologram-flicker', 'anamorphic-light-sweep', 'light-leak-reveal', 'film-burn', 'scanline-crt', 'spotlight-reveal', 'liquid-warp', 'heat-haze', 'glass-refraction', 'shatter-assemble', 'datamosh-glitch', 'echo-clone', 'motion-trail', 'particle-burst', 'polygon-shatter', 'kaleidoscope-sweep', 'parallax-depth-push', 'rgb-split', 'chromatic-prism', 'pixel-sort', 'smoke-reveal'].map(id => <button key={id} type="button" aria-pressed={resolveMotionId(selectedElement.animation?.animationId) === id} onClick={() => applySelectedElementAnimation(id)} className={'flex aspect-square items-center justify-center rounded-xl border p-2 text-center text-[9px] font-semibold text-fuchsia-100 ' + (resolveMotionId(selectedElement.animation?.animationId) === id ? 'border-fuchsia-400/60 bg-fuchsia-500/10' : 'border-white/10 bg-white/[0.025]')}>{motionDefinition(id)?.name}</button>)}
-                  
+                  {[STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, ...MOTION_IDS.filter(id => id !== 'phonk-impact' && id !== 'ripple')].map(id => {
+                    const label = id === STUDIO_ELEMENT_ZOOM.id ? 'Zoom Swing'
+                      : id === STUDIO_ELEMENT_WHIP.id ? 'Whip Slide'
+                      : id === STUDIO_ELEMENT_OLD_TV.id ? 'Old TV'
+                      : motionDefinition(id)?.name || id.replaceAll('-', ' ')
+                    const added = selectedElement.animationTracks?.some(track => track.animationId === id) || selectedElement.animation?.animationId === id
+                    return <button key={id} type="button" title={'Add ' + label} aria-label={'Add ' + label + ' animation'} aria-pressed={Boolean(added)} onClick={() => applySelectedElementAnimation(id)} className={'group flex min-w-0 flex-col overflow-hidden rounded-xl border p-1.5 transition ' + (added ? 'border-fuchsia-400/60 bg-fuchsia-500/10 ring-1 ring-fuchsia-400/20' : 'border-white/10 bg-white/[0.025] hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]')}>
+                      <span className="flex h-[62px] w-full items-center justify-center overflow-hidden rounded-lg border border-fuchsia-400/15 bg-[#111629] transition group-hover:bg-[#171d35]"><ElementAnimationGlyph animationId={id} className="h-full w-full p-2" /></span>
+                      <span className="mt-1.5 block w-full min-h-[25px] px-0.5 text-center text-[8px] font-semibold leading-3 text-slate-200">{label}</span>
+                    </button>
+                  })}
                 </div>
               </section>
+              {oldTvPreviewError && <p role="status" className="text-[8px] leading-4 text-rose-300">Old TV renderer: {oldTvPreviewError}</p>}
+              {ripplePreviewError && <p role="status" className="text-[8px] leading-4 text-rose-300">Ripple renderer: {ripplePreviewError}</p>}
             </>}
           </div>}
 {activePanel === 'effects' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
@@ -6554,10 +6581,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   const cropWidth = 1 - cropLeft - cropRight
                   const cropHeight = 1 - cropTop - cropBottom
                   const selected = selectedElementId === element.id
-                  const isWhipSlide = element.animation?.animationId === STUDIO_ELEMENT_WHIP.id
-                  const isOldTv = element.animation?.animationId === STUDIO_ELEMENT_OLD_TV.id
-                  const isPhonkImpact = element.animation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id
-                  const isRipple: boolean = false
+                  const activeElementAnimation = getElementAnimationSettingsAtTime(element, isElementAnimationPreviewing && selectedElementId === element.id ? element.timelineStart + elementAnimationPreviewTime / 1000 : playhead)
+                  const isWhipSlide = activeElementAnimation?.animationId === STUDIO_ELEMENT_WHIP.id
+                  const isOldTv = activeElementAnimation?.animationId === STUDIO_ELEMENT_OLD_TV.id
+                  const isPhonkImpact = activeElementAnimation?.animationId === STUDIO_ELEMENT_PHONK_IMPACT.id
+                  const isRipple = false
                                     const elementLeft = element.x + element.width * cropLeft
                   const elementTop = element.y + element.height * cropTop
                   const elementWidth = element.width * cropWidth
@@ -6576,17 +6604,9 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                     : null
                   const showWhipSlideCanvas = isWhipSlide && shouldUseWhipSlideCanvas(elementWhipSample) && whipCanvasReadyIds.has(element.id)
                   const hideWhipSlideSource = isWhipSlide && playing && !elementPreviewOnly && !elementWhipSample?.visible
-                  const elementOldTvSample = isOldTv && (elementPreviewOnly || playing)
-                    ? elementPreviewOnly
-                      ? sampleStudioOldTvPreview(elementAnimationPreviewTime / 1000, element.animation)
-                      : getElementOldTvSample(element, elementTimelineTime)
-                    : null
+                  const elementOldTvSample = isOldTv && (elementPreviewOnly || playing) ? getElementOldTvSample(element, elementTimelineTime) : null
                   const showOldTvCanvas = isOldTv && shouldUseOldTvCanvas(elementOldTvSample) && oldTvCanvasReadyIds.has(element.id)
-                  const elementRippleSample = isRipple && (elementPreviewOnly || playing)
-                    ? elementPreviewOnly
-                      ? sampleStudioRipplePreview(elementAnimationPreviewTime / 1000, element.animation)
-                      : getElementRippleSample(element, elementTimelineTime)
-                    : null
+                  const elementRippleSample = isRipple && (elementPreviewOnly || playing) ? getElementRippleSample(element, elementTimelineTime, elementPreviewOnly) : null
                   const showRippleCanvas = isRipple && shouldUseRippleCanvas(elementRippleSample) && rippleCanvasReadyIds.has(element.id)
                    const showElementSource = !showWhipSlideCanvas && !hideWhipSlideSource && !showOldTvCanvas && !showRippleCanvas
                   const elementAnimationBlur = Math.max(0, elementAnimationSample?.pose.blur ?? 0) * exportElementHeight * previewScale
@@ -6672,15 +6692,36 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                   { key: 'audio', label: 'Audio', icon: <Music2 className="h-3 w-3" />, tone: 'emerald' },
                 ] as TimelineTrack[]).map((track, trackIndex, tracks) => <div key={track.key} data-element-track-row={track.key === 'element' || track.key.startsWith('element-') ? 'true' : undefined} data-media-track-row={track.key === 'media' ? 'true' : undefined} className={'flex min-h-[34px] bg-[#101426] ' + (track.key.startsWith('element') && tracks[trackIndex + 1]?.key.startsWith('element') ? 'border-b-0' : 'border-b border-fuchsia-400/30')}>
                   <div className="flex w-[72px] shrink-0 items-center gap-1.5 border-r border-fuchsia-400/25 bg-[#101426] px-2 text-[9px] font-semibold text-slate-200">{track.icon}{track.label}</div>
-                  <div data-timeline-content="true" className="relative min-h-[34px] shrink-0 cursor-crosshair" style={{ width: timelineWidth, height: track.key === 'text' ? Math.max(34, textLayers.length * 30 + 4) : track.key === 'element' ? 34 : track.key.startsWith('element-') ? 34 : track.key === 'media' ? mediaTrackHeight : 34 }} onPointerDown={seekTimeline}>
+                  <div data-timeline-content="true" className="relative min-h-[34px] shrink-0 cursor-crosshair" style={{ width: timelineWidth, height: track.key === 'text' ? Math.max(34, textLayers.length * 30 + 4) : track.element ? Math.max(34, 29 + Math.max(0, track.element.animationTracks?.length || 0) * 22) : track.key.startsWith('element') ? 34 : track.key === 'media' ? mediaTrackHeight : 34 }} onPointerDown={seekTimeline}>
                     {track.key === 'text' && textLayers.map(layer => <div key={layer.id} onPointerDown={event => beginTimelineDrag(event,'text',layer.id,'move')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} onClick={() => { setSelectedTextId(layer.id); setActivePanel('text') }} title={layer.text + (layer.animation?.animationId ? ' · ' + (STUDIO_TEXT_ANIMATION_BY_ID.get(layer.animation.animationId)?.name || 'Animation') : '')} data-animation-id={layer.animation?.animationId || undefined} className={'absolute flex h-[22px] min-w-[12px] items-center overflow-visible rounded bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[8px] font-semibold text-white shadow-sm cursor-grab touch-none ' + (selectedTextId === layer.id ? 'ring-1 ring-fuchsia-200' : '')} style={{ top: 6 + textLayers.findIndex(item => item.id === layer.id) * 30, left: layer.timelineStart * TIMELINE_PX_PER_SECOND, width: Math.max(12, layer.timelineDuration * TIMELINE_PX_PER_SECOND) }}>
                       <span onPointerDown={event => beginTimelineDrag(event,'text',layer.id,'left')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -left-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-l bg-white/30" />
                       <span className="min-w-0 flex-1 truncate px-2 text-left">{layer.text || 'Untitled text'}</span>{layer.animation?.animationId && <span aria-hidden="true" className="mr-1 h-1.5 w-1.5 shrink-0 rounded-full bg-white/80 shadow-[0_0_5px_rgba(255,255,255,.65)]" title={STUDIO_TEXT_ANIMATION_BY_ID.get(layer.animation.animationId)?.name || 'Text animation'} />}
                       <span onPointerDown={event => beginTimelineDrag(event,'text',layer.id,'right')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -right-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-r bg-white/30" />
                     </div>)}
                     {track.key.startsWith('element') && <div data-element-dropzone="true" className="absolute inset-0 z-0 rounded" />}
-                    {track.element && <div onPointerDown={event => beginTimelineDrag(event,'element',track.element!.id,'move')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} onClick={() => setSelectedElementId(track.element!.id)} title={'Element · ' + track.element.name} className={'absolute top-[6px] flex h-[22px] min-w-[14px] items-center overflow-hidden rounded bg-sky-500/35 text-[8px] font-semibold text-sky-100 cursor-grab touch-none '+(selectedElementId===track.element.id?'ring-1 ring-sky-200':'')} style={{left:track.element.timelineStart*TIMELINE_PX_PER_SECOND,width:Math.max(14,(track.element.trimEnd-track.element.trimStart)*TIMELINE_PX_PER_SECOND)}}><span className="pointer-events-none absolute inset-0"><StudioTimelineThumbnail src={track.element.url} kind={track.element.kind} trimStart={track.element.trimStart} trimEnd={track.element.trimEnd} count={8}/></span><span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-sky-950/65 via-sky-950/35 to-sky-950/65"/><span onPointerDown={event=>beginTimelineDrag(event,'element',track.element!.id,'left')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -left-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-l bg-white/45"/><span className="relative z-[1] min-w-0 flex-1 truncate px-2 drop-shadow">{track.elementIndex + '. ' + (track.element.kind==='image'?'Photo':'Video') + ' · ' + track.element.name}</span><span onPointerDown={event=>beginTimelineDrag(event,'element',track.element!.id,'right')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -right-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-r bg-white/45"/></div>}
-                    {track.key === 'media' && [...clips].sort((a,b) => a.timelineStart - b.timelineStart).map((clip, index) => <div key={clip.id} onPointerDown={event => beginTimelineDrag(event,'clip',clip.id,'move')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} onClick={() => setSelectedId(clip.id)} title={(clip.kind === 'image' ? 'Photo · ' : 'Video · ') + clip.name} className={'absolute flex min-w-[14px] items-center overflow-hidden rounded text-[8px] font-semibold cursor-grab touch-none h-[44px] ' + (clip.kind === 'image' ? 'bg-sky-500/35 text-sky-100' : 'bg-violet-500/40 text-violet-100') + (selected?.id === clip.id ? ' ring-1 ring-white/70' : '')} style={{ top: 3, left: clip.timelineStart * TIMELINE_PX_PER_SECOND, width: Math.max(14, (clip.trimEnd - clip.trimStart) * TIMELINE_PX_PER_SECOND) }}>
+                    {track.element && <ElementAnimationTimelineEditor
+                      elementId={track.element.id}
+                      elementName={track.element.name}
+                      elementUrl={track.element.url}
+                      elementKind={track.element.kind}
+                      trimStart={track.element.trimStart}
+                      trimEnd={track.element.trimEnd}
+                      tracks={track.element.animationTracks || []}
+                      elementDurationSeconds={Math.max(0.1, track.element.trimEnd - track.element.trimStart)}
+                      baseStartSeconds={track.element.timelineStart}
+                      pixelsPerSecond={TIMELINE_PX_PER_SECOND}
+                      width={timelineWidth}
+                      selectedElement={selectedElementId === track.element.id}
+                      selectedTrackId={selectedElementAnimationTrackId}
+                      onSelectElement={() => { setSelectedElementId(track.element!.id); setSelectedTextId(null); setSelectedId(null) }}
+                      onElementPointerDown={(event, mode) => beginTimelineDrag(event, 'element', track.element!.id, mode === 'move' ? 'move' : mode)}
+                      onElementPointerMove={moveTimelineDrag}
+                      onElementPointerUp={endTimelineDrag}
+                      onSelectTrack={id => { setSelectedElementId(track.element!.id); setSelectedElementAnimationTrackId(id) }}
+                      onUpdateTrack={(id, patch) => updateElementAnimationTrack(track.element!.id, id, patch)}
+                      onDeleteTrack={id => deleteElementAnimationTrack(track.element!.id, id)}
+                      onDuplicateTrack={id => duplicateElementAnimationTrack(track.element!.id, id)}
+                    />}{track.key === 'media' && [...clips].sort((a,b) => a.timelineStart - b.timelineStart).map((clip, index) => <div key={clip.id} onPointerDown={event => beginTimelineDrag(event,'clip',clip.id,'move')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} onClick={() => setSelectedId(clip.id)} title={(clip.kind === 'image' ? 'Photo · ' : 'Video · ') + clip.name} className={'absolute flex min-w-[14px] items-center overflow-hidden rounded text-[8px] font-semibold cursor-grab touch-none h-[44px] ' + (clip.kind === 'image' ? 'bg-sky-500/35 text-sky-100' : 'bg-violet-500/40 text-violet-100') + (selected?.id === clip.id ? ' ring-1 ring-white/70' : '')} style={{ top: 3, left: clip.timelineStart * TIMELINE_PX_PER_SECOND, width: Math.max(14, (clip.trimEnd - clip.trimStart) * TIMELINE_PX_PER_SECOND) }}>
                       <span className="pointer-events-none absolute inset-0"><StudioTimelineThumbnail src={clip.url} kind={clip.kind} trimStart={clip.trimStart} trimEnd={clip.trimEnd} count={10} /></span>
                       <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#160d32]/65 via-[#160d32]/35 to-[#160d32]/55" />
                       <span className="pointer-events-none relative z-[1] min-w-0 flex-1 truncate px-2 drop-shadow">{index + 1}. {clip.kind === 'image' ? 'Photo' : 'Video'} · {clip.name}</span>
