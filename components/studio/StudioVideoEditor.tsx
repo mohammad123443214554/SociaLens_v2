@@ -4396,7 +4396,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       easing: 'linear',
       speed: previous.speed ?? 1,
       intensity: previous.intensity ?? 1,
-      bpm: previous.bpm ?? 160,
+      bpm: ('bpm' in previous ? previous.bpm : undefined) ?? 160,
       enabled: true,
     })
     setElements(items => items.map(item => item.id === selectedElement.id ? {
@@ -6615,7 +6615,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                         : element.strokeStyle === 'long-dash' ? previewStrokeWidth * 5 + ' ' + previewStrokeWidth * 2.2
                         : element.strokeStyle === 'dotted' ? '0 ' + previewStrokeWidth * 2.5 : undefined
                       return <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" style={{ clipPath: elementClipPath, borderRadius: cornerRadiusPreview + 'px' }}>
-                        <svg aria-hidden="true" viewBox={'0 0 ' + previewElementWidth + ' ' + previewElementHeight} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" style={{ opacity: Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100, transform: elementAnimationTransform, opacity: elementAnimationSample?.pose.opacity ?? 1, clipPath: elementAnimationSample?.pose.reveal !== undefined ? 'inset(0 ' + (1 - elementAnimationSample.pose.reveal) * 100 + '% 0 0)' : elementAnimationSample?.pose.iris !== undefined ? 'circle(' + elementAnimationSample.pose.iris * 70.71 + '% at 50% 50%)' : elementAnimationSample?.pose.polygon ? 'polygon(' + elementAnimationSample.pose.polygon.map(([x, y]) => x * 100 + '% ' + y * 100 + '%').join(',') + ')' : undefined, transformOrigin: 'center center' }}>
+                        <svg aria-hidden="true" viewBox={'0 0 ' + previewElementWidth + ' ' + previewElementHeight} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" style={{ opacity: (Math.max(0, Math.min(100, Number(element.opacity ?? 100))) / 100) * (elementAnimationSample?.pose.opacity ?? 1), transform: elementAnimationTransform, clipPath: elementAnimationSample?.pose.reveal !== undefined ? 'inset(0 ' + (1 - elementAnimationSample.pose.reveal) * 100 + '% 0 0)' : elementAnimationSample?.pose.iris !== undefined ? 'circle(' + elementAnimationSample.pose.iris * 70.71 + '% at 50% 50%)' : elementAnimationSample?.pose.polygon ? 'polygon(' + elementAnimationSample.pose.polygon.map(([x, y]) => x * 100 + '% ' + y * 100 + '%').join(',') + ')' : undefined, transformOrigin: 'center center' }}>
                           <rect x={inset} y={inset} width={Math.max(0, previewElementWidth - previewStrokeWidth)} height={Math.max(0, previewElementHeight - previewStrokeWidth)} rx={Math.max(0, cornerRadiusPreview - inset)} ry={Math.max(0, cornerRadiusPreview - inset)} fill="none" stroke={element.strokeColor || '#ffffff'} strokeWidth={previewStrokeWidth} strokeDasharray={dash} strokeLinecap={element.strokeStyle === 'dotted' ? 'round' : 'butt'} vectorEffect="non-scaling-stroke" />
                         </svg>
                       </div>
