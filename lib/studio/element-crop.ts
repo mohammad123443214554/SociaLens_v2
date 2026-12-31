@@ -17,10 +17,10 @@ const finiteCrop = (value: unknown) =>
 
 /** Keep opposing crop edges balanced and always leave visible source pixels. */
 export function getElementCropInsets(settings: ElementCropSettings | null | undefined): ElementCropInsets {
-  const left = Math.min(0.8, Math.max(0, finiteCrop(settings?.cropLeft)))
-  const right = Math.min(0.8 - left, Math.max(0, finiteCrop(settings?.cropRight)))
-  const top = Math.min(0.8, Math.max(0, finiteCrop(settings?.cropTop)))
-  const bottom = Math.min(0.8 - top, Math.max(0, finiteCrop(settings?.cropBottom)))
+  const left = Math.min(0.95, Math.max(0, finiteCrop(settings?.cropLeft)))
+  const right = Math.min(0.95 - left, Math.max(0, finiteCrop(settings?.cropRight)))
+  const top = Math.min(0.95, Math.max(0, finiteCrop(settings?.cropTop)))
+  const bottom = Math.min(0.95 - top, Math.max(0, finiteCrop(settings?.cropBottom)))
   return { left, right, top, bottom }
 }
 
