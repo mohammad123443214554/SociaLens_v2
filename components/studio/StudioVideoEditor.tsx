@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from 'react'
 import { createStudioAssetUrl, loadStudioProject, saveStudioProject, uploadStudioAsset } from '@/lib/studio/persistence'
 import { arrangeStudioClips, moveStudioClipWithoutOverlap, normalizeStudioClipGaps } from '@/lib/studio/timeline'
+import { getStudioVideoSourceTime, getStudioVideoTimelineDelta, getStudioVideoTimelineDuration, normalizeStudioVideoPlaybackRate } from '@/lib/studio/video-element-timing'
 import { getElementCropInsets, getElementSourceCrop } from '@/lib/studio/element-crop'
 import { StudioAnimationPanel } from './StudioAnimationPanel'
 import { StudioReplaceAssetBrowser } from './StudioReplaceAssetBrowser'
@@ -45,7 +46,7 @@ import { STUDIO_FRAME_DURATION_SECONDS, STUDIO_FRAME_RATE, quantizeStudioTime, s
 const STUDIO_TEXT_ANIMATIONS = [...BASIC_ENTRANCE_ANIMATIONS, ...EXIT_ANIMATIONS, ...BOUNCE_ELASTIC_ANIMATIONS, ...ROTATION_3D_ANIMATIONS, ...TYPING_CHARACTER_ANIMATIONS, ...WORD_LINE_ANIMATIONS, ...WIPE_MASK_REVEAL_ANIMATIONS, ...LOOP_CONTINUOUS_ANIMATIONS, ...MOTION_DYNAMIC_ANIMATIONS, ...CINEMATIC_LIGHT_ANIMATIONS, ...DIGITAL_CREATIVE_ANIMATIONS, ...ARTISTIC_ADVANCED_ANIMATIONS]
 const STUDIO_TEXT_ANIMATION_BY_ID = new Map(STUDIO_TEXT_ANIMATIONS.map(definition => [definition.id, definition]))
 import {
-  ArrowLeft, AudioLines, Check, Clapperboard, Undo2, Redo2, Download, SlidersHorizontal, Crop, Blend, FlipHorizontal, FlipVertical,
+  ArrowLeft, AudioLines, Check, Clapperboard, Undo2, Redo2, Download, SlidersHorizontal, Crop, Blend, Gauge, Scissors, FlipHorizontal, FlipVertical,
   Bold, CaseUpper, ChevronDown, Copy, FolderOpen, ImagePlus, Italic, List, ListOrdered, Music2,
   Eraser, Focus, ImageMinus, ScanSearch, Palette, Pause, Play, Plus, Search, Sparkles, Strikethrough, Trash2, Type, Underline, Video, Move,
   Volume2, VolumeX, WandSparkles, ScanFace, Box, Grid3X3, PenLine, Camera, X
@@ -107,7 +108,7 @@ type AudioTrack = { id: string; name: string; url: string; duration: number; tri
 type TextLayer = { id: string; kind: 'heading' | 'subheading' | 'body'; text: string; x: number; y: number; width: number; height?: number; fontSize: number; color: string; opacity?: number; animation?: Partial<TextAnimationSettings>; effect?: TextEffect; effectIntensity?: number; effectBlur?: number; effectDistance?: number; effectAngle?: number; effectColor?: string; effectSecondaryColor?: string; bold: boolean; italic: boolean; underline: boolean; strikethrough?: boolean; uppercase?: boolean; listStyle?: 'none' | 'bullet' | 'number'; align: 'left' | 'center' | 'right'; rotation: number; timelineStart: number; timelineDuration: number; fontFamily?: string }
 type ElementStrokeStyle = 'none' | 'solid' | 'dashed' | 'long-dash' | 'dotted'
 type ElementAdjustments = { temperature?: number; warm?: number; brightness?: number; contrast?: number; highlights?: number; shadows?: number; darkness?: number; sharpness?: number; clarity?: number; outline?: number; frame?: number; blur?: number }
-type ElementLayer = { id: string; kind: ClipKind; name: string; url: string; duration: number; trimStart: number; trimEnd: number; timelineStart: number; x: number; y: number; width: number; height: number; cropLeft?: number; cropRight?: number; cropTop?: number; cropBottom?: number; rotation?: number; flipX?: boolean; flipY?: boolean; skewX?: number; skewY?: number; adjustments?: ElementAdjustments; color?: string; colorStrength?: number; opacity?: number; colorReplacements?: StudioColorReplacement[]; strokeStyle?: ElementStrokeStyle; strokeWeight?: number; strokeColor?: string; cornerRadius?: number; animation?: Partial<TextAnimationSettings>; animationTracks?: ElementAnimationTrack[]; animateAtEnd?: boolean; fileSize: number; storagePath?: string; originalStoragePath?: string; originalName?: string; originalFileSize?: number; backgroundOriginalStoragePath?: string; backgroundOriginalName?: string; backgroundOriginalFileSize?: number; sourceUrl?: string; creator?: string; license?: string; licenseUrl?: string }
+type ElementLayer = { id: string; kind: ClipKind; name: string; url: string; duration: number; trimStart: number; trimEnd: number; timelineStart: number; playbackRate?: number; x: number; y: number; width: number; height: number; cropLeft?: number; cropRight?: number; cropTop?: number; cropBottom?: number; rotation?: number; flipX?: boolean; flipY?: boolean; skewX?: number; skewY?: number; adjustments?: ElementAdjustments; color?: string; colorStrength?: number; opacity?: number; colorReplacements?: StudioColorReplacement[]; strokeStyle?: ElementStrokeStyle; strokeWeight?: number; strokeColor?: string; cornerRadius?: number; animation?: Partial<TextAnimationSettings>; animationTracks?: ElementAnimationTrack[]; animateAtEnd?: boolean; fileSize: number; storagePath?: string; originalStoragePath?: string; originalName?: string; originalFileSize?: number; backgroundOriginalStoragePath?: string; backgroundOriginalName?: string; backgroundOriginalFileSize?: number; sourceUrl?: string; creator?: string; license?: string; licenseUrl?: string }
 type ObjectEraserCachedRemoval = { sourceKey: string; label: string; polygons: number[][][]; selectionKey: string; result: { url: string; storagePath: string; name: string; fileSize: number; originalStoragePath?: string; originalName?: string; originalFileSize?: number } }
 type ElementDrag = { id: string; pointerId: number; mode: 'move' | 'resize' | 'resize-nw' | 'resize-ne' | 'resize-sw' | 'crop-left' | 'crop-right' | 'crop-top' | 'crop-bottom'; startX: number; startY: number; x: number; y: number; width: number; height: number; cropLeft: number; cropRight: number; cropTop: number; cropBottom: number }
 type TimelineTrack = { key: string; label: string; icon: ReactNode; tone: 'fuchsia' | 'sky' | 'violet' | 'emerald'; element?: ElementLayer; elementIndex?: number }
@@ -810,8 +811,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const exportRenderActiveRef = useRef(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [saveStatus, setSaveStatus] = useState('Loading project…')
-  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-position' | 'element-animation' | 'element-color' | 'stroke-style' | 'corner-rounding' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'ai-edit' | 'customize' | 'customize-sketch' | 'customize-drawing' | 'customize-3d' | 'customize-anime' | 'customize-pixel-art' | 'customize-text-art' | 'customize-one-line' | 'customize-realistic' | 'enhance' | 'blur' | 'ai-blur' | 'auto-focus' | 'face-retouch' | 'background-replace'>('media')
+  const [activePanel, setActivePanel] = useState<'media' | 'text' | 'audio' | 'effects' | 'animation' | 'position' | 'element-position' | 'element-animation' | 'element-color' | 'stroke-style' | 'corner-rounding' | 'eraser' | 'object-eraser' | 'background-eraser' | 'replace' | 'edit' | 'edit-tools' | 'adjust' | 'crop' | 'speed' | 'trim' | 'ai-edit' | 'customize' | 'customize-sketch' | 'customize-drawing' | 'customize-3d' | 'customize-anime' | 'customize-pixel-art' | 'customize-text-art' | 'customize-one-line' | 'customize-realistic' | 'enhance' | 'blur' | 'ai-blur' | 'auto-focus' | 'face-retouch' | 'background-replace'>('media')
   const [cropReturnPanel, setCropReturnPanel] = useState<'edit' | 'edit-tools'>('edit-tools')
+  const trimPreviewVideoRef = useRef<HTMLVideoElement>(null)
+  const trimTimelineRef = useRef<HTMLDivElement>(null)
+  const trimHandleDragRef = useRef<{ edge: 'left' | 'right'; pointerId: number; startX: number; startTrimStart: number; startTrimEnd: number; startTimelineStart: number; duration: number } | null>(null)
+  const [trimPreviewPlaying, setTrimPreviewPlaying] = useState(false)
+  const [trimPreviewTime, setTrimPreviewTime] = useState(0)
   const [backgroundEraserReturnPanel, setBackgroundEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [objectEraserReturnPanel, setObjectEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [blurReturnPanel, setBlurReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
@@ -1445,6 +1451,59 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const redoBlurStep=()=>{const next=blurRedoRef.current.pop();if(!next||!selectedElement)return;blurUndoRef.current=[...blurUndoRef.current,{...selectedElement}];setElements(items=>items.map(item=>item.id===next.id?{...next}:item));objectEraserSourceFileRef.current=null;setObjectEraserImageSize(null);setBlurPoints([]);setBlurError('')}
   const resetBlurEdits=()=>{const baseline=blurBaselineRef.current;if(!baseline||!selectedElement){setBlurPoints([]);setBlurError('');return}setElements(items=>items.map(item=>item.id===baseline.id?{...baseline}:item));blurUndoRef.current=[];blurRedoRef.current=[];blurBaselineRef.current=null;setBlurPoints([]);setBlurError('');objectEraserSourceFileRef.current=null;setObjectEraserImageSize(null);setNotice('Blur changes reset to the image state from when Blur was first opened.')}
   const selectedElement = elements.find(item => item.id === selectedElementId) || null
+  const getElementTimelineDuration = (element: Pick<ElementLayer, 'kind' | 'trimStart' | 'trimEnd' | 'playbackRate'>) => Math.max(0.1, element.kind === 'video' ? getStudioVideoTimelineDuration(element.trimStart, element.trimEnd, element.playbackRate) : element.trimEnd - element.trimStart)
+  const getElementSourceTimeAtTimelineTime = (element: Pick<ElementLayer, 'kind' | 'trimStart' | 'trimEnd' | 'playbackRate' | 'timelineStart'>, timelineTime: number) => element.kind === 'video' ? getStudioVideoSourceTime(element.trimStart, element.trimEnd, element.playbackRate, timelineTime - element.timelineStart) : Math.min(element.trimEnd, element.trimStart + Math.max(0, timelineTime - element.timelineStart))
+  const setSelectedVideoPlaybackRate = (value: number) => {
+    if (!selectedElement || selectedElement.kind !== 'video') return
+    const playbackRate = normalizeStudioVideoPlaybackRate(value)
+    setElements(items => items.map(item => item.id === selectedElement.id ? {
+      ...item,
+      playbackRate,
+      animationTracks: normalizeElementAnimationTracks(item.animationTracks, getStudioVideoTimelineDuration(item.trimStart, item.trimEnd, playbackRate)),
+    } : item))
+  }
+  const beginVideoTrimHandle = (event: ReactPointerEvent<HTMLButtonElement>, edge: 'left' | 'right') => {
+    if (!selectedElement || selectedElement.kind !== 'video') return
+    event.preventDefault()
+    event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    trimHandleDragRef.current = { edge, pointerId: event.pointerId, startX: event.clientX, startTrimStart: selectedElement.trimStart, startTrimEnd: selectedElement.trimEnd, startTimelineStart: selectedElement.timelineStart, duration: selectedElement.duration }
+  }
+  const moveVideoTrimHandle = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = trimHandleDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId || !selectedElement || selectedElement.kind !== 'video') return
+    const bounds = trimTimelineRef.current?.getBoundingClientRect()
+    if (!bounds || bounds.width <= 0) return
+    const sourceDelta = ((event.clientX - drag.startX) / bounds.width) * drag.duration
+    const playbackRate = normalizeStudioVideoPlaybackRate(selectedElement.playbackRate)
+    setElements(items => items.map(item => {
+      if (item.id !== selectedElement.id) return item
+      if (drag.edge === 'left') {
+        const nextStart = Math.max(0, Math.min(drag.startTrimEnd - 0.1, drag.startTrimStart + sourceDelta))
+        const timelineShift = getStudioVideoTimelineDelta(nextStart - drag.startTrimStart, playbackRate)
+        const nextDuration = getStudioVideoTimelineDuration(nextStart, item.trimEnd, playbackRate)
+        return { ...item, trimStart: nextStart, timelineStart: Math.max(0, drag.startTimelineStart + timelineShift), animationTracks: normalizeElementAnimationTracks(item.animationTracks, nextDuration) }
+      }
+      const nextEnd = Math.max(item.trimStart + 0.1, Math.min(drag.duration, drag.startTrimEnd + sourceDelta))
+      const nextDuration = getStudioVideoTimelineDuration(item.trimStart, nextEnd, playbackRate)
+      return { ...item, trimEnd: nextEnd, animationTracks: normalizeElementAnimationTracks(item.animationTracks, nextDuration) }
+    }))
+  }
+  const endVideoTrimHandle = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (trimHandleDragRef.current?.pointerId === event.pointerId) trimHandleDragRef.current = null
+  }
+  const toggleTrimPreviewPlayback = () => {
+    const video = trimPreviewVideoRef.current
+    if (!video || !selectedElement || selectedElement.kind !== 'video') return
+    if (!video.paused) {
+      video.pause()
+      setTrimPreviewPlaying(false)
+      return
+    }
+    video.playbackRate = normalizeStudioVideoPlaybackRate(selectedElement.playbackRate)
+    if (video.currentTime < selectedElement.trimStart || video.currentTime >= selectedElement.trimEnd - 0.04) video.currentTime = selectedElement.trimStart
+    void video.play().then(() => setTrimPreviewPlaying(true)).catch(() => setTrimPreviewPlaying(false))
+  }
   const selectedElementIsSketch = selectedElement?.kind === 'image' && isSketchCustomizedAssetName(selectedElement.name)
   const selectedElementIsDrawing = selectedElement?.kind === 'image' && isDrawingCustomizedAssetName(selectedElement.name)
   const selectedElementIsAnime = selectedElement?.kind === 'image' && isAnimeCustomizedAssetName(selectedElement.name)
@@ -2882,7 +2941,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       entranceOnly: trackContext ? true : entranceOnly,
       timelineTimeSeconds: timelineTime,
       layerStartSeconds: trackContext?.cycleStartSeconds ?? layer.timelineStart,
-      layerDurationSeconds: trackContext?.cycle.cycleSeconds ?? Math.max(0, layer.trimEnd - layer.trimStart),
+      layerDurationSeconds: trackContext?.cycle.cycleSeconds ?? getElementTimelineDuration(layer),
       elementAspect: visibleWidth / Math.max(1, visibleHeight),
     })
   }
@@ -2897,7 +2956,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       entranceOnly: trackContext ? true : entranceOnly,
       timelineTimeSeconds: timelineTime,
       layerStartSeconds: trackContext?.cycleStartSeconds ?? layer.timelineStart,
-      layerDurationSeconds: trackContext?.cycle.cycleSeconds ?? Math.max(0, layer.trimEnd - layer.trimStart),
+      layerDurationSeconds: trackContext?.cycle.cycleSeconds ?? getElementTimelineDuration(layer),
     })
   }
   const getElementOldTvSample = (layer: ElementLayer, timelineTime: number) => {
@@ -2910,7 +2969,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       animateAtEnd: trackContext ? false : layer.animateAtEnd,
       timelineTimeSeconds: timelineTime,
       layerStartSeconds: trackContext?.cycleStartSeconds ?? layer.timelineStart,
-      layerDurationSeconds: trackContext?.cycle.cycleSeconds ?? Math.max(0, layer.trimEnd - layer.trimStart),
+      layerDurationSeconds: trackContext?.cycle.cycleSeconds ?? getElementTimelineDuration(layer),
     })
   }
   const getElementRippleSample = (layer: ElementLayer, timelineTime: number, entranceOnly = false) => {
@@ -2924,7 +2983,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       entranceOnly: trackContext ? true : entranceOnly,
       timelineTimeSeconds: timelineTime,
       layerStartSeconds: trackContext?.cycleStartSeconds ?? layer.timelineStart,
-      layerDurationSeconds: trackContext?.cycle.cycleSeconds ?? Math.max(0, layer.trimEnd - layer.trimStart),
+      layerDurationSeconds: trackContext?.cycle.cycleSeconds ?? getElementTimelineDuration(layer),
     })
   }
   const getFormattedText = (layer: TextLayer) => {
@@ -2973,7 +3032,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     })
   }
   const totalDuration = useMemo(() => clips.reduce((sum, item) => sum + Math.max(0.1, item.trimEnd - item.trimStart), 0), [clips])
-  const projectEnd = useMemo(() => Math.max(0, ...clips.map(item => item.timelineStart + item.trimEnd - item.trimStart), ...textLayers.map(item => item.timelineStart + item.timelineDuration), ...elements.map(item => item.timelineStart + item.trimEnd - item.trimStart), audio ? audio.timelineStart + audio.trimEnd - audio.trimStart : 0), [clips, textLayers, elements, audio])
+  const projectEnd = useMemo(() => Math.max(0, ...clips.map(item => item.timelineStart + item.trimEnd - item.trimStart), ...textLayers.map(item => item.timelineStart + item.timelineDuration), ...elements.map(item => item.timelineStart + (item.kind === 'video' ? getStudioVideoTimelineDuration(item.trimStart, item.trimEnd, item.playbackRate) : item.trimEnd - item.trimStart)), audio ? audio.timelineStart + audio.trimEnd - audio.trimStart : 0), [clips, textLayers, elements, audio])
   const timelineSeconds = Math.max(MIN_TIMELINE_SECONDS, Math.ceil(projectEnd / 5) * 5)
   const timelineWidth = timelineSeconds * TIMELINE_PX_PER_SECOND
   const activeTimelineClip = useMemo(() => [...clips].filter(item => playhead >= item.timelineStart && playhead < item.timelineStart + item.trimEnd - item.trimStart).sort((a, b) => a.timelineStart - b.timelineStart).at(-1) || null, [clips, playhead])
@@ -3149,8 +3208,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const previewClipId = useRef<string | null>(null)
 
   useEffect(() => {
-    const active = elements.filter(item => item.kind === 'video' && ((playhead >= item.timelineStart && playhead < item.timelineStart + item.trimEnd-item.trimStart) || (isElementAnimationPreviewing && selectedElementId === item.id)))
-    document.querySelectorAll<HTMLVideoElement>('[data-element-video-id]').forEach(video => { const layer = active.find(item => item.id === video.dataset.elementVideoId); if (!layer) { if (!video.paused) video.pause(); return } const timelineNow = isElementAnimationPreviewing && selectedElementId === layer.id ? layer.timelineStart + elementAnimationPreviewTime / 1000 : playhead; const target = Math.min(layer.trimEnd,layer.trimStart+Math.max(0,timelineNow-layer.timelineStart)); if (Math.abs(video.currentTime-target)>0.2) video.currentTime=target; if (playing && !isElementAnimationPreviewing && video.paused) void video.play().catch(()=>undefined); else if ((!playing || isElementAnimationPreviewing) && !video.paused) video.pause() })
+    const active = elements.filter(item => item.kind === 'video' && ((playhead >= item.timelineStart && playhead < item.timelineStart + getElementTimelineDuration(item)) || (isElementAnimationPreviewing && selectedElementId === item.id)))
+    document.querySelectorAll<HTMLVideoElement>('[data-element-video-id]').forEach(video => { const layer = active.find(item => item.id === video.dataset.elementVideoId); if (!layer) { if (!video.paused) video.pause(); return } const timelineNow = isElementAnimationPreviewing && selectedElementId === layer.id ? layer.timelineStart + elementAnimationPreviewTime / 1000 : playhead; const target = getElementSourceTimeAtTimelineTime(layer, timelineNow); video.playbackRate = normalizeStudioVideoPlaybackRate(layer.playbackRate); if (Math.abs(video.currentTime-target)>0.2) video.currentTime=target; if (playing && !isElementAnimationPreviewing && video.paused) void video.play().catch(()=>undefined); else if ((!playing || isElementAnimationPreviewing) && !video.paused) video.pause() })
   }, [elements, playhead, playing, isElementAnimationPreviewing, elementAnimationPreviewTime, selectedElementId])
 
   // Keep one mounted media element per clip so scene transitions reuse loaded media.
@@ -3489,7 +3548,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     else if (track) timelineDrag.current = { id, kind, mode, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, startLane: 0, startAt: track.timelineStart, trimStart: track.trimStart, trimEnd: track.trimEnd, duration: track.duration }
     else if (element) {
       timelineDrag.current = { id, kind, mode, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, startLane: 0, startAt: element.timelineStart, trimStart: element.trimStart, trimEnd: element.trimEnd, duration: element.duration }
-      if (mode === 'move') setTimelineDragPreview({ x: event.clientX, y: event.clientY, width: Math.max(48, Math.min(360, (element.trimEnd - element.trimStart) * TIMELINE_PX_PER_SECOND)), label: element.name, kind: element.kind })
+      if (mode === 'move') setTimelineDragPreview({ x: event.clientX, y: event.clientY, width: Math.max(48, Math.min(360, getElementTimelineDuration(element) * TIMELINE_PX_PER_SECOND)), label: element.name, kind: element.kind })
     }
   }
   const moveTimelineDrag = (event: ReactPointerEvent<HTMLElement>) => {
@@ -3982,7 +4041,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       ? Math.max(100, previewElementAnimationTrack!.durationSeconds * 1000)
       : hasTimelineTracks
         ? Math.max(100, ...selectedElement.animationTracks!.map(track => (track.startSeconds + track.durationSeconds) * 1000))
-        : getStudioElementPreviewDurationMs(selectedElement.animation, Math.max(0, selectedElement.trimEnd - selectedElement.trimStart))
+        : getStudioElementPreviewDurationMs(selectedElement.animation, getElementTimelineDuration(selectedElement))
     const tick = (now: number) => {
       const elapsed = Math.max(0, now - elementAnimationPreviewStart.current)
       const nextTime = elapsed >= previewDuration ? previewDuration : studioFrameTimeFromElapsedMs(elapsed) * 1000
@@ -4450,7 +4509,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     const element = elements.find(item => item.id === elementId)
     const source = element?.animationTracks?.find(track => track.id === trackId)
     if (!element || !source) return
-    const elementDuration = Math.max(0.1, element.trimEnd - element.trimStart)
+    const elementDuration = getElementTimelineDuration(element)
     const durationSeconds = Math.min(source.durationSeconds, elementDuration)
     const preferredStart = source.startSeconds + source.durationSeconds
     const startSeconds = preferredStart + durationSeconds <= elementDuration
@@ -4465,7 +4524,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     if (!selectedElement) return
     const supported = [STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, ...MOTION_IDS.filter(id => id !== 'phonk-impact' && id !== 'ripple')]
     if (!supported.includes(animationId)) return
-    const elementDuration = Math.max(0.1, selectedElement.trimEnd - selectedElement.trimStart)
+    const elementDuration = getElementTimelineDuration(selectedElement)
     const cycleDurationMs = animationId === STUDIO_ELEMENT_ZOOM.id
       ? STUDIO_ELEMENT_ZOOM.defaultDurationMs
       : animationId === STUDIO_ELEMENT_WHIP.id
@@ -4490,7 +4549,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const applySelectedElementAnimation = (animationId: string) => {
     setPreviewElementAnimationTrack(null)
     if (!selectedElement || ![STUDIO_ELEMENT_ZOOM.id, STUDIO_ELEMENT_WHIP.id, STUDIO_ELEMENT_OLD_TV.id, ...MOTION_IDS.filter(id => id !== 'phonk-impact' && id !== 'ripple')].includes(animationId)) return
-    const elementDuration = Math.max(0.1, selectedElement.trimEnd - selectedElement.trimStart)
+    const elementDuration = getElementTimelineDuration(selectedElement)
     const defaultCycleMs = animationId === STUDIO_ELEMENT_ZOOM.id
       ? STUDIO_ELEMENT_ZOOM.defaultDurationMs
       : animationId === STUDIO_ELEMENT_WHIP.id
@@ -4707,7 +4766,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       const orderedExportTextLayers = [...textLayers].sort((a, b) => a.timelineStart - b.timelineStart)
       await Promise.all(elements.map(async element => {
         if (element.kind === 'image') { const image = new Image(); image.crossOrigin = 'anonymous'; image.src = element.url; await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('Could not load Element photo: '+element.name))}); exportElementImages.set(element.id,image) }
-        else { const video=document.createElement('video'); video.crossOrigin='anonymous'; video.src=element.url; video.muted=true; video.playsInline=true; video.preload='auto'; await new Promise<void>((resolve,reject)=>{video.onloadedmetadata=()=>resolve();video.onerror=()=>reject(new Error('Could not load Element video: '+element.name))}); exportElementVideos.set(element.id,video) }
+        else { const video=document.createElement('video'); video.crossOrigin='anonymous'; video.src=element.url; video.muted=true; video.playsInline=true; video.preload='auto'; await new Promise<void>((resolve,reject)=>{video.onloadedmetadata=()=>resolve();video.onerror=()=>reject(new Error('Could not load Element video: '+element.name))}); video.playbackRate=normalizeStudioVideoPlaybackRate(element.playbackRate); exportElementVideos.set(element.id,video) }
       }))
       for (const element of elements) {
         const image = element.kind === 'image' ? exportElementImages.get(element.id) : undefined
@@ -4722,7 +4781,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       const drawElementOverlays = (timelineTime: number) => {
         for (const element of elements) {
           const elapsed = timelineTime - element.timelineStart
-          const active = elapsed >= 0 && elapsed < element.trimEnd - element.trimStart
+          const active = elapsed >= 0 && elapsed < getElementTimelineDuration(element)
           if (!active) {
             if (element.kind === 'video') {
               const inactiveVideo = exportElementVideos.get(element.id)
@@ -4795,7 +4854,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             } else {
               const video = exportElementVideos.get(element.id)
               if (!video) continue
-              const target = Math.min(element.trimEnd, element.trimStart + elapsed)
+              const target = getElementSourceTimeAtTimelineTime(element, timelineTime)
               if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
               if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
               if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) continue
@@ -4865,7 +4924,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             } else {
               const video = exportElementVideos.get(element.id)
               if (!video) continue
-              const target = Math.min(element.trimEnd, element.trimStart + elapsed)
+              const target = getElementSourceTimeAtTimelineTime(element, timelineTime)
               if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
               if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
               if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) continue
@@ -4940,7 +4999,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             } else {
               const video = exportElementVideos.get(element.id)
               if (!video) continue
-              const target = Math.min(element.trimEnd, element.trimStart + elapsed)
+              const target = getElementSourceTimeAtTimelineTime(element, timelineTime)
               if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
               if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
               if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) continue
@@ -5021,7 +5080,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             } else {
               const video = exportElementVideos.get(element.id)
               if (!video) continue
-              const target = Math.min(element.trimEnd, element.trimStart + elapsed)
+              const target = getElementSourceTimeAtTimelineTime(element, timelineTime)
               if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
               if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
               if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) continue
@@ -5074,7 +5133,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           } else {
             const video = exportElementVideos.get(element.id)
             if (!video) continue
-            const target = Math.min(element.trimEnd, element.trimStart + elapsed)
+            const target = getElementSourceTimeAtTimelineTime(element, timelineTime)
             if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target
             if (video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) void video.play().catch(() => undefined)
             if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0) {
@@ -6477,7 +6536,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           {activePanel === 'element-animation' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-3">
             {!selectedElement ? <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select an image or video element on the canvas to add an animation.</div> : <>
               {(() => {
-                const elementDuration = Math.max(0.1, selectedElement.trimEnd - selectedElement.trimStart)
+                const elementDuration = getElementTimelineDuration(selectedElement)
                 const timelineTracks = selectedElement.animationTracks || []
                 return <section className="rounded-xl border border-fuchsia-400/20 bg-gradient-to-br from-violet-500/[0.10] to-fuchsia-500/[0.07] p-3">
                   <div className="mb-2 flex items-center justify-between gap-2">
@@ -6808,7 +6867,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                       trimStart={track.element.trimStart}
                       trimEnd={track.element.trimEnd}
                       tracks={[]}
-                      elementDurationSeconds={Math.max(0.1, track.element.trimEnd - track.element.trimStart)}
+                      elementDurationSeconds={getElementTimelineDuration(track.element)}
                       baseStartSeconds={track.element.timelineStart}
                       pixelsPerSecond={TIMELINE_PX_PER_SECOND}
                       width={timelineWidth}
