@@ -106,7 +106,7 @@ type Clip = {
 type AudioTrack = { id: string; name: string; url: string; duration: number; trimStart: number; trimEnd: number; timelineStart: number; fileSize: number; storagePath?: string }
 type TextLayer = { id: string; kind: 'heading' | 'subheading' | 'body'; text: string; x: number; y: number; width: number; height?: number; fontSize: number; color: string; opacity?: number; animation?: Partial<TextAnimationSettings>; effect?: TextEffect; effectIntensity?: number; effectBlur?: number; effectDistance?: number; effectAngle?: number; effectColor?: string; effectSecondaryColor?: string; bold: boolean; italic: boolean; underline: boolean; strikethrough?: boolean; uppercase?: boolean; listStyle?: 'none' | 'bullet' | 'number'; align: 'left' | 'center' | 'right'; rotation: number; timelineStart: number; timelineDuration: number; fontFamily?: string }
 type ElementStrokeStyle = 'none' | 'solid' | 'dashed' | 'long-dash' | 'dotted'
-type ElementAdjustments = { temperature?: number; warm?: number; brightness?: number; contrast?: number; highlights?: number; shadows?: number; darkness?: number; sharpness?: number; clarity?: number; outline?: number; frame?: number }
+type ElementAdjustments = { temperature?: number; warm?: number; brightness?: number; contrast?: number; highlights?: number; shadows?: number; darkness?: number; sharpness?: number; clarity?: number; outline?: number; frame?: number; blur?: number }
 type ElementLayer = { id: string; kind: ClipKind; name: string; url: string; duration: number; trimStart: number; trimEnd: number; timelineStart: number; x: number; y: number; width: number; height: number; cropLeft?: number; cropRight?: number; cropTop?: number; cropBottom?: number; rotation?: number; flipX?: boolean; flipY?: boolean; skewX?: number; skewY?: number; adjustments?: ElementAdjustments; color?: string; colorStrength?: number; opacity?: number; colorReplacements?: StudioColorReplacement[]; strokeStyle?: ElementStrokeStyle; strokeWeight?: number; strokeColor?: string; cornerRadius?: number; animation?: Partial<TextAnimationSettings>; animationTracks?: ElementAnimationTrack[]; animateAtEnd?: boolean; fileSize: number; storagePath?: string; originalStoragePath?: string; originalName?: string; originalFileSize?: number; backgroundOriginalStoragePath?: string; backgroundOriginalName?: string; backgroundOriginalFileSize?: number; sourceUrl?: string; creator?: string; license?: string; licenseUrl?: string }
 type ObjectEraserCachedRemoval = { sourceKey: string; label: string; polygons: number[][][]; selectionKey: string; result: { url: string; storagePath: string; name: string; fileSize: number; originalStoragePath?: string; originalName?: string; originalFileSize?: number } }
 type ElementDrag = { id: string; pointerId: number; mode: 'move' | 'resize' | 'resize-nw' | 'resize-ne' | 'resize-sw' | 'crop-left' | 'crop-right' | 'crop-top' | 'crop-bottom'; startX: number; startY: number; x: number; y: number; width: number; height: number; cropLeft: number; cropRight: number; cropTop: number; cropBottom: number }
@@ -117,12 +117,12 @@ type TimelineDrag = { id: string; kind: 'clip' | 'text' | 'audio' | 'element'; m
 function getElementAdjustmentFilter(adjustments?: ElementAdjustments) {
   if (!adjustments) return 'none'
   const n=(key:keyof ElementAdjustments)=>Math.max(-100,Math.min(100,adjustments[key]||0))
-  const brightness=Math.max(0.05,1+(n('brightness')-n('darkness'))/100)
+  const brightness=Math.max(0.05,1+(n('brightness')-n('darkness'))/100+n('shadows')/250+n('highlights')/400)
   const contrast=Math.max(0.05,1+n('contrast')/100)
   const warmth=n('temperature')+n('warm')*0.75
   const sepia=Math.max(0,Math.min(0.65,warmth/200))
-  const saturation=1
-  return [`brightness(${brightness})`,`contrast(${contrast})`,`sepia(${sepia})`,`hue-rotate(${Math.max(-24,Math.min(24,warmth/4))}deg)`].join(' ')
+  const blur=Math.max(0,Math.min(24,n('blur')*0.24))
+  return [`brightness(${brightness})`,`contrast(${contrast})`,`sepia(${sepia})`,`hue-rotate(${Math.max(-24,Math.min(24,warmth/4))}deg)`,...(blur>0?[`blur(${blur}px)`]:[])].join(' ')
 }
 function traceStudioRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number) {
   const safeWidth = Math.max(0, width)
@@ -5890,11 +5890,14 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </> : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image element first.</div>}
           </div>}
           {activePanel === 'adjust' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
-            <div className="mb-3 flex items-center gap-2"><button type="button" onClick={() => setActivePanel('edit-tools')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Back to Tools"><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Adjust</h3></div>
+            <div className="mb-3 flex items-center gap-2"><button type="button" onClick={() => setActivePanel(selectedElement?.kind === 'video' ? 'edit' : 'edit-tools')} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label={selectedElement?.kind === 'video' ? 'Back to Edit' : 'Back to Tools'}><ArrowLeft className="h-4 w-4" /></button><h3 className="text-[12px] font-bold text-white">Adjust</h3></div>
             {selectedElement ? <>
-              {([
+              {(selectedElement.kind === 'video' ? ([
+                ['temperature','Temperature'],['warm','Warm'],['brightness','Brightness'],['contrast','Contrast'],['highlights','Highlights'],['shadows','Shadows'],['darkness','Darkness']
+              ] as const) : ([
                 ['temperature','Temperature'],['warm','Warm'],['brightness','Brightness'],['contrast','Contrast'],['highlights','Highlights'],['shadows','Shadows'],['darkness','Darkness'],['sharpness','Sharpness'],['clarity','Clarity'],['outline','Outline'],['frame','Frame']
-              ] as const).map(([key,label]) => { const value=selectedElement.adjustments?.[key] ?? 0; return <div key={key} className="border-b border-white/[0.06] py-3"><div className="mb-2 flex items-center justify-between"><label htmlFor={'studio-adjust-'+key} className="text-[10px] font-medium text-slate-200">{label}</label><span className="min-w-[42px] rounded-md border border-white/10 bg-[#080c18] px-2 py-1 text-right text-[10px] font-semibold tabular-nums text-white">{value}%</span></div><input id={'studio-adjust-'+key} aria-label={label} type="range" min="-100" max="100" step="1" value={value} onChange={event=>{const next=Number(event.target.value);setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,adjustments:{...(item.adjustments||{}),[key]:next}}:item))}} className="h-2 w-full cursor-pointer accent-fuchsia-500" /></div> })}
+              ] as const)).map(([key,label]) => { const value=selectedElement.adjustments?.[key] ?? 0; return <div key={key} className="border-b border-white/[0.06] py-3"><div className="mb-2 flex items-center justify-between"><label htmlFor={'studio-adjust-'+key} className="text-[10px] font-medium text-slate-200">{label}</label><span className="min-w-[42px] rounded-md border border-white/10 bg-[#080c18] px-2 py-1 text-right text-[10px] font-semibold tabular-nums text-white">{value}%</span></div><input id={'studio-adjust-'+key} aria-label={label} type="range" min="-100" max="100" step="1" value={value} onChange={event=>{const next=Number(event.target.value);setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,adjustments:{...(item.adjustments||{}),[key]:next}}:item))}} className="h-2 w-full cursor-pointer accent-fuchsia-500" /></div> })}
+              {selectedElement.kind === 'video' && <p className="mt-3 rounded-lg border border-sky-300/10 bg-sky-400/[0.04] p-2 text-[8px] leading-4 text-slate-400">Video adjustments are rendered in the live preview and final video export.</p>}
               <button type="button" onClick={()=>setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,adjustments:{}}:item))} className="mt-4 w-full rounded-lg border border-white/10 py-2.5 text-[10px] font-semibold text-slate-300 transition hover:bg-white/[0.06]">Reset adjustments</button>
             </> : <p className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select an image or video element first.</p>}
           </div>}
@@ -6175,7 +6178,15 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               <button type="button" onClick={()=>void applyBlurStroke()} disabled={!blurPoints.length||blurBusy||objectEraserBusy} className="mt-3 w-full rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 py-2.5 text-[10px] font-bold text-white disabled:opacity-40">{blurBusy?'Applying blur…':'Blur selected area'}</button>
               <button type="button" onClick={resetBlurEdits} disabled={blurBusy} className="mt-2 w-full rounded-lg border border-white/10 px-3 py-2 text-[9px] font-semibold text-slate-300">Reset blur edits</button>
               <button type="button" onClick={()=>{setBlurPoints([]);setBlurDrawing(false);setBlurCursorPoint(null);setBlurError('')}} disabled={blurBusy} className="mt-2 w-full rounded-lg border border-white/10 px-3 py-2 text-[9px] text-slate-400">Clear brush selection</button>
-            </section>:<div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select a photo element to use Blur.</div>}
+            </section> : selectedElement?.kind === 'video' ? <section className="rounded-xl border border-white/10 bg-black/20 p-3">
+              <div className="mb-3 flex items-center gap-2"><Blend className="h-5 w-5 text-fuchsia-200"/><div><h4 className="text-[10px] font-bold text-slate-100">Video Blur</h4><p className="mt-1 text-[8px] text-slate-500">Apply a smooth blur to the selected video element.</p></div></div>
+              <div className="relative mb-3 flex h-36 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#080b16]">
+                <video key={selectedElement.id} src={selectedElement.url} muted autoPlay loop playsInline className="h-full w-full object-contain" style={{filter:getElementAdjustmentFilter(selectedElement.adjustments)}}/>
+              </div>
+              <label className="block text-[9px] text-slate-300">Blur intensity · {Math.round(Math.max(0,Math.min(100,selectedElement.adjustments?.blur||0)))}%<input aria-label="Video blur intensity" type="range" min="0" max="100" step="1" value={Math.max(0,Math.min(100,selectedElement.adjustments?.blur||0))} onChange={event=>{const next=Number(event.target.value);setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,adjustments:{...(item.adjustments||{}),blur:next}}:item))}} className="mt-2 w-full accent-fuchsia-500"/></label>
+              <p className="mt-2 text-[8px] leading-4 text-slate-500">Blur is applied to the entire selected video. It is saved with the project and included in video export.</p>
+              <button type="button" onClick={()=>setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,adjustments:{...(item.adjustments||{}),blur:0}}:item))} className="mt-3 w-full rounded-lg border border-white/10 px-3 py-2 text-[9px] font-semibold text-slate-300">Reset video blur</button>
+            </section> : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[10px] text-slate-400">Select a photo or video element to use Blur.</div>}
           </div>}
 
           {activePanel === 'auto-focus' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
