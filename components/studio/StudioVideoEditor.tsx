@@ -6190,7 +6190,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
 
           {activePanel === 'auto-focus' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
             <button type="button" onClick={() => { setAutoFocusError(''); setActivePanel(autoFocusReturnPanel) }} className="inline-flex w-fit items-center gap-1.5 rounded-lg px-2 py-1.5 text-[9px] font-semibold text-slate-300"><ArrowLeft className="h-3.5 w-3.5"/>{autoFocusReturnPanel === 'edit' ? 'Back to Edit' : 'Back to Tools'}</button>
-            {selectedElement?.kind === 'image' ? <section className="rounded-xl border border-white/10 bg-black/20 p-3">
+            <section className="rounded-xl border border-white/10 bg-black/20 p-3">
               <div className="mb-3 flex items-center justify-between"><div><h4 className="text-[10px] font-bold text-slate-100">Auto Focus</h4><p className="mt-1 text-[8px] text-slate-500">Automatically detects the main subject.</p></div><Focus className="h-5 w-5 text-fuchsia-300"/></div>
               <div className="mb-3 rounded-lg border border-white/10 bg-[#080b16] p-2"><p className="mb-2 text-[8px] font-semibold text-slate-400">{autoFocusPreviewUrl && !autoFocusPassThrough ? 'Auto Focus preview' : 'Selected element'}</p><div className="relative flex min-h-36 max-h-56 items-center justify-center overflow-hidden rounded-md"><img src={autoFocusPreviewUrl || selectedElement.url} alt="Selected image or Auto Focus preview" draggable={false} className="max-h-56 max-w-full object-contain"/>{autoFocusBusy && <StudioAIParticleLoader message="Finding the main subject…" detail="Keeping the foreground sharp and softly blurring the background."/>}</div></div>
               {!autoFocusPassThrough && <p className="text-[8px] leading-4 text-slate-500">The main subject is identified automatically. The main subject stays sharp while the background receives natural depth-of-field blur. Your canvas stays unchanged until you apply the preview.</p>}
@@ -6276,7 +6276,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               </>}
               {faceRetouchError && !faceRetouchAnalysis && <p role="alert" className="mt-2 rounded-lg border border-amber-300/15 bg-amber-300/[0.06] p-2 text-[9px] leading-4 text-amber-100">{faceRetouchError}</p>}
               <p className="mt-3 text-[8px] leading-4 text-slate-600">Preview first, then apply. Applied retouching is saved into this photo element and included when you export the video.</p>
-            </section>}
+            </section>
           </div>}
 
           {activePanel === 'stroke-style' && <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
