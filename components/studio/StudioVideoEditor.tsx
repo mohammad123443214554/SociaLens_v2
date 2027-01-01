@@ -818,6 +818,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const trimHandleDragRef = useRef<{ edge: 'left' | 'right'; pointerId: number; startX: number; startTrimStart: number; startTrimEnd: number; startTimelineStart: number; duration: number } | null>(null)
   const [trimPreviewPlaying, setTrimPreviewPlaying] = useState(false)
   const [trimPreviewTime, setTrimPreviewTime] = useState(0)
+  const [trimDraftRange, setTrimDraftRange] = useState<{ elementId: string; trimStart: number; trimEnd: number } | null>(null)
   const [backgroundEraserReturnPanel, setBackgroundEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [objectEraserReturnPanel, setObjectEraserReturnPanel] = useState<'eraser' | 'edit' | 'edit-tools'>('eraser')
   const [blurReturnPanel, setBlurReturnPanel] = useState<'edit' | 'edit-tools'>('edit')
@@ -1451,6 +1452,9 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const redoBlurStep=()=>{const next=blurRedoRef.current.pop();if(!next||!selectedElement)return;blurUndoRef.current=[...blurUndoRef.current,{...selectedElement}];setElements(items=>items.map(item=>item.id===next.id?{...next}:item));objectEraserSourceFileRef.current=null;setObjectEraserImageSize(null);setBlurPoints([]);setBlurError('')}
   const resetBlurEdits=()=>{const baseline=blurBaselineRef.current;if(!baseline||!selectedElement){setBlurPoints([]);setBlurError('');return}setElements(items=>items.map(item=>item.id===baseline.id?{...baseline}:item));blurUndoRef.current=[];blurRedoRef.current=[];blurBaselineRef.current=null;setBlurPoints([]);setBlurError('');objectEraserSourceFileRef.current=null;setObjectEraserImageSize(null);setNotice('Blur changes reset to the image state from when Blur was first opened.')}
   const selectedElement = elements.find(item => item.id === selectedElementId) || null
+  const trimDraftForSelectedElement = selectedElement?.kind === 'video' && trimDraftRange?.elementId === selectedElement.id ? trimDraftRange : null
+  const trimDraftStart = trimDraftForSelectedElement?.trimStart ?? selectedElement?.trimStart ?? 0
+  const trimDraftEnd = trimDraftForSelectedElement?.trimEnd ?? selectedElement?.trimEnd ?? 0
   const getElementTimelineDuration = (element: Pick<ElementLayer, 'kind' | 'trimStart' | 'trimEnd' | 'playbackRate'>) => Math.max(0.1, element.kind === 'video' ? getStudioVideoTimelineDuration(element.trimStart, element.trimEnd, element.playbackRate) : element.trimEnd - element.trimStart)
   const getElementSourceTimeAtTimelineTime = (element: Pick<ElementLayer, 'kind' | 'trimStart' | 'trimEnd' | 'playbackRate' | 'timelineStart'>, timelineTime: number) => element.kind === 'video' ? getStudioVideoSourceTime(element.trimStart, element.trimEnd, element.playbackRate, timelineTime - element.timelineStart) : Math.min(element.trimEnd, element.trimStart + Math.max(0, timelineTime - element.timelineStart))
   const setSelectedVideoPlaybackRate = (value: number) => {
@@ -1462,12 +1466,51 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       animationTracks: normalizeElementAnimationTracks(item.animationTracks, getStudioVideoTimelineDuration(item.trimStart, item.trimEnd, playbackRate)),
     } : item))
   }
-  const beginVideoTrimHandle = (event: ReactPointerEvent<HTMLButtonElement>, edge: 'left' | 'right') => {
+  const openVideoTrimPanel = () => {
     if (!selectedElement || selectedElement.kind !== 'video') return
+    trimPreviewVideoRef.current?.pause()
+    setTrimPreviewPlaying(false)
+    setTrimDraftRange({ elementId: selectedElement.id, trimStart: selectedElement.trimStart, trimEnd: selectedElement.trimEnd })
+    setTrimPreviewTime(selectedElement.trimStart)
+    setActivePanel('trim')
+  }
+  const cancelVideoTrimDraft = () => {
+    trimHandleDragRef.current = null
+    trimPreviewVideoRef.current?.pause()
+    setTrimPreviewPlaying(false)
+    setTrimDraftRange(null)
+    setActivePanel('edit')
+  }
+  const applyVideoTrimDraft = () => {
+    if (!selectedElement || selectedElement.kind !== 'video' || !trimDraftForSelectedElement) return
+    const trimStart = trimDraftForSelectedElement.trimStart
+    const trimEnd = trimDraftForSelectedElement.trimEnd
+    const playbackRate = normalizeStudioVideoPlaybackRate(selectedElement.playbackRate)
+    trimHandleDragRef.current = null
+    trimPreviewVideoRef.current?.pause()
+    setTrimPreviewPlaying(false)
+    setElements(items => items.map(item => {
+      if (item.id !== selectedElement.id) return item
+      const timelineShift = getStudioVideoTimelineDelta(trimStart - item.trimStart, playbackRate)
+      const timelineDuration = getStudioVideoTimelineDuration(trimStart, trimEnd, playbackRate)
+      return { ...item, trimStart, trimEnd, timelineStart: Math.max(0, item.timelineStart + timelineShift), animationTracks: normalizeElementAnimationTracks(item.animationTracks, timelineDuration) }
+    }))
+    setTrimPreviewTime(trimStart)
+    setTrimDraftRange(null)
+    setActivePanel('edit')
+  }
+  const beginVideoTrimHandle = (event: ReactPointerEvent<HTMLButtonElement>, edge: 'left' | 'right') => {
+    if (!selectedElement || selectedElement.kind !== 'video' || !trimDraftForSelectedElement) return
     event.preventDefault()
     event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
-    trimHandleDragRef.current = { edge, pointerId: event.pointerId, startX: event.clientX, startTrimStart: selectedElement.trimStart, startTrimEnd: selectedElement.trimEnd, startTimelineStart: selectedElement.timelineStart, duration: selectedElement.duration }
+    trimHandleDragRef.current = {
+      edge, pointerId: event.pointerId, startX: event.clientX,
+      startTrimStart: trimDraftForSelectedElement.trimStart,
+      startTrimEnd: trimDraftForSelectedElement.trimEnd,
+      startTimelineStart: selectedElement.timelineStart,
+      duration: selectedElement.duration,
+    }
   }
   const moveVideoTrimHandle = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = trimHandleDragRef.current
@@ -1475,51 +1518,48 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     const bounds = trimTimelineRef.current?.getBoundingClientRect()
     if (!bounds || bounds.width <= 0) return
     const sourceDelta = ((event.clientX - drag.startX) / bounds.width) * drag.duration
-    const playbackRate = normalizeStudioVideoPlaybackRate(selectedElement.playbackRate)
-    setElements(items => items.map(item => {
-      if (item.id !== selectedElement.id) return item
+    setTrimDraftRange(current => {
+      if (!current || current.elementId !== selectedElement.id) return current
       if (drag.edge === 'left') {
         const nextStart = Math.max(0, Math.min(drag.startTrimEnd - 0.1, drag.startTrimStart + sourceDelta))
-        const timelineShift = getStudioVideoTimelineDelta(nextStart - drag.startTrimStart, playbackRate)
-        const nextDuration = getStudioVideoTimelineDuration(nextStart, item.trimEnd, playbackRate)
-        return { ...item, trimStart: nextStart, timelineStart: Math.max(0, drag.startTimelineStart + timelineShift), animationTracks: normalizeElementAnimationTracks(item.animationTracks, nextDuration) }
+        return { ...current, trimStart: nextStart }
       }
-      const nextEnd = Math.max(item.trimStart + 0.1, Math.min(drag.duration, drag.startTrimEnd + sourceDelta))
-      const nextDuration = getStudioVideoTimelineDuration(item.trimStart, nextEnd, playbackRate)
-      return { ...item, trimEnd: nextEnd, animationTracks: normalizeElementAnimationTracks(item.animationTracks, nextDuration) }
-    }))
+      const nextEnd = Math.max(drag.startTrimStart + 0.1, Math.min(drag.duration, drag.startTrimEnd + sourceDelta))
+      return { ...current, trimEnd: nextEnd }
+    })
   }
   const endVideoTrimHandle = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (trimHandleDragRef.current?.pointerId === event.pointerId) trimHandleDragRef.current = null
   }
   const toggleTrimPreviewPlayback = () => {
     const video = trimPreviewVideoRef.current
-    if (!video || !selectedElement || selectedElement.kind !== 'video') return
+    if (!video || !selectedElement || selectedElement.kind !== 'video' || !trimDraftForSelectedElement) return
     if (!video.paused) {
       video.pause()
       setTrimPreviewPlaying(false)
       return
     }
     video.playbackRate = normalizeStudioVideoPlaybackRate(selectedElement.playbackRate)
-    if (video.currentTime < selectedElement.trimStart || video.currentTime >= selectedElement.trimEnd - 0.04) video.currentTime = selectedElement.trimStart
+    if (video.currentTime < trimDraftStart || video.currentTime >= trimDraftEnd - 0.04) video.currentTime = trimDraftStart
     void video.play().then(() => setTrimPreviewPlaying(true)).catch(() => setTrimPreviewPlaying(false))
   }
   useEffect(() => {
     const video = trimPreviewVideoRef.current
-    if (activePanel !== 'trim' || selectedElement?.kind !== 'video') {
+    if (activePanel !== 'trim' || selectedElement?.kind !== 'video' || !trimDraftForSelectedElement) {
       if (video && !video.paused) video.pause()
       setTrimPreviewPlaying(false)
+      if (activePanel !== 'trim' && trimDraftRange) setTrimDraftRange(null)
       return
     }
     if (!video) return
     video.playbackRate = normalizeStudioVideoPlaybackRate(selectedElement.playbackRate)
-    if (video.currentTime < selectedElement.trimStart || video.currentTime >= selectedElement.trimEnd) {
+    if (video.currentTime < trimDraftStart || video.currentTime >= trimDraftEnd) {
       video.pause()
-      video.currentTime = selectedElement.trimStart
-      setTrimPreviewTime(selectedElement.trimStart)
+      video.currentTime = trimDraftStart
+      setTrimPreviewTime(trimDraftStart)
       setTrimPreviewPlaying(false)
     }
-  }, [activePanel, selectedElement?.id, selectedElement?.kind, selectedElement?.trimStart, selectedElement?.trimEnd, selectedElement?.playbackRate])
+  }, [activePanel, selectedElement?.id, selectedElement?.kind, selectedElement?.playbackRate, trimDraftForSelectedElement?.elementId, trimDraftStart, trimDraftEnd])
   const selectedElementIsSketch = selectedElement?.kind === 'image' && isSketchCustomizedAssetName(selectedElement.name)
   const selectedElementIsDrawing = selectedElement?.kind === 'image' && isDrawingCustomizedAssetName(selectedElement.name)
   const selectedElementIsAnime = selectedElement?.kind === 'image' && isAnimeCustomizedAssetName(selectedElement.name)
@@ -5541,7 +5581,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               <button type="button" onClick={() => { setCropReturnPanel('edit'); setActivePanel('crop') }} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><Crop className="h-5 w-5" /></span><span className="text-[11px] font-semibold text-slate-200">Crop</span></button>
               <button type="button" onClick={() => { setBlurReturnPanel('edit'); setBlurError(''); setBlurPoints([]); setActivePanel('blur') }} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><Blend className="h-5 w-5" /></span><span className="text-[11px] font-semibold text-slate-200">Blur</span></button>
               <button type="button" onClick={() => setActivePanel('speed')} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><Gauge className="h-5 w-5" /></span><span className="flex-1 text-[11px] font-semibold text-slate-200">Speed</span><span className="text-[9px] tabular-nums text-fuchsia-200">{Number(normalizeStudioVideoPlaybackRate(selectedElement.playbackRate).toFixed(2))}×</span></button>
-              <button type="button" onClick={() => { trimPreviewVideoRef.current?.pause(); setTrimPreviewPlaying(false); setTrimPreviewTime(selectedElement.trimStart); setActivePanel('trim') }} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><Scissors className="h-5 w-5" /></span><span className="flex-1 text-[11px] font-semibold text-slate-200">Trim</span><span className="text-[9px] tabular-nums text-slate-500">{formatTime(getElementTimelineDuration(selectedElement))}</span></button>
+              <button type="button" onClick={openVideoTrimPanel} className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/[0.06]"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-fuchsia-300/30 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-fuchsia-200"><Scissors className="h-5 w-5" /></span><span className="flex-1 text-[11px] font-semibold text-slate-200">Trim</span><span className="text-[9px] tabular-nums text-slate-500">{formatTime(getElementTimelineDuration(selectedElement))}</span></button>
             </div> : <>
             <section><div className="mb-3 flex items-center justify-between"><h3 className="text-[11px] font-bold text-white">Tool</h3><button type="button" onClick={() => setActivePanel('edit-tools')} className="text-[10px] font-semibold text-fuchsia-300">See more</button></div>
               <div className="flex w-full flex-nowrap items-start gap-2 overflow-x-auto overflow-y-hidden pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -5998,30 +6038,34 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             </> : <p className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select a video element on the canvas or timeline.</p>}
           </div>}
           {activePanel === 'trim' && <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
-            <button type="button" onClick={() => { trimPreviewVideoRef.current?.pause(); setTrimPreviewPlaying(false); setActivePanel('edit') }} className="inline-flex w-fit items-center gap-1.5 rounded-lg px-2 py-1.5 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06]"><ArrowLeft className="h-3.5 w-3.5"/>Back to Edit</button>
+            <button type="button" onClick={cancelVideoTrimDraft} className="inline-flex w-fit items-center gap-1.5 rounded-lg px-2 py-1.5 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06]"><ArrowLeft className="h-3.5 w-3.5"/>Back to Edit</button>
             {selectedElement?.kind === 'video' ? <>
               <section className="rounded-xl border border-white/10 bg-black/20 p-3">
                 <div className="mb-2 flex items-center justify-between gap-2"><div><h3 className="text-[11px] font-bold text-white">Video preview</h3><p className="mt-1 max-w-[170px] truncate text-[8px] text-slate-500">{selectedElement.name}</p></div><span className="rounded-md border border-white/10 bg-[#080b16] px-2 py-1 text-[9px] font-semibold tabular-nums text-fuchsia-200">{Number(normalizeStudioVideoPlaybackRate(selectedElement.playbackRate).toFixed(2))}×</span></div>
                 <div className="relative flex h-40 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#070912]">
-                  <video key={selectedElement.id} ref={trimPreviewVideoRef} src={selectedElement.url} muted playsInline preload="metadata" className="h-full max-h-full w-full object-contain" onLoadedMetadata={event=>{const video=event.currentTarget;video.playbackRate=normalizeStudioVideoPlaybackRate(selectedElement.playbackRate);video.currentTime=selectedElement.trimStart;setTrimPreviewTime(selectedElement.trimStart)}} onTimeUpdate={event=>{const video=event.currentTarget;setTrimPreviewTime(video.currentTime);if(video.currentTime>=selectedElement.trimEnd-0.04){video.pause();video.currentTime=selectedElement.trimStart;setTrimPreviewTime(selectedElement.trimStart);setTrimPreviewPlaying(false)}}} onPlay={()=>setTrimPreviewPlaying(true)} onPause={()=>setTrimPreviewPlaying(false)} />
+                  <video key={selectedElement.id} ref={trimPreviewVideoRef} src={selectedElement.url} muted playsInline preload="metadata" className="h-full max-h-full w-full object-contain" onLoadedMetadata={event=>{const video=event.currentTarget;video.playbackRate=normalizeStudioVideoPlaybackRate(selectedElement.playbackRate);video.currentTime=trimDraftStart;setTrimPreviewTime(trimDraftStart)}} onTimeUpdate={event=>{const video=event.currentTarget;setTrimPreviewTime(video.currentTime);if(video.currentTime>=trimDraftEnd-0.04){video.pause();video.currentTime=trimDraftStart;setTrimPreviewTime(trimDraftStart);setTrimPreviewPlaying(false)}}} onPlay={()=>setTrimPreviewPlaying(true)} onPause={()=>setTrimPreviewPlaying(false)} />
                   {!trimPreviewPlaying && <button type="button" onClick={toggleTrimPreviewPlayback} aria-label="Play trimmed video preview" className="absolute flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/65 text-white shadow-lg"><Play className="ml-0.5 h-5 w-5"/></button>}
                 </div>
-                <div className="mt-2 flex items-center justify-between gap-2"><span className="text-[8px] tabular-nums text-slate-400">{formatTime(trimPreviewTime)}</span><div className="flex items-center gap-1.5"><button type="button" onClick={()=>{const video=trimPreviewVideoRef.current;video?.pause();if(video)video.currentTime=selectedElement.trimStart;setTrimPreviewTime(selectedElement.trimStart);setTrimPreviewPlaying(false)}} aria-label="Stop trim preview" className="flex h-8 items-center justify-center gap-1 rounded-lg border border-white/10 px-2 text-[8px] font-semibold text-slate-300"><Square className="h-3 w-3 fill-current"/>Stop</button><button type="button" onClick={toggleTrimPreviewPlayback} className="flex h-8 min-w-20 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 text-[9px] font-bold text-white">{trimPreviewPlaying?<><Pause className="h-3.5 w-3.5"/>Pause</>:<><Play className="h-3.5 w-3.5"/>Play</>}</button></div><span className="text-[8px] tabular-nums text-slate-400">{formatTime(selectedElement.trimEnd)}</span></div>
+                <div className="mt-2 flex items-center justify-between gap-2"><span className="text-[8px] tabular-nums text-slate-400">{formatTime(trimPreviewTime)}</span><div className="flex items-center gap-1.5"><button type="button" onClick={()=>{const video=trimPreviewVideoRef.current;video?.pause();if(video)video.currentTime=trimDraftStart;setTrimPreviewTime(trimDraftStart);setTrimPreviewPlaying(false)}} aria-label="Stop trim preview" className="flex h-8 items-center justify-center gap-1 rounded-lg border border-white/10 px-2 text-[8px] font-semibold text-slate-300"><Square className="h-3 w-3 fill-current"/>Stop</button><button type="button" onClick={toggleTrimPreviewPlayback} className="flex h-8 min-w-20 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 text-[9px] font-bold text-white">{trimPreviewPlaying?<><Pause className="h-3.5 w-3.5"/>Pause</>:<><Play className="h-3.5 w-3.5"/>Play</>}</button></div><span className="text-[8px] tabular-nums text-slate-400">{formatTime(trimDraftEnd)}</span></div>
               </section>
               <section className="rounded-xl border border-white/10 bg-black/20 p-3">
                 <div className="mb-2 flex items-center justify-between"><h3 className="text-[11px] font-bold text-white">Trim video</h3><span className="text-[8px] text-slate-500">Drag either end</span></div>
                 <div ref={trimTimelineRef} className="relative h-[76px] w-full touch-none select-none overflow-hidden rounded-lg border border-white/10 bg-[#080b16]">
                   <StudioTimelineThumbnail src={selectedElement.url} kind="video" trimStart={0} trimEnd={selectedElement.duration} count={8} className="absolute inset-0 opacity-90"/>
-                  <div className="pointer-events-none absolute inset-y-0 left-0 bg-black/65" style={{width:Math.min(100,Math.max(0,selectedElement.trimStart/Math.max(0.1,selectedElement.duration)*100))+'%'}}/>
-                  <div className="pointer-events-none absolute inset-y-0 right-0 bg-black/65" style={{width:Math.min(100,Math.max(0,(selectedElement.duration-selectedElement.trimEnd)/Math.max(0.1,selectedElement.duration)*100))+'%'}}/>
-                  <div className="pointer-events-none absolute inset-y-0 border-y-2 border-fuchsia-300/90 bg-fuchsia-400/10" style={{left:(selectedElement.trimStart/Math.max(0.1,selectedElement.duration)*100)+'%',width:((selectedElement.trimEnd-selectedElement.trimStart)/Math.max(0.1,selectedElement.duration)*100)+'%'}}/>
-                  <button type="button" aria-label="Trim video start" title="Drag to trim video start" onPointerDown={event=>beginVideoTrimHandle(event,'left')} onPointerMove={moveVideoTrimHandle} onPointerUp={endVideoTrimHandle} onPointerCancel={endVideoTrimHandle} className="absolute inset-y-0 z-20 w-4 -translate-x-1/2 cursor-ew-resize touch-none rounded-l-md border-y border-l-2 border-white bg-fuchsia-500 shadow-[0_0_10px_rgba(217,70,239,.5)]" style={{left:(selectedElement.trimStart/Math.max(0.1,selectedElement.duration)*100)+'%'}}><span className="mx-auto block h-7 w-0.5 rounded-full bg-white/90"/></button>
-                  <button type="button" aria-label="Trim video end" title="Drag to trim video end" onPointerDown={event=>beginVideoTrimHandle(event,'right')} onPointerMove={moveVideoTrimHandle} onPointerUp={endVideoTrimHandle} onPointerCancel={endVideoTrimHandle} className="absolute inset-y-0 z-20 w-4 -translate-x-1/2 cursor-ew-resize touch-none rounded-r-md border-y border-r-2 border-white bg-fuchsia-500 shadow-[0_0_10px_rgba(217,70,239,.5)]" style={{left:(selectedElement.trimEnd/Math.max(0.1,selectedElement.duration)*100)+'%'}}><span className="mx-auto block h-7 w-0.5 rounded-full bg-white/90"/></button>
+                  <div className="pointer-events-none absolute inset-y-0 left-0 bg-black/65" style={{width:Math.min(100,Math.max(0,trimDraftStart/Math.max(0.1,selectedElement.duration)*100))+'%'}}/>
+                  <div className="pointer-events-none absolute inset-y-0 right-0 bg-black/65" style={{width:Math.min(100,Math.max(0,(selectedElement.duration-trimDraftEnd)/Math.max(0.1,selectedElement.duration)*100))+'%'}}/>
+                  <div className="pointer-events-none absolute inset-y-0 border-y-2 border-fuchsia-300/90 bg-fuchsia-400/10" style={{left:(trimDraftStart/Math.max(0.1,selectedElement.duration)*100)+'%',width:((trimDraftEnd-trimDraftStart)/Math.max(0.1,selectedElement.duration)*100)+'%'}}/>
+                  <button type="button" aria-label="Trim video start" title="Drag to trim video start" onPointerDown={event=>beginVideoTrimHandle(event,'left')} onPointerMove={moveVideoTrimHandle} onPointerUp={endVideoTrimHandle} onPointerCancel={endVideoTrimHandle} className="absolute inset-y-0 z-20 w-4 -translate-x-1/2 cursor-ew-resize touch-none rounded-l-md border-y border-l-2 border-white bg-fuchsia-500 shadow-[0_0_10px_rgba(217,70,239,.5)]" style={{left:(trimDraftStart/Math.max(0.1,selectedElement.duration)*100)+'%'}}><span className="mx-auto block h-7 w-0.5 rounded-full bg-white/90"/></button>
+                  <button type="button" aria-label="Trim video end" title="Drag to trim video end" onPointerDown={event=>beginVideoTrimHandle(event,'right')} onPointerMove={moveVideoTrimHandle} onPointerUp={endVideoTrimHandle} onPointerCancel={endVideoTrimHandle} className="absolute inset-y-0 z-20 w-4 -translate-x-1/2 cursor-ew-resize touch-none rounded-r-md border-y border-r-2 border-white bg-fuchsia-500 shadow-[0_0_10px_rgba(217,70,239,.5)]" style={{left:(trimDraftEnd/Math.max(0.1,selectedElement.duration)*100)+'%'}}><span className="mx-auto block h-7 w-0.5 rounded-full bg-white/90"/></button>
                 </div>
-                <div className="mt-2 grid grid-cols-2 gap-2"><div className="rounded-lg border border-white/[0.08] bg-[#080b16] p-2"><span className="block text-[8px] text-slate-500">Start</span><span className="mt-1 block text-[11px] font-semibold tabular-nums text-white">{formatTime(selectedElement.trimStart)}</span></div><div className="rounded-lg border border-white/[0.08] bg-[#080b16] p-2"><span className="block text-[8px] text-slate-500">End</span><span className="mt-1 block text-[11px] font-semibold tabular-nums text-white">{formatTime(selectedElement.trimEnd)}</span></div></div>
-                <div className="mt-2 flex items-center justify-between"><div><span className="text-[8px] text-slate-500">Timeline duration</span><p className="mt-0.5 text-[11px] font-bold tabular-nums text-fuchsia-200">{formatTime(getElementTimelineDuration(selectedElement))}</p></div><button type="button" onClick={()=>{trimPreviewVideoRef.current?.pause();setTrimPreviewPlaying(false);setElements(items=>items.map(item=>item.id===selectedElement.id?{...item,trimStart:0,trimEnd:item.duration,timelineStart:Math.max(0,item.timelineStart-getStudioVideoTimelineDelta(item.trimStart,item.playbackRate)),animationTracks:normalizeElementAnimationTracks(item.animationTracks,getStudioVideoTimelineDuration(0,item.duration,item.playbackRate))}:item));setTrimPreviewTime(0)}} className="rounded-lg border border-white/10 px-3 py-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06]">Reset trim</button></div>
-                <p className="mt-3 text-[8px] leading-4 text-slate-500">The selected source range is used by canvas playback and video export. The original uploaded file remains unchanged.</p>
+                <div className="mt-2 grid grid-cols-2 gap-2"><div className="rounded-lg border border-white/[0.08] bg-[#080b16] p-2"><span className="block text-[8px] text-slate-500">Start</span><span className="mt-1 block text-[11px] font-semibold tabular-nums text-white">{formatTime(trimDraftStart)}</span></div><div className="rounded-lg border border-white/[0.08] bg-[#080b16] p-2"><span className="block text-[8px] text-slate-500">End</span><span className="mt-1 block text-[11px] font-semibold tabular-nums text-white">{formatTime(trimDraftEnd)}</span></div></div>
+                <div className="mt-2 flex items-center justify-between"><div><span className="text-[8px] text-slate-500">Timeline duration</span><p className="mt-0.5 text-[11px] font-bold tabular-nums text-fuchsia-200">{formatTime(getStudioVideoTimelineDuration(trimDraftStart, trimDraftEnd, selectedElement.playbackRate))}</p></div><button type="button" onClick={()=>{trimPreviewVideoRef.current?.pause();setTrimPreviewPlaying(false);setTrimDraftRange({elementId:selectedElement.id,trimStart:0,trimEnd:selectedElement.duration});setTrimPreviewTime(0)}} className="rounded-lg border border-white/10 px-3 py-2 text-[9px] font-semibold text-slate-300 hover:bg-white/[0.06]">Reset trim</button></div>
+                <p className="mt-3 text-[8px] leading-4 text-slate-500">Trim changes are preview-only. The timeline and export update only after you click Done.</p>
               </section>
+              <div className="grid grid-cols-2 gap-2 pb-1">
+                <button type="button" onClick={cancelVideoTrimDraft} className="h-10 rounded-lg border border-white/10 bg-white/[0.03] text-[10px] font-semibold text-slate-300 transition hover:bg-white/[0.07]">Cancel</button>
+                <button type="button" onClick={applyVideoTrimDraft} disabled={!trimDraftForSelectedElement || trimDraftEnd - trimDraftStart < 0.1} className="h-10 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold text-white shadow-md transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40">Done</button>
+              </div>
             </> : <p className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-400">Select a video element on the canvas or timeline to trim it.</p>}
           </div>}
 {activePanel === 'crop' && <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4">
@@ -6717,6 +6761,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
             <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-white/10" />
             <button type="button" onClick={() => { setActivePanel('edit'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Edit selected element" title="Edit this element" className={'flex h-8 items-center gap-2 rounded-lg border px-3 text-[10px] font-semibold transition ' + (activePanel === 'edit' || activePanel === 'edit-tools' || activePanel === 'adjust' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><SlidersHorizontal className="h-4 w-4" /> Edit</button><button type="button" onClick={() => { setActivePanel('element-position'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Element position" title="Position" aria-pressed={activePanel === 'element-position'} className={'flex h-8 items-center gap-1.5 rounded-lg border px-2 text-[10px] font-semibold transition ' + (activePanel === 'element-position' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Move className="h-3.5 w-3.5" /> Position</button><button type="button" onClick={() => { setActivePanel('element-animation'); setFontMenuOpen(false); setTransparencyMenuOpen(false); setIsElementAnimationPreviewing(false); setElementAnimationPreviewTime(0) }} aria-label="Element animation" title="Animation" aria-pressed={activePanel === 'element-animation'} className={'flex h-8 items-center gap-1.5 rounded-lg border px-2 text-[10px] font-semibold transition ' + (activePanel === 'element-animation' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Sparkles className="h-3.5 w-3.5" /> Animation</button><button type="button" onClick={() => { setActivePanel('stroke-style'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Stroke style" title="Stroke style" aria-pressed={activePanel === 'stroke-style'} className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ' + (activePanel === 'stroke-style' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><StudioStrokeStyleIcon className="h-4 w-4" /></button><button type="button" onClick={() => { setActivePanel('corner-rounding'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Corner rounding" title="Corner rounding" aria-pressed={activePanel === 'corner-rounding'} className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ' + (activePanel === 'corner-rounding' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><StudioCornerRoundingIcon className="h-4 w-4" /></button><button type="button" onClick={() => { setCropReturnPanel('edit'); setActivePanel('crop'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Crop selected element" title="Crop" aria-pressed={activePanel === 'crop'} className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ' + (activePanel === 'crop' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Crop className="h-4 w-4" /></button>
             <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-white/15" />
+            {selectedElement.kind === 'video' && <>
+              <button type="button" onClick={() => { setActivePanel('speed'); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Video speed" title="Speed" aria-pressed={activePanel === 'speed'} className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ' + (activePanel === 'speed' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Gauge className="h-4 w-4" /></button>
+              <button type="button" onClick={() => { openVideoTrimPanel(); setFontMenuOpen(false); setTransparencyMenuOpen(false) }} aria-label="Trim video" title="Trim" aria-pressed={activePanel === 'trim'} className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ' + (activePanel === 'trim' ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-100' : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10')}><Scissors className="h-4 w-4" /></button>
+            </>}
             <button type="button" onClick={() => duplicateElement(selectedElement.id)} aria-label="Duplicate selected element" title="Duplicate element" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-200 transition hover:border-fuchsia-400/40 hover:bg-fuchsia-500/10 hover:text-fuchsia-100"><Copy className="h-4 w-4" /></button>
             <button type="button" onClick={() => removeElement(selectedElement.id)} aria-label="Delete selected element" title="Delete element" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-red-400/20 bg-red-400/[0.04] text-red-300 transition hover:border-red-400/50 hover:bg-red-400/15 hover:text-red-200"><Trash2 className="h-4 w-4" /></button></>}
             {selectedText && <>
