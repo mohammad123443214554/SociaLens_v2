@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createStudioBlankMainSceneClip, createStudioMainSceneElement } from '../lib/studio/main-scene.ts'
+import { createStudioBlankMainSceneClip, createStudioMainSceneElement, resolveStudioBlankSceneColor } from '../lib/studio/main-scene.ts'
 
 const source = {
   id: 'source-scene',
@@ -48,4 +48,21 @@ test('keeps image main scenes as image elements without adding video playback sp
   const image = createStudioMainSceneElement({ ...source, kind: 'image' }, 'image-element')
   assert.equal(image.kind, 'image')
   assert.equal(image.playbackRate, undefined)
+})
+
+
+test('uses a white theme default for light appearance and black for dark or unresolved system appearance', () => {
+  assert.equal(resolveStudioBlankSceneColor('light'), '#ffffff')
+  assert.equal(resolveStudioBlankSceneColor('dark'), '#000000')
+  assert.equal(resolveStudioBlankSceneColor(undefined), '#000000')
+})
+
+test('preserves a valid custom blank-scene colour regardless of the active theme', () => {
+  assert.equal(resolveStudioBlankSceneColor('dark', '#aBcDeF'), '#abcdef')
+  assert.equal(resolveStudioBlankSceneColor('light', '#123456'), '#123456')
+})
+
+test('ignores invalid custom colour values and falls back to the current theme', () => {
+  assert.equal(resolveStudioBlankSceneColor('light', 'hotpink'), '#ffffff')
+  assert.equal(resolveStudioBlankSceneColor('dark', '#12345'), '#000000')
 })
