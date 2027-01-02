@@ -111,7 +111,7 @@ type ElementAdjustments = { temperature?: number; warm?: number; brightness?: nu
 type ElementLayer = { id: string; kind: ClipKind; name: string; url: string; duration: number; trimStart: number; trimEnd: number; timelineStart: number; playbackRate?: number; x: number; y: number; width: number; height: number; cropLeft?: number; cropRight?: number; cropTop?: number; cropBottom?: number; rotation?: number; flipX?: boolean; flipY?: boolean; skewX?: number; skewY?: number; adjustments?: ElementAdjustments; color?: string; colorStrength?: number; opacity?: number; colorReplacements?: StudioColorReplacement[]; strokeStyle?: ElementStrokeStyle; strokeWeight?: number; strokeColor?: string; cornerRadius?: number; animation?: Partial<TextAnimationSettings>; animationTracks?: ElementAnimationTrack[]; animateAtEnd?: boolean; fileSize: number; storagePath?: string; originalStoragePath?: string; originalName?: string; originalFileSize?: number; backgroundOriginalStoragePath?: string; backgroundOriginalName?: string; backgroundOriginalFileSize?: number; sourceUrl?: string; creator?: string; license?: string; licenseUrl?: string }
 type ObjectEraserCachedRemoval = { sourceKey: string; label: string; polygons: number[][][]; selectionKey: string; result: { url: string; storagePath: string; name: string; fileSize: number; originalStoragePath?: string; originalName?: string; originalFileSize?: number } }
 type ElementDrag = { id: string; pointerId: number; mode: 'move' | 'resize' | 'resize-nw' | 'resize-ne' | 'resize-sw' | 'crop-left' | 'crop-right' | 'crop-top' | 'crop-bottom'; startX: number; startY: number; x: number; y: number; width: number; height: number; cropLeft: number; cropRight: number; cropTop: number; cropBottom: number }
-type TimelineTrack = { key: string; label: string; icon: ReactNode; tone: 'fuchsia' | 'sky' | 'violet' | 'emerald'; element?: ElementLayer; elementIndex?: number }
+type TimelineTrack = { key: string; kind: 'text' | 'element' | 'media' | 'audio'; textLayer?: TextLayer; element?: ElementLayer; clip?: Clip; audio?: AudioTrack }
 type TimelineDragPreview = { x: number; y: number; width: number; label: string; kind: 'image' | 'video' }
 type TextDrag = { id: string; pointerId: number; mode: 'move' | 'resize' | 'rotate'; startX: number; startY: number; startAngle: number; originX: number; originY: number; originWidth: number; originFontSize: number; originRotation: number }
 type TimelineDrag = { id: string; kind: 'clip' | 'text' | 'audio' | 'element'; mode: 'move' | 'left' | 'right'; pointerId: number; startX: number; startY: number; startLane: number; startAt: number; trimStart: number; trimEnd: number; duration: number }
@@ -743,6 +743,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const canvasRef = useRef<HTMLDivElement>(null)
   const textDrag = useRef<TextDrag | null>(null)
   const timelineDrag = useRef<TimelineDrag | null>(null)
+  const timelineViewportRef = useRef<HTMLDivElement | null>(null)
+  const [timelineViewportWidth, setTimelineViewportWidth] = useState(0)
   const [timelineDragPreview, setTimelineDragPreview] = useState<TimelineDragPreview | null>(null)
   const textDrafts = useRef<Map<string, string>>(new Map())
   const objectUrls = useRef<Set<string>>(new Set())
@@ -2947,8 +2949,6 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     image.src = selectedElement.url
     return () => { active = false }
   }, [selectedElement?.id, selectedElement?.url])
-  const maxMediaLane = 0
-  const mediaTrackHeight = 68
   const selectedText = textLayers.find(item => item.id === selectedTextId) || null
   const selectedAnimation = selectedText?.animation?.animationId ? STUDIO_TEXT_ANIMATION_BY_ID.get(selectedText.animation.animationId) : undefined
   const selectedAnimationId = selectedText?.animation?.animationId || null
@@ -3090,7 +3090,24 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const totalDuration = useMemo(() => clips.reduce((sum, item) => sum + Math.max(0.1, item.trimEnd - item.trimStart), 0), [clips])
   const projectEnd = useMemo(() => Math.max(0, ...clips.map(item => item.timelineStart + item.trimEnd - item.trimStart), ...textLayers.map(item => item.timelineStart + item.timelineDuration), ...elements.map(item => item.timelineStart + (item.kind === 'video' ? getStudioVideoTimelineDuration(item.trimStart, item.trimEnd, item.playbackRate) : item.trimEnd - item.trimStart)), audio ? audio.timelineStart + audio.trimEnd - audio.trimStart : 0), [clips, textLayers, elements, audio])
   const timelineSeconds = Math.max(MIN_TIMELINE_SECONDS, Math.ceil(projectEnd / 5) * 5)
-  const timelineWidth = timelineSeconds * TIMELINE_PX_PER_SECOND
+  const timelineWidth = Math.max(timelineSeconds * timelinePixelsPerSecond, timelineViewportWidth)
+  const timelinePixelsPerSecond = timelineWidth / timelineSeconds
+  useEffect(() => {
+    const viewport = timelineViewportRef.current
+    if (!viewport) return
+    const measure = () => {
+      const width = viewport.clientWidth
+      setTimelineViewportWidth(current => current === width ? current : width)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [])
   const activeTimelineClip = useMemo(() => [...clips].filter(item => playhead >= item.timelineStart && playhead < item.timelineStart + item.trimEnd - item.trimStart).sort((a, b) => a.timelineStart - b.timelineStart).at(-1) || null, [clips, playhead])
   const upcomingVideoClip = useMemo(() => {
     const activeEnd = activeTimelineClip ? activeTimelineClip.timelineStart + activeTimelineClip.trimEnd - activeTimelineClip.trimStart : playhead
@@ -3598,19 +3615,19 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     const element = kind === 'element' ? elements.find(item => item.id === id) : null
     if (clip) {
       timelineDrag.current = { id, kind, mode, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, startLane: 0, startAt: clip.timelineStart, trimStart: clip.trimStart, trimEnd: clip.trimEnd, duration: clip.duration }
-      if (mode === 'move') setTimelineDragPreview({ x: event.clientX, y: event.clientY, width: Math.max(48, Math.min(360, (clip.trimEnd - clip.trimStart) * TIMELINE_PX_PER_SECOND)), label: clip.name, kind: clip.kind })
+      if (mode === 'move') setTimelineDragPreview({ x: event.clientX, y: event.clientY, width: Math.max(48, Math.min(360, (clip.trimEnd - clip.trimStart) * timelinePixelsPerSecond)), label: clip.name, kind: clip.kind })
     }
     else if (layer) timelineDrag.current = { id, kind, mode, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, startLane: 0, startAt: layer.timelineStart, trimStart: 0, trimEnd: layer.timelineDuration, duration: Math.max(MIN_TIMELINE_SECONDS, layer.timelineStart + layer.timelineDuration) }
     else if (track) timelineDrag.current = { id, kind, mode, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, startLane: 0, startAt: track.timelineStart, trimStart: track.trimStart, trimEnd: track.trimEnd, duration: track.duration }
     else if (element) {
       timelineDrag.current = { id, kind, mode, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, startLane: 0, startAt: element.timelineStart, trimStart: element.trimStart, trimEnd: element.trimEnd, duration: element.duration }
-      if (mode === 'move') setTimelineDragPreview({ x: event.clientX, y: event.clientY, width: Math.max(48, Math.min(360, getElementTimelineDuration(element) * TIMELINE_PX_PER_SECOND)), label: element.name, kind: element.kind })
+      if (mode === 'move') setTimelineDragPreview({ x: event.clientX, y: event.clientY, width: Math.max(48, Math.min(360, getElementTimelineDuration(element) * timelinePixelsPerSecond)), label: element.name, kind: element.kind })
     }
   }
   const moveTimelineDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = timelineDrag.current
     if (!drag || drag.pointerId !== event.pointerId) return
-    const delta = (event.clientX - drag.startX) / TIMELINE_PX_PER_SECOND
+    const delta = (event.clientX - drag.startX) / timelinePixelsPerSecond
     if ((drag.kind === 'clip' || drag.kind === 'element') && drag.mode === 'move') setTimelineDragPreview(current => current ? { ...current, x: event.clientX, y: event.clientY } : current)
     if (drag.kind === 'text') {
       const layer = textLayers.find(item => item.id === drag.id)
@@ -3688,7 +3705,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         const timelineRect = document.querySelector<HTMLElement>('[data-timeline-content="true"]')?.getBoundingClientRect()
         const element = elements.find(item => item.id === drag.id)
         if (overMediaRow && timelineRect && element && event.clientX >= timelineRect.left && event.clientX <= timelineRect.right) {
-          const dropTime = Math.max(0, (event.clientX - timelineRect.left) / TIMELINE_PX_PER_SECOND)
+          const dropTime = Math.max(0, (event.clientX - timelineRect.left) / timelinePixelsPerSecond)
           const clip: Clip = { id: element.id, kind: element.kind, name: element.name, url: element.url, duration: element.duration, trimStart: element.trimStart, trimEnd: element.trimEnd, timelineStart: dropTime, lane: 0, fileSize: element.fileSize, storagePath: element.storagePath }
           setClips(items => arrangeStudioClips([...items, clip]))
           setElements(items => items.filter(item => item.id !== element.id))
@@ -3696,7 +3713,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
           setSelectedId(clip.id)
           setNotice('')
         } else if (element) {
-          setElements(items => items.map(item => item.id === element.id ? { ...item, timelineStart: Math.max(0, drag.startAt + (event.clientX - drag.startX) / TIMELINE_PX_PER_SECOND) } : item))
+          setElements(items => items.map(item => item.id === element.id ? { ...item, timelineStart: Math.max(0, drag.startAt + (event.clientX - drag.startX) / timelinePixelsPerSecond) } : item))
         }
       }
       if (drag.kind === 'clip' && drag.mode !== 'move') {
@@ -3709,11 +3726,11 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         const timelineRect = document.querySelector<HTMLElement>('[data-timeline-content="true"]')?.getBoundingClientRect()
         const clip = clips.find(item => item.id === drag.id)
         if (overElementRow && timelineRect && clip && event.clientX >= timelineRect.left && event.clientX <= timelineRect.right) {
-          const dropTime = Math.max(0, (event.clientX - timelineRect.left) / TIMELINE_PX_PER_SECOND)
+          const dropTime = Math.max(0, (event.clientX - timelineRect.left) / timelinePixelsPerSecond)
           const element: ElementLayer = { id: makeId(), kind: clip.kind, name: clip.name, url: clip.url, duration: clip.duration, trimStart: clip.trimStart, trimEnd: clip.trimEnd, timelineStart: dropTime, x: 25, y: 25, width: 50, height: 50, fileSize: clip.fileSize, storagePath: clip.storagePath }
           setElements(items => [...items, element]); setClips(items => arrangeStudioClips(items.filter(item => item.id !== clip.id))); setSelectedId(null); setSelectedElementId(element.id); setNotice('')
         } else if (clip) {
-          const nextStart = Math.max(0, drag.startAt + (event.clientX - drag.startX) / TIMELINE_PX_PER_SECOND)
+          const nextStart = Math.max(0, drag.startAt + (event.clientX - drag.startX) / timelinePixelsPerSecond)
           updateClipOnTimeline(drag.id, { timelineStart: nextStart, lane: 0 })
         }
       }
@@ -4043,7 +4060,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     }
     const rect = event.currentTarget.getBoundingClientRect()
     const localX = Math.max(0, Math.min(timelineWidth, event.clientX - rect.left))
-    setPlayhead(localX / TIMELINE_PX_PER_SECOND)
+    setPlayhead(localX / timelinePixelsPerSecond)
   }
   useEffect(() => { if (audioRef.current) audioRef.current.volume = audioVolume / 100 }, [audioVolume, audio?.url])
 
@@ -5512,7 +5529,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
 
   return (
-    <main className="fixed inset-0 z-[70] flex min-h-0 flex-col overflow-hidden bg-[#080a13] pt-[env(safe-area-inset-top)] text-white">
+    <main className="fixed inset-0 z-[70] flex min-h-0 flex-col select-none overflow-hidden bg-[#080a13] pt-[env(safe-area-inset-top)] text-white">
       {timelineDragPreview && <div aria-hidden="true" className={'pointer-events-none fixed z-[120] flex h-[36px] items-center overflow-hidden rounded-md border px-2 text-[10px] font-semibold shadow-2xl opacity-95 ' + (timelineDragPreview.kind === 'image' ? 'border-sky-200 bg-sky-600/90 text-white' : 'border-violet-200 bg-violet-600/90 text-white')} style={{ left: timelineDragPreview.x - Math.min(timelineDragPreview.width, 360) / 2, top: timelineDragPreview.y + 2, width: timelineDragPreview.width, maxWidth: 'min(360px, 70vw)', boxShadow: '0 8px 28px rgba(0,0,0,.55)' }}><span className="mr-1 shrink-0">⠿</span><span className="truncate">{timelineDragPreview.kind === 'image' ? 'Photo' : 'Video'} · {timelineDragPreview.label}</span></div>}
       <header className="z-30 flex h-[62px] min-h-[62px] shrink-0 items-center justify-between border-b border-white/[0.09] bg-[#0c0f1d] px-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
@@ -6931,7 +6948,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                  {(elementGuides.vertical !== null || elementGuides.horizontal !== null) && <div className="pointer-events-none absolute inset-0 z-40"><div className="absolute bg-fuchsia-400 shadow-[0_0_6px_rgba(232,121,249,.9)]" style={{ display: elementGuides.vertical === null ? 'none' : 'block', left: (elementGuides.vertical || 0) + '%', top: 0, bottom: 0, width: '1px' }} /><div className="absolute bg-fuchsia-400 shadow-[0_0_6px_rgba(232,121,249,.9)]" style={{ display: elementGuides.horizontal === null ? 'none' : 'block', top: (elementGuides.horizontal || 0) + '%', left: 0, right: 0, height: '1px' }} /></div>}
                  {audio && <audio ref={audioRef} src={audio.url} preload="metadata" />}
                 {textLayers.filter(layer => (playhead >= layer.timelineStart && playhead < layer.timelineStart + layer.timelineDuration) || (isAnimationPreviewing && selectedTextId === layer.id)).map(layer => { const layerTimelineTime = isAnimationPreviewing && selectedTextId === layer.id ? animationPreviewStartSeconds + animationPreviewTime / 1000 : playhead; return <div key={layer.id} data-text-layer-id={layer.id} onPointerDown={event => { if (event.target === event.currentTarget) beginTextDrag(event,layer,'move') }} onPointerMove={moveTextPointer} onPointerUp={endTextPointer} onPointerCancel={endTextPointer} onClick={event => { event.stopPropagation(); setSelectedTextId(layer.id) }} className={'absolute z-20 min-h-[28px] box-border rounded-sm px-1 py-0.5 outline-none ' + (selectedTextId === layer.id ? 'border border-dashed border-fuchsia-400 shadow-[0_0_0_1px_rgba(217,70,239,.15)]' : 'border border-transparent hover:border-white/40')} style={{ left: layer.x + '%', top: layer.y + '%', width: layer.width + '%', overflow: 'visible', height: layer.height ? layer.height * (canvasRef.current?.clientHeight || exportHeight) / exportHeight + 'px' : undefined, color: layer.color, fontSize: (layer.fontSize * canvasScale) + 'px', fontFamily: layer.fontFamily && layer.fontFamily !== 'Default' ? '"' + layer.fontFamily + '", sans-serif' : 'Arial, Helvetica, sans-serif', fontWeight: layer.bold ? 700 : 400, fontStyle: layer.italic ? 'italic' : 'normal', textDecoration: 'none', textAlign: layer.align, lineHeight: 1.15, cursor: editingTextId === layer.id ? 'text' : 'move', overflowWrap: 'anywhere', transform: (() => { const sample = getLayerAnimationSample(layer, layerTimelineTime); return sample ? (sample.perspective > 0 ? 'perspective(' + sample.perspective + 'px) ' : '') + 'rotateX(' + sample.rotateX + 'deg) rotateY(' + sample.rotateY + 'deg) translate(' + (sample.translateX * canvasScale) + 'px, ' + (sample.translateY * canvasScale) + 'px) scale(' + sample.scaleX + ', ' + sample.scaleY + ') rotate(' + (layer.rotation + sample.rotate) + 'deg) skew(' + sample.skewX + 'deg, ' + sample.skewY + 'deg)' : 'rotate(' + layer.rotation + 'deg)' })(), filter: (() => { const sample = getLayerAnimationSample(layer, layerTimelineTime); return sample?.blur ? 'blur(' + (sample.blur * canvasScale) + 'px)' : undefined })(), transformOrigin: 'center center', transformStyle: 'preserve-3d', backfaceVisibility: 'hidden', opacity: (() => { const sample = getLayerAnimationSample(layer, layerTimelineTime); return sample ? sample.opacity : 1 })() }}>
-                  <div dir="auto" contentEditable={editingTextId === layer.id} suppressContentEditableWarning onClick={event => { event.stopPropagation(); setSelectedTextId(layer.id); if (editingTextId !== layer.id) { const node = event.currentTarget; setEditingTextId(layer.id); window.requestAnimationFrame(() => { node.focus(); const selection = window.getSelection(); const range = document.createRange(); range.selectNodeContents(node); range.collapse(false); selection?.removeAllRanges(); selection?.addRange(range) }) } }} onInput={event => { textDrafts.current.set(layer.id, event.currentTarget.innerText.split(/\n/).map(line => layer.listStyle === 'bullet' ? line.replace(/^•\s?/, '') : layer.listStyle === 'number' ? line.replace(/^\d+\\.\s?/, '') : line).join('\n')) }} onBlur={event => { const value = textDrafts.current.get(layer.id); if (value !== undefined) { updateTextLayer(layer.id,{text:value}); textDrafts.current.delete(layer.id) } setEditingTextId(current => current === layer.id ? null : current) }} onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.blur() } }} className="inline-block min-h-[24px] w-full max-w-full whitespace-pre-wrap break-words outline-none" style={{ display:'block', position:'relative', width:'100%', maxWidth:'100%', caretColor: '#f0abfc', opacity: (layer.opacity ?? 100) / 100, color: layer.effect === 'Metallic' || layer.effect === 'Hologram' ? '#cbd5e1' : layer.effectColor || layer.color, textShadow: 'none' }}><span style={{ display:'inline-block', boxSizing:'border-box', maxWidth:'100%', minWidth: editingTextId === layer.id ? '1px' : undefined, minHeight: editingTextId === layer.id ? '1em' : undefined, whiteSpace:'pre-wrap', verticalAlign:'top', backgroundSize:'100% 100%', backgroundPosition:'center', color: layer.color, overflow:'visible', ...getTextEffectStyle(layer.effect, layer.effectIntensity ?? 60, layer.effectColor || '#a855f7', layer.effectSecondaryColor || '#22d3ee', layer.effectBlur ?? 8, layer.effectDistance ?? 4, layer.effectAngle ?? 45) }}>{editingTextId === layer.id ? getFormattedText(layer) : getAnimatedTextContent(layer, layerTimelineTime)}</span>{(layer.underline || layer.strikethrough) && <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-10 inline-block" style={{ whiteSpace:'pre-wrap', overflowWrap:'anywhere', lineHeight:1.15, fontFamily:'inherit', fontSize:'inherit', fontWeight:'inherit', fontStyle:'inherit', letterSpacing:'inherit', textAlign:'inherit', color:'transparent', WebkitTextFillColor:'transparent', textShadow:'none', userSelect:'none', WebkitUserSelect:'none', textDecorationLine: layer.underline && layer.strikethrough ? 'underline line-through' : layer.underline ? 'underline' : 'line-through', textDecorationColor: layer.effect === 'Metallic' || layer.effect === 'Hologram' ? '#cbd5e1' : layer.effectColor || layer.color, textDecorationThickness:'from-font', textDecorationSkipInk:'none', textUnderlineOffset:'0.12em' }}>{getFormattedText(layer)}</span>}</div>
+                  <div dir="auto" contentEditable={editingTextId === layer.id} suppressContentEditableWarning onClick={event => { event.stopPropagation(); setSelectedTextId(layer.id); if (editingTextId !== layer.id) { const node = event.currentTarget; setEditingTextId(layer.id); window.requestAnimationFrame(() => { node.focus(); const selection = window.getSelection(); const range = document.createRange(); range.selectNodeContents(node); range.collapse(false); selection?.removeAllRanges(); selection?.addRange(range) }) } }} onInput={event => { textDrafts.current.set(layer.id, event.currentTarget.innerText.split(/\n/).map(line => layer.listStyle === 'bullet' ? line.replace(/^•\s?/, '') : layer.listStyle === 'number' ? line.replace(/^\d+\\.\s?/, '') : line).join('\n')) }} onBlur={event => { const value = textDrafts.current.get(layer.id); if (value !== undefined) { updateTextLayer(layer.id,{text:value}); textDrafts.current.delete(layer.id) } setEditingTextId(current => current === layer.id ? null : current) }} onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.blur() } }} className="inline-block min-h-[24px] w-full max-w-full select-text whitespace-pre-wrap break-words outline-none" style={{ userSelect:'text', WebkitUserSelect:'text', display:'block', position:'relative', width:'100%', maxWidth:'100%', caretColor: '#f0abfc', opacity: (layer.opacity ?? 100) / 100, color: layer.effect === 'Metallic' || layer.effect === 'Hologram' ? '#cbd5e1' : layer.effectColor || layer.color, textShadow: 'none' }}><span style={{ display:'inline-block', boxSizing:'border-box', maxWidth:'100%', minWidth: editingTextId === layer.id ? '1px' : undefined, minHeight: editingTextId === layer.id ? '1em' : undefined, whiteSpace:'pre-wrap', verticalAlign:'top', backgroundSize:'100% 100%', backgroundPosition:'center', color: layer.color, overflow:'visible', ...getTextEffectStyle(layer.effect, layer.effectIntensity ?? 60, layer.effectColor || '#a855f7', layer.effectSecondaryColor || '#22d3ee', layer.effectBlur ?? 8, layer.effectDistance ?? 4, layer.effectAngle ?? 45) }}>{editingTextId === layer.id ? getFormattedText(layer) : getAnimatedTextContent(layer, layerTimelineTime)}</span>{(layer.underline || layer.strikethrough) && <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-10 inline-block" style={{ whiteSpace:'pre-wrap', overflowWrap:'anywhere', lineHeight:1.15, fontFamily:'inherit', fontSize:'inherit', fontWeight:'inherit', fontStyle:'inherit', letterSpacing:'inherit', textAlign:'inherit', color:'transparent', WebkitTextFillColor:'transparent', textShadow:'none', userSelect:'none', WebkitUserSelect:'none', textDecorationLine: layer.underline && layer.strikethrough ? 'underline line-through' : layer.underline ? 'underline' : 'line-through', textDecorationColor: layer.effect === 'Metallic' || layer.effect === 'Hologram' ? '#cbd5e1' : layer.effectColor || layer.color, textDecorationThickness:'from-font', textDecorationSkipInk:'none', textUnderlineOffset:'0.12em' }}>{getFormattedText(layer)}</span>}</div>
                   {selectedTextId === layer.id && <>
                     <button type="button" aria-label="Move text" title="Drag to move" onPointerDown={event => beginTextDrag(event,layer,'move')} onPointerMove={moveTextPointer} onPointerUp={endTextPointer} onPointerCancel={endTextPointer} className="absolute -top-7 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full border border-white bg-slate-900 text-[11px] text-white shadow-md cursor-move touch-none">✥</button>
                     <button type="button" aria-label="Rotate text" title="Drag to rotate" onPointerDown={event => beginTextDrag(event,layer,'rotate')} onPointerMove={moveTextPointer} onPointerUp={endTextPointer} onPointerCancel={endTextPointer} className="absolute -bottom-7 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full border border-white bg-slate-900 text-[12px] text-white shadow-md cursor-grab touch-none">↻</button>
@@ -6951,66 +6968,126 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
 
           <section className="z-10 max-h-[42dvh] shrink-0 overflow-hidden border-t border-white/[0.09] bg-[#0b0e1a] px-2 pb-[calc(8px+env(safe-area-inset-bottom))] pt-2 sm:px-4">
             <div className="mb-2 flex items-center justify-between gap-2"><div className="flex items-center gap-2"><AudioLines className="h-3.5 w-3.5 text-fuchsia-300" /><h2 className="text-[10px] font-bold text-slate-200">Timeline</h2><span className="hidden text-[9px] text-slate-600 sm:inline">Full-length editing range · drag strips to move, drag edges to trim</span></div><div className="flex items-center gap-3"><span className="text-[9px] tabular-nums text-slate-500">{formatTime(playhead)} / {formatTime(projectEnd)}</span></div></div>
-            <div className="max-h-[calc(42dvh-58px)] overflow-auto overscroll-contain rounded-md">
-              <div className="relative" style={{ width: timelineWidth + 72 }}>
-                <div className="flex h-6 items-end border-b border-white/10">
-                  <div className="w-[72px] shrink-0" />
-                  <div className="relative h-full cursor-crosshair" style={{ width: timelineWidth }} onPointerDown={seekTimeline}>
-                    {Array.from({ length: Math.floor(timelineSeconds / 5) + 1 }, (_, index) => <div key={index} className="absolute bottom-0 h-3 border-l border-white/20 pl-1 text-[8px] tabular-nums text-slate-500 pointer-events-none" style={{ left: index * 5 * TIMELINE_PX_PER_SECOND }}>{formatTime(index * 5)}</div>)}
+            <div ref={timelineViewportRef} className="max-h-[calc(42dvh-58px)] w-full min-w-0 overflow-auto overscroll-contain rounded-md">
+              <div className="relative" style={{ width: timelineWidth }}>
+                <div className="flex h-6 min-w-full items-end border-b border-white/10">
+                  <div className="relative h-full w-full cursor-crosshair" onPointerDown={seekTimeline}>
+                    {Array.from({ length: Math.floor(timelineSeconds / 5) + 1 }, (_, index) => <div key={index} className="pointer-events-none absolute bottom-0 h-3 border-l border-white/20 pl-1 text-[8px] tabular-nums text-slate-500" style={{ left: index * 5 * timelinePixelsPerSecond }}>{formatTime(index * 5)}</div>)}
                   </div>
                 </div>
                 {([
-                  { key: 'text', label: 'Text', icon: <Type className="h-3 w-3" />, tone: 'fuchsia' },
-                  ...(elements.length ? elements.map((element, index) => ({ key: 'element-' + element.id, label: 'Element ' + (elements.length - index), icon: <Move className="h-3 w-3" />, tone: 'sky' as const, element, elementIndex: elements.length - index })) : [{ key: 'element', label: 'Element', icon: <Move className="h-3 w-3" />, tone: 'sky' as const }]),
-                  { key: 'media', label: 'Media', icon: <Clapperboard className="h-3 w-3" />, tone: 'violet' },
-                  { key: 'audio', label: 'Audio', icon: <Music2 className="h-3 w-3" />, tone: 'emerald' },
-                ] as TimelineTrack[]).map((track, trackIndex, tracks) => <div key={track.key} data-element-track-row={track.key === 'element' || track.key.startsWith('element-') ? 'true' : undefined} data-media-track-row={track.key === 'media' ? 'true' : undefined} className={'flex min-h-[34px] bg-[#101426] ' + (track.key.startsWith('element') && tracks[trackIndex + 1]?.key.startsWith('element') ? 'border-b-0' : 'border-b border-fuchsia-400/30')}>
-                  <div className="flex w-[72px] shrink-0 items-center gap-1.5 border-r border-fuchsia-400/25 bg-[#101426] px-2 text-[9px] font-semibold text-slate-200">{track.icon}{track.label}</div>
-                  <div data-timeline-content="true" className="relative min-h-[34px] shrink-0 cursor-crosshair" style={{ width: timelineWidth, height: track.key === 'text' ? Math.max(34, textLayers.length * 30 + 4) : track.key === 'media' ? mediaTrackHeight : 34 }} onPointerDown={seekTimeline}>
-                    {track.key === 'text' && textLayers.map(layer => <div key={layer.id} onPointerDown={event => beginTimelineDrag(event,'text',layer.id,'move')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} onClick={() => { setSelectedTextId(layer.id); setActivePanel('text') }} title={layer.text + (layer.animation?.animationId ? ' · ' + (STUDIO_TEXT_ANIMATION_BY_ID.get(layer.animation.animationId)?.name || 'Animation') : '')} data-animation-id={layer.animation?.animationId || undefined} className={'absolute flex h-[22px] min-w-[12px] items-center overflow-visible rounded bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[8px] font-semibold text-white shadow-sm cursor-grab touch-none ' + (selectedTextId === layer.id ? 'ring-1 ring-fuchsia-200' : '')} style={{ top: 6 + textLayers.findIndex(item => item.id === layer.id) * 30, left: layer.timelineStart * TIMELINE_PX_PER_SECOND, width: Math.max(12, layer.timelineDuration * TIMELINE_PX_PER_SECOND) }}>
-                      <span onPointerDown={event => beginTimelineDrag(event,'text',layer.id,'left')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -left-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-l bg-white/30" />
-                      <span className="min-w-0 flex-1 truncate px-2 text-left">{layer.text || 'Untitled text'}</span>{layer.animation?.animationId && <span aria-hidden="true" className="mr-1 h-1.5 w-1.5 shrink-0 rounded-full bg-white/80 shadow-[0_0_5px_rgba(255,255,255,.65)]" title={STUDIO_TEXT_ANIMATION_BY_ID.get(layer.animation.animationId)?.name || 'Text animation'} />}
-                      <span onPointerDown={event => beginTimelineDrag(event,'text',layer.id,'right')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -right-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-r bg-white/30" />
-                    </div>)}
-                    {track.key.startsWith('element') && <div data-element-dropzone="true" className="absolute inset-0 z-0 rounded" />}
-                    {track.element && <ElementAnimationTimelineEditor
-                      elementId={track.element.id}
-                      elementName={track.element.name}
-                      elementUrl={track.element.url}
-                      elementKind={track.element.kind}
-                      trimStart={track.element.trimStart}
-                      trimEnd={track.element.trimEnd}
-                      tracks={[]}
-                      elementDurationSeconds={getElementTimelineDuration(track.element)}
-                      baseStartSeconds={track.element.timelineStart}
-                      pixelsPerSecond={TIMELINE_PX_PER_SECOND}
-                      width={timelineWidth}
-                      selectedElement={selectedElementId === track.element.id}
-                      selectedTrackId={selectedElementAnimationTrackId}
-                      onSelectElement={() => { setSelectedElementId(track.element!.id); setSelectedTextId(null); setSelectedId(null) }}
-                      onElementPointerDown={(event, mode) => beginTimelineDrag(event, 'element', track.element!.id, mode === 'move' ? 'move' : mode)}
-                      onElementPointerMove={moveTimelineDrag}
-                      onElementPointerUp={endTimelineDrag}
-                      onSelectTrack={id => { setSelectedElementId(track.element!.id); setSelectedElementAnimationTrackId(id) }}
-                      onUpdateTrack={(id, patch) => updateElementAnimationTrack(track.element!.id, id, patch)}
-                      onDeleteTrack={id => deleteElementAnimationTrack(track.element!.id, id)}
-                      onDuplicateTrack={id => duplicateElementAnimationTrack(track.element!.id, id)}
-                    />}{track.key === 'media' && [...clips].sort((a,b) => a.timelineStart - b.timelineStart).map((clip, index) => <div key={clip.id} onPointerDown={event => beginTimelineDrag(event,'clip',clip.id,'move')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} onClick={() => setSelectedId(clip.id)} title={(clip.kind === 'image' ? 'Photo · ' : 'Video · ') + clip.name} className={'absolute flex min-w-[14px] items-center overflow-hidden rounded text-[8px] font-semibold cursor-grab touch-none h-[44px] ' + (clip.kind === 'image' ? 'bg-sky-500/35 text-sky-100' : 'bg-violet-500/40 text-violet-100') + (selected?.id === clip.id ? ' ring-1 ring-white/70' : '')} style={{ top: 3, left: clip.timelineStart * TIMELINE_PX_PER_SECOND, width: Math.max(14, (clip.trimEnd - clip.trimStart) * TIMELINE_PX_PER_SECOND) }}>
-                      <span className="pointer-events-none absolute inset-0"><StudioTimelineThumbnail src={clip.url} kind={clip.kind} trimStart={clip.trimStart} trimEnd={clip.trimEnd} count={10} /></span>
-                      <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#160d32]/65 via-[#160d32]/35 to-[#160d32]/55" />
-                      <span className="pointer-events-none relative z-[1] min-w-0 flex-1 truncate px-2 drop-shadow">{index + 1}. {clip.kind === 'image' ? 'Photo' : 'Video'} · {clip.name}</span>
-                      <span onPointerDown={event => beginTimelineDrag(event,'clip',clip.id,'left')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -left-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-l bg-white/35" />
-                      <span onPointerDown={event => beginTimelineDrag(event,'clip',clip.id,'right')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -right-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-r bg-white/35" />
-                    </div>)}
-                    {track.key === 'audio' && audio && <div onPointerDown={event => beginTimelineDrag(event,'audio',audio.id,'move')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} title={audio.name} className="absolute top-[6px] flex h-[22px] min-w-[14px] items-center overflow-visible rounded bg-emerald-500/30 text-[8px] font-semibold text-emerald-100 cursor-grab touch-none" style={{ left: audio.timelineStart * TIMELINE_PX_PER_SECOND, width: Math.max(14, (audio.trimEnd - audio.trimStart) * TIMELINE_PX_PER_SECOND) }}>
-                      <span onPointerDown={event => beginTimelineDrag(event,'audio',audio.id,'left')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -left-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-l bg-white/35" />
-                      <span className="min-w-0 flex-1 truncate px-2">{audio.name}</span>
-                      <span onPointerDown={event => beginTimelineDrag(event,'audio',audio.id,'right')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -right-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-r bg-white/35" />
-                    </div>}
-                    {((track.key === 'text' && !textLayers.length) || (track.key === 'element' && !elements.length) || (track.key === 'media' && !clips.length) || (track.key === 'audio' && !audio)) && <span className="absolute left-2 top-[11px] text-[8px] text-slate-600">+ Add {track.key === 'text' ? 'text' : track.key === 'element' ? 'element' : track.key === 'media' ? 'media' : 'audio'}</span>}
+                  ...(textLayers.length
+                    ? textLayers.map(textLayer => ({ key: 'text-' + textLayer.id, kind: 'text' as const, textLayer }))
+                    : [{ key: 'text-empty', kind: 'text' as const }]),
+                  ...(elements.length
+                    ? elements.map(element => ({ key: 'element-' + element.id, kind: 'element' as const, element }))
+                    : [{ key: 'element-empty', kind: 'element' as const }]),
+                  ...([...clips].sort((a, b) => a.timelineStart - b.timelineStart).length
+                    ? [...clips].sort((a, b) => a.timelineStart - b.timelineStart).map(clip => ({ key: 'media-' + clip.id, kind: 'media' as const, clip }))
+                    : [{ key: 'media-empty', kind: 'media' as const }]),
+                  ...(audio
+                    ? [{ key: 'audio-' + audio.id, kind: 'audio' as const, audio }]
+                    : [{ key: 'audio-empty', kind: 'audio' as const }]),
+                ] as TimelineTrack[]).map(track => {
+                  const rowHeight = track.kind === 'element' ? 42 : track.kind === 'media' ? 46 : 36
+                  return <div
+                    key={track.key}
+                    data-element-track-row={track.kind === 'element' ? 'true' : undefined}
+                    data-media-track-row={track.kind === 'media' ? 'true' : undefined}
+                    className={'relative w-full border-b border-white/[0.08] ' + (track.kind === 'text' ? 'bg-[#111426]' : track.kind === 'element' ? 'bg-[#101526]' : track.kind === 'media' ? 'bg-[#121625]' : 'bg-[#0f1720]')}
+                  >
+                    <div
+                      data-timeline-content="true"
+                      className="relative min-h-[36px] w-full cursor-crosshair"
+                      style={{ width: timelineWidth, minHeight: rowHeight }}
+                      onPointerDown={seekTimeline}
+                    >
+                      {track.textLayer && (() => {
+                        const layer = track.textLayer
+                        return <div
+                          key={layer.id}
+                          onPointerDown={event => beginTimelineDrag(event, 'text', layer.id, 'move')}
+                          onPointerMove={moveTimelineDrag}
+                          onPointerUp={endTimelineDrag}
+                          onPointerCancel={endTimelineDrag}
+                          onClick={() => { setSelectedTextId(layer.id); setActivePanel('text') }}
+                          title={layer.text + (layer.animation?.animationId ? ' · ' + (STUDIO_TEXT_ANIMATION_BY_ID.get(layer.animation.animationId)?.name || 'Animation') : '')}
+                          data-animation-id={layer.animation?.animationId || undefined}
+                          className={'absolute left-0 top-1/2 flex h-[24px] min-w-[12px] -translate-y-1/2 items-center overflow-visible rounded bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[8px] font-semibold text-white shadow-sm cursor-grab touch-none ' + (selectedTextId === layer.id ? 'ring-1 ring-fuchsia-200' : '')}
+                          style={{ left: layer.timelineStart * timelinePixelsPerSecond, width: Math.max(12, layer.timelineDuration * timelinePixelsPerSecond) }}
+                        >
+                          <span onPointerDown={event => beginTimelineDrag(event, 'text', layer.id, 'left')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -left-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-l bg-white/30" />
+                          <span className="min-w-0 flex-1 truncate px-2 text-left">{layer.text || 'Untitled text'}</span>
+                          {layer.animation?.animationId && <span aria-hidden="true" className="mr-1 h-1.5 w-1.5 shrink-0 rounded-full bg-white/80 shadow-[0_0_5px_rgba(255,255,255,.65)]" title={STUDIO_TEXT_ANIMATION_BY_ID.get(layer.animation.animationId)?.name || 'Text animation'} />}
+                          <span onPointerDown={event => beginTimelineDrag(event, 'text', layer.id, 'right')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -right-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-r bg-white/30" />
+                        </div>
+                      })()}
+                      {track.kind === 'element' && <div data-element-dropzone="true" className="absolute inset-0 z-0 rounded" />}
+                      {track.element && <ElementAnimationTimelineEditor
+                        elementId={track.element.id}
+                        elementName={track.element.name}
+                        elementUrl={track.element.url}
+                        elementKind={track.element.kind}
+                        trimStart={track.element.trimStart}
+                        trimEnd={track.element.trimEnd}
+                        tracks={[]}
+                        elementDurationSeconds={getElementTimelineDuration(track.element)}
+                        baseStartSeconds={track.element.timelineStart}
+                        pixelsPerSecond={timelinePixelsPerSecond}
+                        width={timelineWidth}
+                        selectedElement={selectedElementId === track.element.id}
+                        selectedTrackId={selectedElementAnimationTrackId}
+                        onSelectElement={() => { setSelectedElementId(track.element!.id); setSelectedTextId(null); setSelectedId(null) }}
+                        onElementPointerDown={(event, mode) => beginTimelineDrag(event, 'element', track.element!.id, mode === 'move' ? 'move' : mode)}
+                        onElementPointerMove={moveTimelineDrag}
+                        onElementPointerUp={endTimelineDrag}
+                        onSelectTrack={id => { setSelectedElementId(track.element!.id); setSelectedElementAnimationTrackId(id) }}
+                        onUpdateTrack={(id, patch) => updateElementAnimationTrack(track.element!.id, id, patch)}
+                        onDeleteTrack={id => deleteElementAnimationTrack(track.element!.id, id)}
+                        onDuplicateTrack={id => duplicateElementAnimationTrack(track.element!.id, id)}
+                      />}
+                      {track.clip && (() => {
+                        const clip = track.clip
+                        return <div
+                          key={clip.id}
+                          onPointerDown={event => beginTimelineDrag(event, 'clip', clip.id, 'move')}
+                          onPointerMove={moveTimelineDrag}
+                          onPointerUp={endTimelineDrag}
+                          onPointerCancel={endTimelineDrag}
+                          onClick={() => setSelectedId(clip.id)}
+                          title={(clip.kind === 'image' ? 'Photo · ' : 'Video · ') + clip.name}
+                          className={'absolute left-0 top-1/2 flex h-[36px] min-w-[14px] -translate-y-1/2 items-center overflow-hidden rounded text-[8px] font-semibold cursor-grab touch-none ' + (clip.kind === 'image' ? 'bg-sky-500/35 text-sky-100' : 'bg-violet-500/40 text-violet-100') + (selected?.id === clip.id ? ' ring-1 ring-white/70' : '')}
+                          style={{ left: clip.timelineStart * timelinePixelsPerSecond, width: Math.max(14, (clip.trimEnd - clip.trimStart) * timelinePixelsPerSecond) }}
+                        >
+                          <span className="pointer-events-none absolute inset-0"><StudioTimelineThumbnail src={clip.url} kind={clip.kind} trimStart={clip.trimStart} trimEnd={clip.trimEnd} count={10} /></span>
+                          <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#160d32]/65 via-[#160d32]/35 to-[#160d32]/55" />
+                          <span className="pointer-events-none relative z-[1] min-w-0 flex-1 truncate px-2 drop-shadow">{clip.kind === 'image' ? 'Photo' : 'Video'} · {clip.name}</span>
+                          <span onPointerDown={event => beginTimelineDrag(event, 'clip', clip.id, 'left')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -left-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-l bg-white/35" />
+                          <span onPointerDown={event => beginTimelineDrag(event, 'clip', clip.id, 'right')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -right-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-r bg-white/35" />
+                        </div>
+                      })()}
+                      {track.audio && (() => {
+                        const audioTrack = track.audio
+                        return <div
+                          onPointerDown={event => beginTimelineDrag(event, 'audio', audioTrack.id, 'move')}
+                          onPointerMove={moveTimelineDrag}
+                          onPointerUp={endTimelineDrag}
+                          onPointerCancel={endTimelineDrag}
+                          title={audioTrack.name}
+                          className="absolute left-0 top-1/2 flex h-[24px] min-w-[14px] -translate-y-1/2 items-center overflow-visible rounded bg-emerald-500/30 text-[8px] font-semibold text-emerald-100 cursor-grab touch-none"
+                          style={{ left: audioTrack.timelineStart * timelinePixelsPerSecond, width: Math.max(14, (audioTrack.trimEnd - audioTrack.trimStart) * timelinePixelsPerSecond) }}
+                        >
+                          <span onPointerDown={event => beginTimelineDrag(event, 'audio', audioTrack.id, 'left')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -left-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-l bg-white/35" />
+                          <span className="min-w-0 flex-1 truncate px-2">{audioTrack.name}</span>
+                          <span onPointerDown={event => beginTimelineDrag(event, 'audio', audioTrack.id, 'right')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -right-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-r bg-white/35" />
+                        </div>
+                      })()}
+                    </div>
                   </div>
-                </div>)}
-                <div className="pointer-events-none absolute bottom-0 top-6 z-30 border-l-2 border-rose-400 shadow-[0_0_8px_rgba(251,113,133,.65)]" style={{ left: 72 + playhead * TIMELINE_PX_PER_SECOND }}><div className="-ml-[5px] -mt-1 h-2.5 w-2.5 rounded-full bg-rose-400 shadow" /></div>
+                })}
+                <div className="pointer-events-none absolute bottom-0 top-6 z-30 border-l-2 border-rose-400 shadow-[0_0_8px_rgba(251,113,133,.65)]" style={{ left: playhead * timelinePixelsPerSecond }}>
+                  <div className="-ml-[5px] -mt-1 h-2.5 w-2.5 rounded-full bg-rose-400 shadow" />
+                </div>
               </div>
             </div>
           </section>
