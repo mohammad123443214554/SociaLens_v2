@@ -53,3 +53,10 @@ export function createStudioBlankMainSceneClip<T extends StudioMainSceneClipSour
     isBlankScene: true as const,
   }
 }
+
+
+/** Resolve the default blank-scene fill from next-themes' resolved appearance. */
+export function resolveStudioBlankSceneColor(resolvedTheme: string | undefined, customColor?: string): string {
+  if (typeof customColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(customColor)) return customColor.toLowerCase()
+  return resolvedTheme === 'light' ? '#ffffff' : '#000000'
+}
