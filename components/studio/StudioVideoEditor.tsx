@@ -3892,7 +3892,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   }
   const moveMainSceneHandleDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const pending = mainScenePendingDrag.current
-    if (!pending || pending.pointerId !== event.pointerId) return
+    if (!pending || pending.pointerId !== event.pointerId) {
+      if (mainSceneConvertedPointerId.current === event.pointerId) moveElementPointer(event)
+      return
+    }
     if (Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY) < 2) return
     mainScenePendingDrag.current = null
     const element = createStudioMainSceneElement(pending.clip, makeId()) as ElementLayer
