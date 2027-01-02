@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from 'react'
 import { createStudioAssetUrl, loadStudioProject, saveStudioProject, uploadStudioAsset } from '@/lib/studio/persistence'
 import { arrangeStudioClips, moveStudioClipWithoutOverlap, normalizeStudioClipGaps } from '@/lib/studio/timeline'
+import { createStudioBlankMainSceneClip, createStudioMainSceneElement } from '@/lib/studio/main-scene'
 import { getStudioVideoSourceTime, getStudioVideoTimelineDelta, getStudioVideoTimelineDuration, normalizeStudioVideoPlaybackRate } from '@/lib/studio/video-element-timing'
 import { getElementCropInsets, getElementSourceCrop } from '@/lib/studio/element-crop'
 import { StudioAnimationPanel } from './StudioAnimationPanel'
@@ -103,6 +104,7 @@ type Clip = {
   lane?: number
   fileSize: number
   storagePath?: string
+  isBlankScene?: boolean
 }
 type AudioTrack = { id: string; name: string; url: string; duration: number; trimStart: number; trimEnd: number; timelineStart: number; fileSize: number; storagePath?: string }
 type TextLayer = { id: string; kind: 'heading' | 'subheading' | 'body'; text: string; x: number; y: number; width: number; height?: number; fontSize: number; color: string; opacity?: number; animation?: Partial<TextAnimationSettings>; effect?: TextEffect; effectIntensity?: number; effectBlur?: number; effectDistance?: number; effectAngle?: number; effectColor?: string; effectSecondaryColor?: string; bold: boolean; italic: boolean; underline: boolean; strikethrough?: boolean; uppercase?: boolean; listStyle?: 'none' | 'bullet' | 'number'; align: 'left' | 'center' | 'right'; rotation: number; timelineStart: number; timelineDuration: number; fontFamily?: string }
@@ -113,6 +115,7 @@ type ObjectEraserCachedRemoval = { sourceKey: string; label: string; polygons: n
 type ElementDrag = { id: string; pointerId: number; mode: 'move' | 'resize' | 'resize-nw' | 'resize-ne' | 'resize-sw' | 'crop-left' | 'crop-right' | 'crop-top' | 'crop-bottom'; startX: number; startY: number; x: number; y: number; width: number; height: number; cropLeft: number; cropRight: number; cropTop: number; cropBottom: number }
 type TimelineTrack = { key: string; kind: 'text' | 'element' | 'media' | 'audio'; textLayer?: TextLayer; element?: ElementLayer; clip?: Clip; audio?: AudioTrack }
 type TimelineDragPreview = { x: number; y: number; width: number; label: string; kind: 'image' | 'video' }
+type MainScenePendingDrag = { clip: Clip; pointerId: number; startX: number; startY: number; mode: ElementDrag['mode'] }
 type TextDrag = { id: string; pointerId: number; mode: 'move' | 'resize' | 'rotate'; startX: number; startY: number; startAngle: number; originX: number; originY: number; originWidth: number; originFontSize: number; originRotation: number }
 type TimelineDrag = { id: string; kind: 'clip' | 'text' | 'audio' | 'element'; mode: 'move' | 'left' | 'right'; pointerId: number; startX: number; startY: number; startLane: number; startAt: number; trimStart: number; trimEnd: number; duration: number }
 function getElementAdjustmentFilter(adjustments?: ElementAdjustments) {
@@ -213,6 +216,7 @@ const TIMELINE_PX_PER_SECOND = 16
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024
+const BLANK_SCENE_PREVIEW_URL = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" fill="#ffffff"/><path fill="#e5e7eb" d="M0 0h32v32H0zM32 32h32v32H32z"/></svg>')
 const MAX_CLIPS = 20
 const formatTime = (seconds: number) => {
   if (!Number.isFinite(seconds)) return '00:00'
@@ -743,6 +747,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const canvasRef = useRef<HTMLDivElement>(null)
   const textDrag = useRef<TextDrag | null>(null)
   const timelineDrag = useRef<TimelineDrag | null>(null)
+  const mainScenePendingDrag = useRef<MainScenePendingDrag | null>(null)
+  const mainSceneConvertedPointerId = useRef<number | null>(null)
   const timelineViewportRef = useRef<HTMLDivElement | null>(null)
   const [timelineViewportWidth, setTimelineViewportWidth] = useState(0)
   const [timelineDragPreview, setTimelineDragPreview] = useState<TimelineDragPreview | null>(null)
@@ -3109,6 +3115,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     return () => observer.disconnect()
   }, [])
   const activeTimelineClip = useMemo(() => [...clips].filter(item => playhead >= item.timelineStart && playhead < item.timelineStart + item.trimEnd - item.trimStart).sort((a, b) => a.timelineStart - b.timelineStart).at(-1) || null, [clips, playhead])
+  const selectedMainScene = activeTimelineClip && !activeTimelineClip.isBlankScene && selectedId === activeTimelineClip.id && !selectedElementId && !selectedTextId ? activeTimelineClip : null
   const upcomingVideoClip = useMemo(() => {
     const activeEnd = activeTimelineClip ? activeTimelineClip.timelineStart + activeTimelineClip.trimEnd - activeTimelineClip.trimStart : playhead
     return clips.filter(item => item.kind === 'video' && item.id !== activeTimelineClip?.id && item.timelineStart >= activeEnd - 0.02).sort((a, b) => a.timelineStart - b.timelineStart)[0] || null
@@ -3134,12 +3141,16 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         if (row?.data) {
           const data = row.data as Record<string, unknown>
           const savedClips = Array.isArray(data.clips) ? data.clips as Array<Record<string, unknown>> : []
-          const restored = await Promise.all(savedClips.map(async item => ({
-            id: String(item.id), kind: item.kind as ClipKind, name: String(item.name),
-            url: await createStudioAssetUrl(String(item.storagePath)), duration: Number(item.duration),
-            trimStart: Number(item.trimStart), trimEnd: Number(item.trimEnd), timelineStart: Math.max(0, Number(item.timelineStart) || 0), lane: 0, fileSize: Number(item.fileSize),
-            storagePath: String(item.storagePath),
-          })))
+          const restored = await Promise.all(savedClips.map(async item => {
+            const isBlankScene = item.isBlankScene === true
+            return {
+              id: String(item.id), kind: item.kind as ClipKind, name: String(item.name),
+              url: isBlankScene ? BLANK_SCENE_PREVIEW_URL : await createStudioAssetUrl(String(item.storagePath)), duration: Number(item.duration),
+              trimStart: Number(item.trimStart), trimEnd: Number(item.trimEnd), timelineStart: Math.max(0, Number(item.timelineStart) || 0), lane: 0, fileSize: Number(item.fileSize),
+              storagePath: isBlankScene ? undefined : String(item.storagePath),
+              isBlankScene,
+            }
+          }))
           if (!active) return
           const arrangedClips = arrangeStudioClips(normalizeStudioClipGaps(restored))
           const closedAccidentalGaps = arrangedClips.some((clip, index) => Math.abs(clip.timelineStart - restored[index].timelineStart) > 0.0001)
@@ -3237,7 +3248,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
         await saveStudioProject({
           id: projectId, project_type: 'video', name: projectName, template_id: templateId || null,
           data: {
-            clips: clips.map(({ id, kind, name, duration, trimStart, trimEnd, timelineStart, lane, fileSize, storagePath }) => ({ id, kind, name, duration, trimStart, trimEnd, timelineStart, lane: 0, fileSize, storagePath })),
+            clips: clips.map(({ id, kind, name, duration, trimStart, trimEnd, timelineStart, lane, fileSize, storagePath, isBlankScene }) => ({ id, kind, name, duration, trimStart, trimEnd, timelineStart, lane: 0, fileSize, storagePath, isBlankScene })),
             elements: elements.map(({ id, kind, name, duration, trimStart, trimEnd, timelineStart, playbackRate, x, y, width, height, cropLeft, cropRight, cropTop, cropBottom, rotation, flipX, flipY, skewX, skewY, adjustments, color, colorStrength, opacity, colorReplacements, strokeStyle, strokeWeight, strokeColor, cornerRadius, animation, animationTracks, animateAtEnd, fileSize, storagePath, originalStoragePath, originalName, originalFileSize }) => ({ id, kind, name, duration, trimStart, trimEnd, timelineStart, playbackRate, x, y, width, height, cropLeft, cropRight, cropTop, cropBottom, rotation, flipX, flipY, skewX, skewY, adjustments, color, colorStrength, opacity, colorReplacements, strokeStyle, strokeWeight, strokeColor, cornerRadius, animation, animationTracks, animateAtEnd, fileSize, storagePath, originalStoragePath, originalName, originalFileSize })), selectedElementId,
             audioPath: audio?.storagePath || null, audioId: audio?.id || null, audioName: audio?.name || null,
             audioDuration: audio?.duration || 0, audioTrimStart: audio?.trimStart || 0, audioTrimEnd: audio?.trimEnd || 0, audioTimelineStart: audio?.timelineStart || 0, audioFileSize: audio?.fileSize || 0, selectedId, muted, volume,
@@ -3867,6 +3878,61 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       setElementGuides({ vertical: null, horizontal: null })
     }
   }
+  const beginMainSceneHandleDrag = (event: ReactPointerEvent<HTMLElement>, clip: Clip, mode: ElementDrag['mode']) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const canvas = canvasRef.current
+    if (!canvas || clip.isBlankScene) return
+    try { canvas.setPointerCapture(event.pointerId) } catch { /* Pointer capture can be unavailable in embedded previews. */ }
+    mainScenePendingDrag.current = { clip, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, mode }
+    setSelectedId(clip.id)
+    setSelectedElementId(null)
+    setSelectedElementAnimationTrackId(null)
+    setSelectedTextId(null)
+  }
+  const moveMainSceneHandleDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const pending = mainScenePendingDrag.current
+    if (!pending || pending.pointerId !== event.pointerId) return
+    if (Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY) < 2) return
+    mainScenePendingDrag.current = null
+    const element = createStudioMainSceneElement(pending.clip, makeId()) as ElementLayer
+    const blankScene = createStudioBlankMainSceneClip(pending.clip, makeId(), BLANK_SCENE_PREVIEW_URL) as Clip
+    elementDrag.current = {
+      id: element.id,
+      pointerId: event.pointerId,
+      mode: pending.mode,
+      startX: pending.startX,
+      startY: pending.startY,
+      x: element.x,
+      y: element.y,
+      width: element.width,
+      height: element.height,
+      cropLeft: 0,
+      cropRight: 0,
+      cropTop: 0,
+      cropBottom: 0,
+    }
+    mainSceneConvertedPointerId.current = event.pointerId
+    setClips(items => arrangeStudioClips(items.map(item => item.id === pending.clip.id ? blankScene : item)))
+    setElements(items => [...items, element])
+    setSelectedId(null)
+    setSelectedElementId(element.id)
+    setSelectedElementAnimationTrackId(null)
+    setSelectedTextId(null)
+    setPreviewElementAnimationTrack(null)
+    setIsElementAnimationPreviewing(false)
+    setElementAnimationPreviewTime(0)
+    setEditingTextId(null)
+    setNotice('Main scene converted to an element. The blank checkerboard scene is now behind it.')
+    moveElementPointer(event)
+  }
+  const finishMainSceneHandleDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (mainScenePendingDrag.current?.pointerId === event.pointerId) mainScenePendingDrag.current = null
+    if (mainSceneConvertedPointerId.current === event.pointerId) {
+      mainSceneConvertedPointerId.current = null
+      endElementPointer(event)
+    }
+  }
   const updateElementColorReplacement = (id: string, source: string, target: string) => setElements(items => items.map(item => {
     if (item.id !== id) return item
     const current = item.colorReplacements || []
@@ -3919,8 +3985,10 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const removeClip = (id: string) => {
     const target = clips.find(item => item.id === id)
     if (!target) return
-    URL.revokeObjectURL(target.url)
-    objectUrls.current.delete(target.url)
+    if (!target.isBlankScene) {
+      URL.revokeObjectURL(target.url)
+      objectUrls.current.delete(target.url)
+    }
     const next = clips.filter(item => item.id !== id)
     setClips(arrangeStudioClips(next))
     if (selectedId === id) setSelectedId(next[0]?.id || null)
@@ -6549,8 +6617,8 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
               <button type="button" onClick={() => videoInput.current?.click()} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-[10px] font-bold"><Video className="h-3.5 w-3.5" /> Import video</button>
               <button type="button" onClick={() => imageInput.current?.click()} className="flex h-10 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-[10px] font-semibold text-slate-200 hover:bg-white/[0.08]"><ImagePlus className="h-3.5 w-3.5" /> Add photo</button>
             </div>
-            <div className="mb-2 flex items-center justify-between px-1"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-500">Imported clips</span><span className="text-[9px] text-slate-600">{clips.length}/20</span></div>
-            {clips.length ? <div className="space-y-1.5">{clips.map((item,index) => <button key={item.id} type="button" onClick={() => setSelectedId(item.id)} className={'flex w-full items-center gap-2 rounded-lg border p-2 text-left transition ' + (selected?.id === item.id ? 'border-fuchsia-400/40 bg-fuchsia-500/[0.09]' : 'border-transparent bg-white/[0.025] hover:border-white/10 hover:bg-white/[0.05]')}><span className="flex h-9 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#171b2d]">{item.kind === 'image' ? <img src={item.url} alt="" className="h-full w-full object-cover" /> : <Video className="h-4 w-4 text-violet-300" />}</span><span className="min-w-0 flex-1"><span className="block truncate text-[10px] font-semibold text-slate-200">{item.name}</span><span className="mt-0.5 block text-[9px] text-slate-500">{item.kind === 'image' ? 'Photo' : 'Video'} · {formatTime(item.trimEnd-item.trimStart)}</span></span><span className="text-[9px] text-slate-600">{index+1}</span></button>)}</div> : <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 text-center"><div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.035]"><FolderOpen className="h-5 w-5 text-slate-500" /></div><p className="text-[11px] font-semibold text-slate-300">No media imported</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Your imported videos and photos will appear here.</p></div>}
+            <div className="mb-2 flex items-center justify-between px-1"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-500">Imported clips</span><span className="text-[9px] text-slate-600">{clips.filter(item => !item.isBlankScene).length}/20</span></div>
+            {clips.some(item => !item.isBlankScene) ? <div className="space-y-1.5">{clips.filter(item => !item.isBlankScene).map((item,index) => <button key={item.id} type="button" onClick={() => setSelectedId(item.id)} className={'flex w-full items-center gap-2 rounded-lg border p-2 text-left transition ' + (selected?.id === item.id ? 'border-fuchsia-400/40 bg-fuchsia-500/[0.09]' : 'border-transparent bg-white/[0.025] hover:border-white/10 hover:bg-white/[0.05]')}><span className="flex h-9 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#171b2d]">{item.kind === 'image' ? <img src={item.url} alt="" className="h-full w-full object-cover" /> : <Video className="h-4 w-4 text-violet-300" />}</span><span className="min-w-0 flex-1"><span className="block truncate text-[10px] font-semibold text-slate-200">{item.name}</span><span className="mt-0.5 block text-[9px] text-slate-500">{item.kind === 'image' ? 'Photo' : 'Video'} · {formatTime(item.trimEnd-item.trimStart)}</span></span><span className="text-[9px] text-slate-600">{index+1}</span></button>)}</div> : <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 text-center"><div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.035]"><FolderOpen className="h-5 w-5 text-slate-500" /></div><p className="text-[11px] font-semibold text-slate-300">No media imported</p><p className="mt-1 text-[9px] leading-4 text-slate-500">Your imported videos and photos will appear here.</p></div>}
             <div className="mt-auto border-t border-white/[0.07] pt-3"><p className="text-[9px] leading-4 text-slate-600">Video limit: 250 MB · Photo limit: 20 MB · Up to 20 clips</p></div>
           </div>}
 
@@ -6855,7 +6923,21 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
 
           <div className="flex min-h-0 flex-1 items-center justify-center overflow-visible p-7 sm:p-10">
             <div className="flex h-full w-full items-center justify-center overflow-visible rounded-xl border border-white/[0.07] bg-[#05060d] shadow-[0_20px_70px_rgba(0,0,0,0.42)]">
-              <div ref={canvasRef} onPointerDown={event => { const target = event.target as HTMLElement; if (!target.closest("[data-text-layer-id], [data-text-toolbar]")) { setSelectedTextId(null); setEditingTextId(null) } }} className={'relative flex max-h-full max-w-full items-center justify-center overflow-visible rounded-md bg-black ring-1 ring-violet-400/20 ' + (aspect === '9:16' ? 'h-full aspect-[9/16]' : aspect === '16:9' ? 'w-full max-w-5xl aspect-video' : 'h-full aspect-square')} style={{ maxHeight: 'min(72dvh, 720px)' }}>
+              <div ref={canvasRef} onPointerDown={event => {
+                const target = event.target as HTMLElement
+                if (target.closest('[data-main-scene-control]')) return
+                if (!target.closest('[data-text-layer-id], [data-element-layer-id], [data-text-toolbar]')) {
+                  setSelectedTextId(null)
+                  setEditingTextId(null)
+                  if (activeTimelineClip && !activeTimelineClip.isBlankScene) {
+                    setSelectedId(activeTimelineClip.id)
+                    setSelectedElementId(null)
+                    setSelectedElementAnimationTrackId(null)
+                  } else {
+                    setSelectedId(null)
+                  }
+                }
+              }} onPointerMove={moveMainSceneHandleDrag} onPointerUp={finishMainSceneHandleDrag} onPointerCancel={finishMainSceneHandleDrag} className={'relative flex max-h-full max-w-full items-center justify-center overflow-visible rounded-md bg-black ring-1 ring-violet-400/20 ' + (aspect === '9:16' ? 'h-full aspect-[9/16]' : aspect === '16:9' ? 'w-full max-w-5xl aspect-video' : 'h-full aspect-square')} style={{ maxHeight: 'min(72dvh, 720px)' }}>
                 <div className="absolute inset-0 z-0 overflow-hidden rounded-md bg-black">
                 {clips.filter(clip => clip.kind === 'video').map(clip => {
                   const isActiveVideo = activeTimelineClip?.kind === 'video' && activeTimelineClip.id === clip.id
@@ -6955,6 +7037,17 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                     <button type="button" aria-label="Resize text" title="Drag to resize" onPointerDown={event => beginTextDrag(event,layer,'resize')} onPointerMove={moveTextPointer} onPointerUp={endTextPointer} onPointerCancel={endTextPointer} className="absolute -bottom-2 -right-2 h-4 w-4 rounded-full border-2 border-white bg-fuchsia-500 shadow-md cursor-nwse-resize touch-none" />
                   </>}
                 </div>})}
+                {selectedMainScene && <div data-main-scene-control className="pointer-events-none absolute inset-0 z-40">
+                  <div className="absolute inset-0 border-2 border-sky-300 shadow-[0_0_0_1px_rgba(56,189,248,.35)]" />
+                  <button type="button" aria-label="Resize main scene top left" title="Drag to resize main scene" onPointerDown={event => beginMainSceneHandleDrag(event, selectedMainScene, 'resize-nw')} className="pointer-events-auto absolute -left-1.5 -top-1.5 z-30 h-3 w-3 touch-none cursor-nwse-resize rounded-full border-2 border-white bg-sky-400 shadow-md" />
+                  <button type="button" aria-label="Resize main scene top right" title="Drag to resize main scene" onPointerDown={event => beginMainSceneHandleDrag(event, selectedMainScene, 'resize-ne')} className="pointer-events-auto absolute -right-1.5 -top-1.5 z-30 h-3 w-3 touch-none cursor-nesw-resize rounded-full border-2 border-white bg-sky-400 shadow-md" />
+                  <button type="button" aria-label="Resize main scene bottom left" title="Drag to resize main scene" onPointerDown={event => beginMainSceneHandleDrag(event, selectedMainScene, 'resize-sw')} className="pointer-events-auto absolute -bottom-1.5 -left-1.5 z-30 h-3 w-3 touch-none cursor-nesw-resize rounded-full border-2 border-white bg-sky-400 shadow-md" />
+                  <button type="button" aria-label="Resize main scene bottom right" title="Drag to resize main scene" onPointerDown={event => beginMainSceneHandleDrag(event, selectedMainScene, 'resize')} className="pointer-events-auto absolute -bottom-1.5 -right-1.5 z-30 h-3 w-3 touch-none cursor-nwse-resize rounded-full border-2 border-white bg-sky-400 shadow-md" />
+                  <button type="button" aria-label="Crop main scene left" title="Drag to crop main scene left edge" onPointerDown={event => beginMainSceneHandleDrag(event, selectedMainScene, 'crop-left')} className="pointer-events-auto absolute -left-1.5 top-1/2 z-30 h-5 w-2.5 -translate-y-1/2 touch-none cursor-ew-resize rounded-full border border-white bg-fuchsia-500 shadow-lg" />
+                  <button type="button" aria-label="Crop main scene right" title="Drag to crop main scene right edge" onPointerDown={event => beginMainSceneHandleDrag(event, selectedMainScene, 'crop-right')} className="pointer-events-auto absolute -right-1.5 top-1/2 z-30 h-5 w-2.5 -translate-y-1/2 touch-none cursor-ew-resize rounded-full border border-white bg-fuchsia-500 shadow-lg" />
+                  <button type="button" aria-label="Crop main scene top" title="Drag to crop main scene top edge" onPointerDown={event => beginMainSceneHandleDrag(event, selectedMainScene, 'crop-top')} className="pointer-events-auto absolute -top-1.5 left-1/2 z-30 h-2.5 w-5 -translate-x-1/2 touch-none cursor-ns-resize rounded-full border border-white bg-fuchsia-500 shadow-lg" />
+                  <button type="button" aria-label="Crop main scene bottom" title="Drag to crop main scene bottom edge" onPointerDown={event => beginMainSceneHandleDrag(event, selectedMainScene, 'crop-bottom')} className="pointer-events-auto absolute -bottom-1.5 left-1/2 z-30 h-2.5 w-5 -translate-x-1/2 touch-none cursor-ns-resize rounded-full border border-white bg-fuchsia-500 shadow-lg" />
+                </div>}
                 <div className="absolute bottom-2 left-2 rounded-md bg-black/60 px-2 py-1 text-[9px] tabular-nums text-white">{formatTime(playhead)} / {formatTime(projectEnd)}</div>
               </div>
             </div>
@@ -7061,7 +7154,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
                         >
                           <span className="pointer-events-none absolute inset-0"><StudioTimelineThumbnail src={clip.url} kind={clip.kind} trimStart={clip.trimStart} trimEnd={clip.trimEnd} count={10} /></span>
                           <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#160d32]/65 via-[#160d32]/35 to-[#160d32]/55" />
-                          <span className="pointer-events-none relative z-[1] min-w-0 flex-1 truncate px-2 drop-shadow">{clip.kind === 'image' ? 'Photo' : 'Video'} · {clip.name}</span>
+                          <span className="pointer-events-none relative z-[1] min-w-0 flex-1 truncate px-2 drop-shadow">{clip.isBlankScene ? 'Blank canvas' : (clip.kind === 'image' ? 'Photo' : 'Video') + ' · ' + clip.name}</span>
                           <span onPointerDown={event => beginTimelineDrag(event, 'clip', clip.id, 'left')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -left-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-l bg-white/35" />
                           <span onPointerDown={event => beginTimelineDrag(event, 'clip', clip.id, 'right')} onPointerMove={moveTimelineDrag} onPointerUp={endTimelineDrag} onPointerCancel={endTimelineDrag} className="absolute -right-0.5 top-0 z-10 h-full w-2 cursor-ew-resize rounded-r bg-white/35" />
                         </div>
