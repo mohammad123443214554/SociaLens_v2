@@ -3090,7 +3090,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
   const totalDuration = useMemo(() => clips.reduce((sum, item) => sum + Math.max(0.1, item.trimEnd - item.trimStart), 0), [clips])
   const projectEnd = useMemo(() => Math.max(0, ...clips.map(item => item.timelineStart + item.trimEnd - item.trimStart), ...textLayers.map(item => item.timelineStart + item.timelineDuration), ...elements.map(item => item.timelineStart + (item.kind === 'video' ? getStudioVideoTimelineDuration(item.trimStart, item.trimEnd, item.playbackRate) : item.trimEnd - item.trimStart)), audio ? audio.timelineStart + audio.trimEnd - audio.trimStart : 0), [clips, textLayers, elements, audio])
   const timelineSeconds = Math.max(MIN_TIMELINE_SECONDS, Math.ceil(projectEnd / 5) * 5)
-  const timelineWidth = Math.max(timelineSeconds * timelinePixelsPerSecond, timelineViewportWidth)
+  const timelineWidth = Math.max(timelineSeconds * TIMELINE_PX_PER_SECOND, timelineViewportWidth)
   const timelinePixelsPerSecond = timelineWidth / timelineSeconds
   useEffect(() => {
     const viewport = timelineViewportRef.current
