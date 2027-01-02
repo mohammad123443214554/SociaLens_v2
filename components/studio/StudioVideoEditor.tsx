@@ -3885,6 +3885,13 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     if (!canvas || clip.isBlankScene) return
     try { canvas.setPointerCapture(event.pointerId) } catch { /* Pointer capture can be unavailable in embedded previews. */ }
     mainScenePendingDrag.current = { clip, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, mode }
+    if (playing) {
+      if (playbackFrame.current !== null) cancelAnimationFrame(playbackFrame.current)
+      playbackFrame.current = null
+      previewRef.current?.pause()
+      audioRef.current?.pause()
+      setPlaying(false)
+    }
     setSelectedId(clip.id)
     setSelectedElementId(null)
     setSelectedElementAnimationTrackId(null)
