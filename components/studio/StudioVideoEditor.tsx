@@ -3402,7 +3402,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
       if (file.size > limit) { setError(file.name + ' exceeds the ' + (kind === 'video' ? '250 MB' : '20 MB') + ' limit.'); continue }
       accepted.push(file)
     }
-    if (clips.length + accepted.length > MAX_CLIPS) {
+    if (clips.filter(item => !item.isBlankScene).length + accepted.length > MAX_CLIPS) {
       setError('A project can contain up to ' + MAX_CLIPS + ' video and image clips.')
       return
     }
@@ -3621,6 +3621,7 @@ export function StudioVideoEditor({ projectName, templateId, projectId }: { proj
     event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
     const clip = kind === 'clip' ? clips.find(item => item.id === id) : null
+    if (clip?.isBlankScene) return
     const layer = kind === 'text' ? textLayers.find(item => item.id === id) : null
     const track = kind === 'audio' && audio?.id === id ? audio : null
     const element = kind === 'element' ? elements.find(item => item.id === id) : null
